@@ -101,6 +101,11 @@ export function MilkdownEditor({
         [Crepe.Feature.Latex]: true,
       },
       featureConfigs: {
+        [Crepe.Feature.BlockEdit]: {
+          blockHandle: {
+            getOffset: () => 8,
+          },
+        },
         [Crepe.Feature.Placeholder]: {
           text: '开始写作，或输入 / 插入标题、表格、代码块、公式、Mermaid 图表…',
           mode: 'block',
