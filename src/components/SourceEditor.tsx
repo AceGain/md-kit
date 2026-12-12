@@ -28,7 +28,7 @@ interface SourceEditorProps {
   docKey: string;
   isDark: boolean;
   onChange: (nextValue: string) => void;
-  onHeadingsChange: (headings: OutlineHeading[]) => void;
+  onHeadingsChange?: (headings: OutlineHeading[]) => void;
 }
 
 const baseEditorTheme = EditorView.theme({
@@ -66,6 +66,7 @@ export function SourceEditor({
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const isSyncingExternalRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const initialValueRef = useRef(value);
@@ -92,7 +93,7 @@ export function SourceEditor({
     const host = hostRef.current;
     if (!host) return;
 
-    onHeadingsChangeRef.current(extractOutlineFromMarkdown(initialValueRef.current));
+    onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(initialValueRef.current));
 
     const state = EditorState.create({
       doc: initialValueRef.current,
@@ -112,10 +113,10 @@ export function SourceEditor({
           indentWithTab,
         ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !isSyncingExternalRef.current) {
             const text = update.state.doc.toString();
             onChangeRef.current(text);
-            onHeadingsChangeRef.current(extractOutlineFromMarkdown(text));
+            onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(text));
           }
         }),
       ],
@@ -132,6 +133,22 @@ export function SourceEditor({
       view.destroy();
     };
   }, [docKey, isDark]);
+
+  // Sync external edits (e.g. from the preview pane in split mode) without remounting
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (current === value) return;
+    isSyncingExternalRef.current = true;
+    try {
+      view.dispatch({
+        changes: { from: 0, to: current.length, insert: value },
+      });
+    } finally {
+      isSyncingExternalRef.current = false;
+    }
+  }, [value]);
 
   return <div ref={hostRef} className="mdkit-source-host" />;
 }

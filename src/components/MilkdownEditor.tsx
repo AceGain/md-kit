@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Crepe } from '@milkdown/crepe';
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
+import { replaceAll } from '@milkdown/kit/utils';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { renderMermaidDiagram } from '../lib/mermaidRenderer';
@@ -41,6 +42,8 @@ export function MilkdownEditor({
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const initialBodyRef = useRef(bodyMarkdown);
+  const lastEmittedBodyRef = useRef(bodyMarkdown);
+  const isSyncingExternalRef = useRef(false);
   const lastHeadingsSigRef = useRef('');
 
   filePathRef.current = filePath;
@@ -169,7 +172,10 @@ export function MilkdownEditor({
 
     crepe.on((listener) => {
       listener.markdownUpdated((_ctx, nextMarkdown, prevMarkdown) => {
-        if (cancelled || nextMarkdown === prevMarkdown) return;
+        if (cancelled || isSyncingExternalRef.current || nextMarkdown === prevMarkdown) {
+          return;
+        }
+        lastEmittedBodyRef.current = nextMarkdown;
         onChangeRef.current(nextMarkdown);
         scheduleHeadingSync();
       });
@@ -225,6 +231,30 @@ export function MilkdownEditor({
       // ignore if editor is still initializing
     }
   }, [isDark]);
+
+  // Sync external markdown edits (e.g. from source pane in split mode) live
+  useEffect(() => {
+    if (bodyMarkdown === lastEmittedBodyRef.current) return;
+    const timer = window.setTimeout(() => {
+      const crepe = crepeRef.current;
+      if (!crepe) return;
+      isSyncingExternalRef.current = true;
+      lastEmittedBodyRef.current = bodyMarkdown;
+      try {
+        crepe.editor.action(replaceAll(bodyMarkdown));
+        requestAnimationFrame(() => {
+          syncDomHeadings();
+        });
+      } catch {
+        // ignore transient sync error while editor initializes
+      } finally {
+        window.setTimeout(() => {
+          isSyncingExternalRef.current = false;
+        }, 0);
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [bodyMarkdown]);
 
   // Update spellcheck dynamically
   useEffect(() => {

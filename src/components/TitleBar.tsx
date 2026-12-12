@@ -1,20 +1,18 @@
 import { Fragment, useEffect, useState } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
-import { SideNavCollapseButton } from '@astryxdesign/core/SideNav';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
 import { HStack } from '@astryxdesign/core/Stack';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
   MagnifyingGlassIcon,
   CodeBracketIcon,
   EyeIcon,
+  ViewColumnsIcon,
   ListBulletIcon,
   SunIcon,
   MoonIcon,
@@ -22,10 +20,10 @@ import {
   StopIcon,
   Square2StackIcon,
   XMarkIcon,
-  ArrowDownTrayIcon,
 } from '@heroicons/react/24/outline';
 import { PanelLeft } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
+import type { EditorViewMode } from '../types/editor';
 import {
   isTauriRuntime,
   subscribeWindowFocus,
@@ -48,7 +46,6 @@ export function TitleBar({ isDark }: TitleBarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
 
-  const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
   const settings = useEditorStore((s) => s.settings);
@@ -65,8 +62,6 @@ export function TitleBar({ isDark }: TitleBarProps) {
   const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
   const updateSettings = useEditorStore((s) => s.updateSettings);
 
-  const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
-  const isDirty = activeTab ? activeTab.content !== activeTab.savedContent : false;
   const inTauri = isTauriRuntime();
 
   useEffect(() => {
@@ -162,10 +157,20 @@ export function TitleBar({ isDark }: TitleBarProps) {
       groups: [
         [
           {
-            label: viewMode === 'wysiwyg' ? '切换为源码模式' : '切换为所见即所得模式',
+            label: '所见即所得预览',
             shortcut: 'Ctrl+/',
-            onClick: () => setViewMode(viewMode === 'wysiwyg' ? 'source' : 'wysiwyg'),
+            onClick: () => setViewMode('wysiwyg'),
           },
+          {
+            label: '分屏同时预览',
+            onClick: () => setViewMode('split'),
+          },
+          {
+            label: '纯源码模式',
+            onClick: () => setViewMode('source'),
+          },
+        ],
+        [
           {
             label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
             onClick: () => updateSettings({ showOutline: !settings.showOutline }),
@@ -273,65 +278,53 @@ export function TitleBar({ isDark }: TitleBarProps) {
                 ))}
               </DropdownMenu>
             ))}
-            <SideNavCollapseButton
+            <IconButton
               size="sm"
+              variant={isSidebarCollapsed ? 'ghost' : 'secondary'}
               label={isSidebarCollapsed ? '展开左侧菜单栏' : '收起左侧菜单栏'}
-              collapsible={{
-                isCollapsed: isSidebarCollapsed,
-                onCollapsedChange: setSidebarCollapsed,
-              }}>
-              <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-            </SideNavCollapseButton>
+              tooltip={isSidebarCollapsed ? '展开左侧菜单栏' : '收起左侧菜单栏'}
+              aria-pressed={!isSidebarCollapsed}
+              icon={<PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />}
+              onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
+            />
+            <Button
+              label="命令 / 搜索"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={MagnifyingGlassIcon} size="xsm" />}
+              endContent={<Kbd keys="Ctrl+K" />}
+              onClick={() => setCommandPaletteOpen(true)}
+            />
           </HStack>
         </HStack>
       }
-      centerContent={
-        activeTab ? (
-          <HStack gap={1.5} vAlign="center">
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {activeTab.title}
-            </Text>
-            {isDirty && <StatusDot variant="accent" label="未保存" />}
-          </HStack>
-        ) : undefined
-      }
       endContent={
-        <HStack gap={1} vAlign="center">
-          <Button
-            label="命令 / 搜索"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={MagnifyingGlassIcon} size="xsm" />}
-            endContent={<Kbd keys="Ctrl+K" />}
-            onClick={() => setCommandPaletteOpen(true)}
-          />
-          <Button
-            label={viewMode === 'wysiwyg' ? '源码' : '预览'}
-            variant="secondary"
-            size="sm"
-            icon={
-              <Icon
-                icon={viewMode === 'wysiwyg' ? CodeBracketIcon : EyeIcon}
-                size="xsm"
+        <HStack gap={1.5} vAlign="center">
+          <HStack gap={0.5} vAlign="center" role="group" aria-label="编辑视图模式">
+            {(
+              [
+                { value: 'wysiwyg', label: '预览', icon: EyeIcon },
+                { value: 'split', label: '分屏', icon: ViewColumnsIcon },
+                { value: 'source', label: '源码', icon: CodeBracketIcon },
+              ] as { value: EditorViewMode; label: string; icon: typeof EyeIcon }[]
+            ).map((mode) => (
+              <Button
+                key={mode.value}
+                label={mode.label}
+                variant={viewMode === mode.value ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={viewMode === mode.value}
+                icon={<Icon icon={mode.icon} size="xsm" />}
+                onClick={() => setViewMode(mode.value)}
               />
-            }
-            onClick={() =>
-              setViewMode(viewMode === 'wysiwyg' ? 'source' : 'wysiwyg')
-            }
-          />
-          <IconButton
-            label="保存当前文档"
-            tooltip="保存 (Ctrl+S)"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={ArrowDownTrayIcon} size="sm" />}
-            onClick={() => void handleSave(false)}
-          />
+            ))}
+          </HStack>
           <IconButton
             label={settings.showOutline ? '隐藏大纲' : '显示大纲'}
             tooltip={settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲'}
             variant={settings.showOutline ? 'secondary' : 'ghost'}
             size="sm"
+            aria-pressed={settings.showOutline}
             icon={<Icon icon={ListBulletIcon} size="sm" />}
             onClick={() =>
               updateSettings({ showOutline: !settings.showOutline })

@@ -67,8 +67,18 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
       { id: 'cmd:save-as', label: '另存为… (Ctrl+Shift+S)', auxiliaryData: { group: '命令' } },
       { id: 'cmd:search', label: '在工作区中全文搜索 (Ctrl+Shift+F)', auxiliaryData: { group: '命令' } },
       {
-        id: 'cmd:toggle-mode',
-        label: viewMode === 'wysiwyg' ? '切换为源码模式 (Ctrl+/)' : '切换为所见即所得模式 (Ctrl+/)',
+        id: 'cmd:mode-wysiwyg',
+        label: '切换为所见即所得预览模式',
+        auxiliaryData: { group: '视图' },
+      },
+      {
+        id: 'cmd:mode-split',
+        label: '切换为分屏同时预览模式',
+        auxiliaryData: { group: '视图' },
+      },
+      {
+        id: 'cmd:mode-source',
+        label: '切换为纯源码模式',
         auxiliaryData: { group: '视图' },
       },
       {
@@ -117,8 +127,9 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
     else if (id === 'cmd:save') void saveActiveFile(false);
     else if (id === 'cmd:save-as') void saveActiveFile(true);
     else if (id === 'cmd:search') setSearchOpen(true);
-    else if (id === 'cmd:toggle-mode')
-      setViewMode(viewMode === 'wysiwyg' ? 'source' : 'wysiwyg');
+    else if (id === 'cmd:mode-wysiwyg') setViewMode('wysiwyg');
+    else if (id === 'cmd:mode-split') setViewMode('split');
+    else if (id === 'cmd:mode-source') setViewMode('source');
     else if (id === 'cmd:toggle-outline')
       updateSettings({ showOutline: !settings.showOutline });
     else if (id === 'cmd:toggle-frontmatter')

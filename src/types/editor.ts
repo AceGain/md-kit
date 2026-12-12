@@ -39,7 +39,7 @@ export interface RecentFile {
   openedAt: number;
 }
 
-export type EditorViewMode = 'wysiwyg' | 'source';
+export type EditorViewMode = 'wysiwyg' | 'split' | 'source';
 export type ColorMode = 'system' | 'light' | 'dark';
 export type ContentWidthPreset = 'compact' | 'standard' | 'wide' | 'full';
 export type SettingsSection = 'appearance' | 'editor' | 'workspace' | 'shortcuts';
