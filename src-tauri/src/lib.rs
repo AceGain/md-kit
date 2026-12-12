@@ -108,6 +108,251 @@ fn write_text_file(path: String, content: String) -> Result<(), String> {
     fs::write(target, content).map_err(|e| format!("Failed to write file {path}: {e}"))
 }
 
+fn validate_entry_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("名称不能为空".to_string());
+    }
+    if trimmed == "." || trimmed == ".." || trimmed.contains("..") {
+        return Err("名称不能包含相对路径 ..".to_string());
+    }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    {
+        return Err("名称包含非法字符（/ \\ < > : \" | ? *）".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+fn create_markdown_file(parent_dir: String, name: String) -> Result<String, String> {
+    let parent = Path::new(&parent_dir);
+    if !parent.is_dir() {
+        return Err("目标目录不存在".to_string());
+    }
+    let clean = validate_entry_name(&name)?;
+    let has_ext = Path::new(&clean).extension().is_some();
+    let final_name = if has_ext {
+        clean
+    } else {
+        format!("{clean}.md")
+    };
+    let target = parent.join(&final_name);
+    if target.exists() {
+        return Err(format!("文件「{final_name}」已存在"));
+    }
+    let stem = target
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("未命名文档");
+    let initial_content = format!("# {stem}\n\n");
+    fs::write(&target, initial_content).map_err(|e| format!("创建文件失败：{e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn create_directory(parent_dir: String, name: String) -> Result<String, String> {
+    let parent = Path::new(&parent_dir);
+    if !parent.is_dir() {
+        return Err("目标目录不存在".to_string());
+    }
+    let clean = validate_entry_name(&name)?;
+    let target = parent.join(&clean);
+    if target.exists() {
+        return Err(format!("目录「{clean}」已存在"));
+    }
+    fs::create_dir(&target).map_err(|e| format!("创建目录失败：{e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("创建目标目录失败：{e}"))?;
+    let entries = fs::read_dir(src).map_err(|e| format!("读取目录失败：{e}"))?;
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            fs::copy(&from, &to).map_err(|e| format!("复制文件失败：{e}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn unique_copy_path(dest_dir: &Path, file_name: &str, is_dir: bool) -> PathBuf {
+    let initial = dest_dir.join(file_name);
+    if !initial.exists() {
+        return initial;
+    }
+
+    let (stem, ext) = if is_dir {
+        (file_name.to_string(), String::new())
+    } else {
+        let p = Path::new(file_name);
+        let s = p
+            .file_stem()
+            .and_then(|v| v.to_str())
+            .unwrap_or(file_name)
+            .to_string();
+        let e = p
+            .extension()
+            .and_then(|v| v.to_str())
+            .map(|v| format!(".{v}"))
+            .unwrap_or_default();
+        (s, e)
+    };
+
+    let first_copy = dest_dir.join(format!("{stem} 副本{ext}"));
+    if !first_copy.exists() {
+        return first_copy;
+    }
+
+    for idx in 2..=999 {
+        let candidate = dest_dir.join(format!("{stem} 副本 {idx}{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dest_dir.join(format!("{stem} 副本 {}{ext}", std::process::id()))
+}
+
+fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
+    let p_norm = normalize_path(parent);
+    let c_norm = normalize_path(candidate);
+    let p_str = p_norm.to_string_lossy().to_lowercase();
+    let c_str = c_norm.to_string_lossy().to_lowercase();
+    if c_str == p_str {
+        return true;
+    }
+    let prefix = format!("{}{}", p_str.trim_end_matches(['/', '\\']), std::path::MAIN_SEPARATOR);
+    c_str.starts_with(&prefix)
+}
+
+#[tauri::command]
+fn delete_entry(path: String) -> Result<(), String> {
+    let target = Path::new(&path);
+    if !target.exists() {
+        return Err("目标文件或目录不存在".to_string());
+    }
+    if target.is_dir() {
+        fs::remove_dir_all(target).map_err(|e| format!("删除目录失败：{e}"))
+    } else {
+        fs::remove_file(target).map_err(|e| format!("删除文件失败：{e}"))
+    }
+}
+
+#[tauri::command]
+fn rename_entry(path: String, new_name: String) -> Result<String, String> {
+    let src = Path::new(&path);
+    if !src.exists() {
+        return Err("源文件或目录不存在".to_string());
+    }
+    let clean = validate_entry_name(&new_name)?;
+    let parent = src.parent().ok_or_else(|| "无法获取父级目录".to_string())?;
+    let target = parent.join(&clean);
+    if normalize_path(src).to_string_lossy().to_lowercase()
+        == normalize_path(&target).to_string_lossy().to_lowercase()
+    {
+        if src.file_name().and_then(|s| s.to_str()) == Some(clean.as_str()) {
+            return Ok(path);
+        }
+    } else if target.exists() {
+        return Err(format!("「{clean}」已存在"));
+    }
+    fs::rename(src, &target).map_err(|e| format!("重命名失败：{e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn duplicate_entry(path: String) -> Result<String, String> {
+    let src = Path::new(&path);
+    if !src.exists() {
+        return Err("源文件或目录不存在".to_string());
+    }
+    let parent = src.parent().ok_or_else(|| "无法获取父级目录".to_string())?;
+    let file_name = src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "无法读取名称".to_string())?;
+    let is_dir = src.is_dir();
+    let target = unique_copy_path(parent, file_name, is_dir);
+    if is_dir {
+        copy_dir_recursive(src, &target)?;
+    } else {
+        fs::copy(src, &target).map_err(|e| format!("复制文件失败：{e}"))?;
+    }
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, String> {
+    let src = Path::new(&src_path);
+    let dest = Path::new(&dest_dir);
+    if !src.exists() {
+        return Err("源文件或目录不存在".to_string());
+    }
+    if !dest.is_dir() {
+        return Err("目标路径不是有效目录".to_string());
+    }
+    let is_dir = src.is_dir();
+    if is_dir && is_same_or_descendant(src, dest) {
+        return Err("不能将目录复制到自身或其子目录中".to_string());
+    }
+    let file_name = src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "无法读取名称".to_string())?;
+    let target = unique_copy_path(dest, file_name, is_dir);
+    if is_dir {
+        copy_dir_recursive(src, &target)?;
+    } else {
+        fs::copy(src, &target).map_err(|e| format!("复制文件失败：{e}"))?;
+    }
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn move_entry_to(src_path: String, dest_dir: String) -> Result<String, String> {
+    let src = Path::new(&src_path);
+    let dest = Path::new(&dest_dir);
+    if !src.exists() {
+        return Err("源文件或目录不存在".to_string());
+    }
+    if !dest.is_dir() {
+        return Err("目标路径不是有效目录".to_string());
+    }
+    let is_dir = src.is_dir();
+    if is_dir && is_same_or_descendant(src, dest) {
+        return Err("不能将目录移动到自身或其子目录中".to_string());
+    }
+    let file_name = src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "无法读取名称".to_string())?;
+    let target = dest.join(file_name);
+    if normalize_path(src).to_string_lossy().to_lowercase()
+        == normalize_path(&target).to_string_lossy().to_lowercase()
+    {
+        return Err("已在目标目录中，无需移动".to_string());
+    }
+    if target.exists() {
+        return Err(format!("目标目录中已存在「{file_name}」"));
+    }
+    if fs::rename(src, &target).is_err() {
+        // Fallback for cross-volume moves on Windows
+        if is_dir {
+            copy_dir_recursive(src, &target)?;
+            fs::remove_dir_all(src).map_err(|e| format!("清理源目录失败：{e}"))?;
+        } else {
+            fs::copy(src, &target).map_err(|e| format!("移动文件失败：{e}"))?;
+            fs::remove_file(src).map_err(|e| format!("清理源文件失败：{e}"))?;
+        }
+    }
+    Ok(target.to_string_lossy().to_string())
+}
+
 fn normalize_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
@@ -267,6 +512,13 @@ pub fn run() {
             read_dir_tree,
             read_text_file,
             write_text_file,
+            create_markdown_file,
+            create_directory,
+            delete_entry,
+            rename_entry,
+            duplicate_entry,
+            copy_entry_to,
+            move_entry_to,
             resolve_asset_path,
             save_image_asset,
             search_workspace,

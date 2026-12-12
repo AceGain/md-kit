@@ -68,6 +68,70 @@ export async function writeTextFile(path: string, content: string): Promise<void
   await invoke<void>('write_text_file', { path, content });
 }
 
+export async function createMarkdownFile(
+  parentDir: string,
+  name: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法在本地磁盘创建文件');
+  }
+  return invoke<string>('create_markdown_file', { parentDir, name });
+}
+
+export async function createDirectory(
+  parentDir: string,
+  name: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法在本地磁盘创建目录');
+  }
+  return invoke<string>('create_directory', { parentDir, name });
+}
+
+export async function deleteEntry(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法删除本地文件或目录');
+  }
+  await invoke<void>('delete_entry', { path });
+}
+
+export async function renameEntry(
+  path: string,
+  newName: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法重命名本地文件或目录');
+  }
+  return invoke<string>('rename_entry', { path, newName });
+}
+
+export async function duplicateEntry(path: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法复制本地文件或目录');
+  }
+  return invoke<string>('duplicate_entry', { path });
+}
+
+export async function copyEntryTo(
+  srcPath: string,
+  destDir: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法复制本地文件或目录');
+  }
+  return invoke<string>('copy_entry_to', { srcPath, destDir });
+}
+
+export async function moveEntryTo(
+  srcPath: string,
+  destDir: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('浏览器预览模式无法移动本地文件或目录');
+  }
+  return invoke<string>('move_entry_to', { srcPath, destDir });
+}
+
 export async function searchWorkspaceFiles(
   root: string,
   query: string,
