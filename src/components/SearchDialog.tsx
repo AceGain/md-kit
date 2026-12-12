@@ -29,7 +29,7 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
   const searchQuery = useEditorStore((s) => s.searchQuery);
   const searchHits = useEditorStore((s) => s.searchHits);
   const isSearching = useEditorStore((s) => s.isSearching);
-  const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
+  const workspaces = useEditorStore((s) => s.workspaces);
   const runWorkspaceSearch = useEditorStore((s) => s.runWorkspaceSearch);
 
   const isCommandPaletteOpen = useEditorStore((s) => s.isCommandPaletteOpen);
@@ -170,7 +170,7 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
     <>
       <Dialog isOpen={isSearchOpen} onOpenChange={setSearchOpen} width={640}>
         <DialogHeader
-          title={workspaceRoot ? '工作区全文搜索' : '搜索已打开文档'}
+          title={workspaces.length > 0 ? '工作空间全文搜索' : '搜索已打开文档'}
           onOpenChange={setSearchOpen}
         />
         <Section padding={4} variant="transparent">
@@ -186,8 +186,8 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
             />
             <HStack hAlign="between" vAlign="center">
               <Text type="supporting" color="secondary">
-                {workspaceRoot
-                  ? `范围：${workspaceRoot}`
+                {workspaces.length > 0
+                  ? `范围：${workspaces.map((w) => w.name).join('、')}`
                   : '提示：打开本地文件夹可对整个目录执行 Rust 全文检索'}
               </Text>
               {searchQuery.trim() && (

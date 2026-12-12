@@ -5,6 +5,12 @@ export interface FileNode {
   children?: FileNode[];
 }
 
+export interface WorkspaceFolder {
+  path: string;
+  name: string;
+  tree: FileNode[];
+}
+
 export interface SearchHit {
   path: string;
   name: string;
@@ -18,6 +24,12 @@ export interface OutlineHeading {
   level: 1 | 2 | 3 | 4 | 5 | 6;
   /** 1-based line number in raw markdown (used for source mode navigation) */
   line?: number;
+}
+
+export interface CursorInfo {
+  line: number;
+  column: number;
+  selectedChars: number;
 }
 
 export interface DocumentTab {
@@ -43,6 +55,8 @@ export type EditorViewMode = 'wysiwyg' | 'split' | 'source';
 export type ColorMode = 'system' | 'light' | 'dark';
 export type ContentWidthPreset = 'compact' | 'standard' | 'wide' | 'full';
 export type SettingsSection = 'appearance' | 'editor' | 'workspace' | 'shortcuts';
+export type RecentSortOrder = 'recent' | 'name-asc' | 'name-desc';
+export type WorkspaceSortOrder = 'added' | 'name-asc' | 'name-desc';
 
 export interface AppSettings {
   colorMode: ColorMode;
@@ -50,6 +64,7 @@ export interface AppSettings {
   lineHeight: number;
   contentWidth: ContentWidthPreset;
   autoResizeSidebar: boolean;
+  showTreeGuides: boolean;
   showFrontmatter: boolean;
   showOutline: boolean;
   autoSave: boolean;

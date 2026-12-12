@@ -1,29 +1,42 @@
 import { create } from 'zustand';
 import { WELCOME_MARKDOWN } from '../lib/sampleDoc';
 import {
+  copyEntryTo,
+  createDirectory,
+  createMarkdownFile,
+  deleteEntry,
+  duplicateEntry,
   getFileNameFromPath,
+  moveEntryTo,
   openFolderDialog,
   openMarkdownFileDialog,
   readDirTree,
   readTextFile,
+  renameEntry,
   saveMarkdownFileDialog,
   searchWorkspaceFiles,
   writeTextFile,
 } from '../lib/tauri';
 import type {
   AppSettings,
+  CursorInfo,
   DocumentTab,
   EditorViewMode,
-  FileNode,
   OutlineHeading,
   RecentFile,
+  RecentSortOrder,
   SearchHit,
   SettingsSection,
+  WorkspaceFolder,
+  WorkspaceSortOrder,
 } from '../types/editor';
 
 const STORAGE_SETTINGS_KEY = 'mdkit.settings.v1';
 const STORAGE_RECENT_KEY = 'mdkit.recent.v1';
+const STORAGE_RECENT_SORT_KEY = 'mdkit.recentSort.v1';
 const STORAGE_WORKSPACE_KEY = 'mdkit.workspace.v1';
+const STORAGE_WORKSPACES_KEY = 'mdkit.workspaces.v1';
+const STORAGE_WORKSPACE_SORT_KEY = 'mdkit.workspaceSort.v1';
 const STORAGE_SIDEBAR_MANUAL_WIDTH_KEY = 'mdkit.sidebarManualWidth.v1';
 
 export const SIDEBAR_MIN_WIDTH = 180;
@@ -58,6 +71,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lineHeight: 1.75,
   contentWidth: 'standard',
   autoResizeSidebar: true,
+  showTreeGuides: false,
   showFrontmatter: true,
   showOutline: true,
   autoSave: false,
@@ -86,11 +100,106 @@ function loadStoredRecent(): RecentFile[] {
   }
 }
 
-function loadStoredWorkspace(): string | null {
+function loadStoredRecentSort(): RecentSortOrder {
   try {
-    return localStorage.getItem(STORAGE_WORKSPACE_KEY) || null;
+    const raw = localStorage.getItem(STORAGE_RECENT_SORT_KEY);
+    if (raw === 'recent' || raw === 'name-asc' || raw === 'name-desc') {
+      return raw;
+    }
+    return 'recent';
   } catch {
-    return null;
+    return 'recent';
+  }
+}
+
+function loadStoredWorkspaceSort(): WorkspaceSortOrder {
+  try {
+    const raw = localStorage.getItem(STORAGE_WORKSPACE_SORT_KEY);
+    if (raw === 'added' || raw === 'name-asc' || raw === 'name-desc') {
+      return raw;
+    }
+    return 'added';
+  } catch {
+    return 'added';
+  }
+}
+
+function normalizeFsPath(p: string): string {
+  return p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
+}
+
+function isSameOrInsidePath(candidate: string, base: string): boolean {
+  const normCand = normalizeFsPath(candidate);
+  const normBase = normalizeFsPath(base);
+  return normCand === normBase || normCand.startsWith(`${normBase}/`);
+}
+
+function remapMovedPath(
+  candidate: string,
+  oldBase: string,
+  newBase: string,
+): string | null {
+  const normCand = normalizeFsPath(candidate);
+  const normOld = normalizeFsPath(oldBase);
+  if (normCand === normOld) {
+    return newBase;
+  }
+  if (normCand.startsWith(`${normOld}/`)) {
+    const cleanOld = oldBase.replace(/[\\/]+$/, '');
+    const cleanNew = newBase.replace(/[\\/]+$/, '');
+    const suffix = candidate.slice(cleanOld.length);
+    return `${cleanNew}${suffix}`;
+  }
+  return null;
+}
+
+function loadStoredWorkspaces(): WorkspaceFolder[] {
+  try {
+    const rawList = localStorage.getItem(STORAGE_WORKSPACES_KEY);
+    if (rawList) {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed)) {
+        const seen = new Set<string>();
+        const list: WorkspaceFolder[] = [];
+        for (const item of parsed) {
+          if (typeof item === 'string' && item.trim()) {
+            const norm = normalizeFsPath(item);
+            if (!seen.has(norm)) {
+              seen.add(norm);
+              list.push({
+                path: item,
+                name: getFileNameFromPath(item),
+                tree: [],
+              });
+            }
+          }
+        }
+        return list;
+      }
+    }
+    // Migrate legacy single workspace path if present
+    const legacy = localStorage.getItem(STORAGE_WORKSPACE_KEY);
+    if (legacy && legacy.trim()) {
+      const migrated: WorkspaceFolder[] = [
+        { path: legacy, name: getFileNameFromPath(legacy), tree: [] },
+      ];
+      localStorage.setItem(STORAGE_WORKSPACES_KEY, JSON.stringify([legacy]));
+      return migrated;
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function persistWorkspacePaths(workspaces: WorkspaceFolder[]): void {
+  try {
+    localStorage.setItem(
+      STORAGE_WORKSPACES_KEY,
+      JSON.stringify(workspaces.map((w) => w.path)),
+    );
+  } catch {
+    // ignore
   }
 }
 
@@ -115,11 +224,13 @@ interface EditorStore {
   activeView: 'editor' | 'settings';
   activeSettingsSection: SettingsSection;
   settingsSearchQuery: string;
-  workspaceRoot: string | null;
-  fileTree: FileNode[];
+  workspaces: WorkspaceFolder[];
+  workspaceSortOrder: WorkspaceSortOrder;
   recentFiles: RecentFile[];
+  recentSortOrder: RecentSortOrder;
   headings: OutlineHeading[];
   activeHeadingId: string;
+  cursorInfo: CursorInfo;
   searchQuery: string;
   searchHits: SearchHit[];
   isSearching: boolean;
@@ -127,21 +238,89 @@ interface EditorStore {
   isCommandPaletteOpen: boolean;
   isSidebarCollapsed: boolean;
   sidebarManualWidth: number | null;
+  pendingCloseTabId: string | null;
+  pendingRemoveWorkspacePath: string | null;
+  pendingCreateEntry: {
+    kind: 'file' | 'folder';
+    parentDir: string;
+    workspaceRoot: string;
+    parentName: string;
+  } | null;
+  pendingRenameEntry: {
+    path: string;
+    name: string;
+    isDir: boolean;
+    workspaceRoot: string;
+  } | null;
+  pendingDeleteEntry: {
+    path: string;
+    name: string;
+    isDir: boolean;
+    workspaceRoot: string;
+  } | null;
   settings: AppSettings;
 
   // Tab & document actions
   createNewTab: () => void;
   selectTab: (tabId: string) => void;
   closeTab: (tabId: string) => void;
+  requestCloseTab: (tabId: string) => void;
+  cancelCloseTab: () => void;
   updateActiveContent: (content: string, bumpRevision?: boolean) => void;
   openFileByPath: (filePath: string) => Promise<void>;
   openFileViaDialog: () => Promise<string | null>;
+  saveTabById: (tabId: string, forceSaveAs?: boolean) => Promise<string | null>;
   saveActiveFile: (forceSaveAs?: boolean) => Promise<string | null>;
 
   // Workspace & search
   openWorkspaceFolder: () => Promise<string | null>;
-  loadWorkspaceTree: (root: string) => Promise<void>;
-  refreshWorkspaceTree: () => Promise<void>;
+  removeWorkspaceFolder: (rootPath: string) => void;
+  requestRemoveWorkspace: (rootPath: string) => void;
+  cancelRemoveWorkspace: () => void;
+  requestCreateEntry: (payload: {
+    kind: 'file' | 'folder';
+    parentDir: string;
+    workspaceRoot: string;
+    parentName: string;
+  }) => void;
+  cancelCreateEntry: () => void;
+  createEntryInWorkspace: (
+    kind: 'file' | 'folder',
+    parentDir: string,
+    workspaceRoot: string,
+    name: string,
+  ) => Promise<string>;
+  requestRenameEntry: (payload: {
+    path: string;
+    name: string;
+    isDir: boolean;
+    workspaceRoot: string;
+  }) => void;
+  cancelRenameEntry: () => void;
+  renameEntryInWorkspace: (
+    path: string,
+    workspaceRoot: string,
+    newName: string,
+  ) => Promise<string>;
+  requestDeleteEntry: (payload: {
+    path: string;
+    name: string;
+    isDir: boolean;
+    workspaceRoot: string;
+  }) => void;
+  cancelDeleteEntry: () => void;
+  deleteEntryInWorkspace: (
+    path: string,
+    workspaceRoot: string,
+  ) => Promise<void>;
+  duplicateEntryInWorkspace: (
+    path: string,
+    workspaceRoot: string,
+  ) => Promise<string>;
+  copyEntryToFolder: (srcPath: string) => Promise<string | null>;
+  moveEntryToFolder: (srcPath: string) => Promise<string | null>;
+  loadAllWorkspaces: () => Promise<void>;
+  refreshWorkspaceTree: (rootPath?: string) => Promise<void>;
   runWorkspaceSearch: (query: string) => Promise<void>;
   setSearchOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -149,6 +328,8 @@ interface EditorStore {
   setSidebarManualWidth: (width: number) => void;
   resetSidebarWidth: () => void;
   clearRecentFiles: () => void;
+  setRecentSortOrder: (order: RecentSortOrder) => void;
+  setWorkspaceSortOrder: (order: WorkspaceSortOrder) => void;
 
   // View & outline
   setViewMode: (mode: EditorViewMode) => void;
@@ -157,6 +338,7 @@ interface EditorStore {
   setSettingsSearchQuery: (query: string) => void;
   setHeadings: (headings: OutlineHeading[]) => void;
   setActiveHeadingId: (id: string) => void;
+  setCursorInfo: (info: CursorInfo) => void;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => void;
@@ -172,11 +354,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   activeView: 'editor',
   activeSettingsSection: 'appearance',
   settingsSearchQuery: '',
-  workspaceRoot: loadStoredWorkspace(),
-  fileTree: [],
+  workspaces: loadStoredWorkspaces(),
+  workspaceSortOrder: loadStoredWorkspaceSort(),
   recentFiles: loadStoredRecent(),
+  recentSortOrder: loadStoredRecentSort(),
   headings: [],
   activeHeadingId: '',
+  cursorInfo: { line: 1, column: 1, selectedChars: 0 },
   searchQuery: '',
   searchHits: [],
   isSearching: false,
@@ -184,6 +368,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   isCommandPaletteOpen: false,
   isSidebarCollapsed: false,
   sidebarManualWidth: loadStoredSidebarManualWidth(),
+  pendingCloseTabId: null,
+  pendingRemoveWorkspacePath: null,
+  pendingCreateEntry: null,
+  pendingRenameEntry: null,
+  pendingDeleteEntry: null,
   settings: loadStoredSettings(),
 
   createNewTab: () => {
@@ -202,6 +391,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       tabs: [...state.tabs, tab],
       activeTabId: tab.id,
       activeView: 'editor',
+      cursorInfo: { line: 1, column: 1, selectedChars: 0 },
     }));
   },
 
@@ -209,6 +399,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({
       activeTabId: tabId,
       activeView: 'editor',
+      cursorInfo: { line: 1, column: 1, selectedChars: 0 },
     });
   },
 
@@ -230,8 +421,24 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         tabs: nextTabs,
         activeTabId: nextActiveId,
         headings: nextActiveId ? state.headings : [],
+        pendingCloseTabId:
+          state.pendingCloseTabId === tabId ? null : state.pendingCloseTabId,
       };
     });
+  },
+
+  requestCloseTab: (tabId) => {
+    const tab = get().tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    if (tab.content !== tab.savedContent) {
+      set({ pendingCloseTabId: tabId });
+      return;
+    }
+    get().closeTab(tabId);
+  },
+
+  cancelCloseTab: () => {
+    set({ pendingCloseTabId: null });
   },
 
   updateActiveContent: (content, bumpRevision = false) => {
@@ -296,18 +503,18 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return selected;
   },
 
-  saveActiveFile: async (forceSaveAs = false) => {
-    const { tabs, activeTabId } = get();
-    const activeTab = tabs.find((t) => t.id === activeTabId);
-    if (!activeTab) return null;
+  saveTabById: async (tabId, forceSaveAs = false) => {
+    const { tabs } = get();
+    const targetTab = tabs.find((t) => t.id === tabId);
+    if (!targetTab) return null;
 
-    let targetPath = forceSaveAs ? null : activeTab.filePath;
+    let targetPath = forceSaveAs ? null : targetTab.filePath;
     if (!targetPath) {
-      targetPath = await saveMarkdownFileDialog(activeTab.title || 'Untitled.md');
+      targetPath = await saveMarkdownFileDialog(targetTab.title || 'Untitled.md');
       if (!targetPath) return null;
     }
 
-    await writeTextFile(targetPath, activeTab.content);
+    await writeTextFile(targetPath, targetTab.content);
     const nextTitle = getFileNameFromPath(targetPath);
 
     set((state) => {
@@ -322,7 +529,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       }
       return {
         tabs: state.tabs.map((tab) =>
-          tab.id === activeTab.id
+          tab.id === targetTab.id
             ? {
                 ...tab,
                 title: nextTitle,
@@ -335,43 +542,266 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       };
     });
 
-    const root = get().workspaceRoot;
-    if (root && targetPath.startsWith(root)) {
-      await get().refreshWorkspaceTree();
+    const normalizedTarget = normalizeFsPath(targetPath);
+    const matchingWorkspace = get().workspaces.find((ws) =>
+      normalizedTarget.startsWith(normalizeFsPath(ws.path)),
+    );
+    if (matchingWorkspace) {
+      await get().refreshWorkspaceTree(matchingWorkspace.path);
     }
 
     return targetPath;
   },
 
+  saveActiveFile: async (forceSaveAs = false) => {
+    const { activeTabId } = get();
+    if (!activeTabId) return null;
+    return get().saveTabById(activeTabId, forceSaveAs);
+  },
+
   openWorkspaceFolder: async () => {
     const folder = await openFolderDialog();
     if (!folder) return null;
-    try {
-      localStorage.setItem(STORAGE_WORKSPACE_KEY, folder);
-    } catch {
-      // ignore
+
+    const normFolder = normalizeFsPath(folder);
+    const existing = get().workspaces;
+    let nextWorkspaces = existing;
+
+    if (!existing.some((ws) => normalizeFsPath(ws.path) === normFolder)) {
+      nextWorkspaces = [
+        ...existing,
+        { path: folder, name: getFileNameFromPath(folder), tree: [] },
+      ];
+      persistWorkspacePaths(nextWorkspaces);
+      set({ workspaces: nextWorkspaces });
     }
-    await get().loadWorkspaceTree(folder);
+
+    await get().refreshWorkspaceTree(folder);
     return folder;
   },
 
-  loadWorkspaceTree: async (root) => {
+  removeWorkspaceFolder: (rootPath) => {
+    const normTarget = normalizeFsPath(rootPath);
+    set((state) => {
+      const next = state.workspaces.filter(
+        (ws) => normalizeFsPath(ws.path) !== normTarget,
+      );
+      persistWorkspacePaths(next);
+      return {
+        workspaces: next,
+        pendingRemoveWorkspacePath:
+          state.pendingRemoveWorkspacePath &&
+          normalizeFsPath(state.pendingRemoveWorkspacePath) === normTarget
+            ? null
+            : state.pendingRemoveWorkspacePath,
+      };
+    });
+  },
+
+  requestRemoveWorkspace: (rootPath) => {
+    set({ pendingRemoveWorkspacePath: rootPath });
+  },
+
+  cancelRemoveWorkspace: () => {
+    set({ pendingRemoveWorkspacePath: null });
+  },
+
+  requestCreateEntry: (payload) => {
+    set({ pendingCreateEntry: payload });
+  },
+
+  cancelCreateEntry: () => {
+    set({ pendingCreateEntry: null });
+  },
+
+  createEntryInWorkspace: async (kind, parentDir, workspaceRoot, name) => {
+    const createdPath =
+      kind === 'file'
+        ? await createMarkdownFile(parentDir, name)
+        : await createDirectory(parentDir, name);
+    await get().refreshWorkspaceTree(workspaceRoot);
+    if (kind === 'file') {
+      await get().openFileByPath(createdPath);
+    }
+    set({ pendingCreateEntry: null });
+    return createdPath;
+  },
+
+  requestRenameEntry: (payload) => {
+    set({ pendingRenameEntry: payload });
+  },
+
+  cancelRenameEntry: () => {
+    set({ pendingRenameEntry: null });
+  },
+
+  renameEntryInWorkspace: async (path, workspaceRoot, newName) => {
+    const nextPath = await renameEntry(path, newName);
+    if (normalizeFsPath(nextPath) !== normalizeFsPath(path) || nextPath !== path) {
+      set((state) => {
+        const nextTabs = state.tabs.map((tab) => {
+          if (!tab.filePath) return tab;
+          const remapped = remapMovedPath(tab.filePath, path, nextPath);
+          if (!remapped) return tab;
+          return {
+            ...tab,
+            filePath: remapped,
+            title: getFileNameFromPath(remapped),
+          };
+        });
+        const nextRecent = state.recentFiles.map((item) => {
+          const remapped = remapMovedPath(item.path, path, nextPath);
+          if (!remapped) return item;
+          return {
+            ...item,
+            path: remapped,
+            name: getFileNameFromPath(remapped),
+          };
+        });
+        try {
+          localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
+        } catch {
+          // ignore
+        }
+        return {
+          tabs: nextTabs,
+          recentFiles: nextRecent,
+          pendingRenameEntry: null,
+        };
+      });
+    } else {
+      set({ pendingRenameEntry: null });
+    }
+    await get().refreshWorkspaceTree(workspaceRoot);
+    return nextPath;
+  },
+
+  requestDeleteEntry: (payload) => {
+    set({ pendingDeleteEntry: payload });
+  },
+
+  cancelDeleteEntry: () => {
+    set({ pendingDeleteEntry: null });
+  },
+
+  deleteEntryInWorkspace: async (path, workspaceRoot) => {
+    await deleteEntry(path);
+    set((state) => {
+      const nextTabs = state.tabs.filter(
+        (tab) => !tab.filePath || !isSameOrInsidePath(tab.filePath, path),
+      );
+      let nextActiveId = state.activeTabId;
+      if (nextActiveId && !nextTabs.some((t) => t.id === nextActiveId)) {
+        nextActiveId = nextTabs[0]?.id ?? null;
+      }
+      const nextRecent = state.recentFiles.filter(
+        (item) => !isSameOrInsidePath(item.path, path),
+      );
+      try {
+        localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
+      } catch {
+        // ignore
+      }
+      return {
+        tabs: nextTabs,
+        activeTabId: nextActiveId,
+        headings: nextActiveId ? state.headings : [],
+        recentFiles: nextRecent,
+        pendingDeleteEntry: null,
+      };
+    });
+    await get().refreshWorkspaceTree(workspaceRoot);
+  },
+
+  duplicateEntryInWorkspace: async (path, workspaceRoot) => {
+    const copiedPath = await duplicateEntry(path);
+    await get().refreshWorkspaceTree(workspaceRoot);
+    return copiedPath;
+  },
+
+  copyEntryToFolder: async (srcPath) => {
+    const destDir = await openFolderDialog();
+    if (!destDir) return null;
+    const copiedPath = await copyEntryTo(srcPath, destDir);
+    await get().refreshWorkspaceTree();
+    return copiedPath;
+  },
+
+  moveEntryToFolder: async (srcPath) => {
+    const destDir = await openFolderDialog();
+    if (!destDir) return null;
+    const movedPath = await moveEntryTo(srcPath, destDir);
+    set((state) => {
+      const nextTabs = state.tabs.map((tab) => {
+        if (!tab.filePath) return tab;
+        const remapped = remapMovedPath(tab.filePath, srcPath, movedPath);
+        if (!remapped) return tab;
+        return {
+          ...tab,
+          filePath: remapped,
+          title: getFileNameFromPath(remapped),
+        };
+      });
+      const nextRecent = state.recentFiles.map((item) => {
+        const remapped = remapMovedPath(item.path, srcPath, movedPath);
+        if (!remapped) return item;
+        return {
+          ...item,
+          path: remapped,
+          name: getFileNameFromPath(remapped),
+        };
+      });
+      try {
+        localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
+      } catch {
+        // ignore
+      }
+      return { tabs: nextTabs, recentFiles: nextRecent };
+    });
+    await get().refreshWorkspaceTree();
+    return movedPath;
+  },
+
+  loadAllWorkspaces: async () => {
+    const current = get().workspaces;
+    if (current.length === 0) return;
+    const loaded = await Promise.all(
+      current.map(async (ws) => {
+        try {
+          const tree = await readDirTree(ws.path);
+          return { ...ws, tree };
+        } catch {
+          return { ...ws, tree: [] };
+        }
+      }),
+    );
+    set({ workspaces: loaded });
+  },
+
+  refreshWorkspaceTree: async (rootPath) => {
+    if (!rootPath) {
+      await get().loadAllWorkspaces();
+      return;
+    }
+    const normTarget = normalizeFsPath(rootPath);
     try {
-      const tree = await readDirTree(root);
-      set({ workspaceRoot: root, fileTree: tree });
+      const tree = await readDirTree(rootPath);
+      set((state) => ({
+        workspaces: state.workspaces.map((ws) =>
+          normalizeFsPath(ws.path) === normTarget ? { ...ws, tree } : ws,
+        ),
+      }));
     } catch {
-      set({ workspaceRoot: root, fileTree: [] });
+      set((state) => ({
+        workspaces: state.workspaces.map((ws) =>
+          normalizeFsPath(ws.path) === normTarget ? { ...ws, tree: [] } : ws,
+        ),
+      }));
     }
   },
 
-  refreshWorkspaceTree: async () => {
-    const root = get().workspaceRoot;
-    if (!root) return;
-    await get().loadWorkspaceTree(root);
-  },
-
   runWorkspaceSearch: async (query) => {
-    const root = get().workspaceRoot;
+    const workspaces = get().workspaces;
     set({ searchQuery: query });
     if (!query.trim()) {
       set({ searchHits: [], isSearching: false });
@@ -380,9 +810,22 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({ isSearching: true });
     try {
       const hits: SearchHit[] = [];
-      if (root) {
-        const fsHits = await searchWorkspaceFiles(root, query);
-        hits.push(...fsHits);
+      if (workspaces.length > 0) {
+        const results = await Promise.all(
+          workspaces.map((ws) =>
+            searchWorkspaceFiles(ws.path, query).catch(() => [] as SearchHit[]),
+          ),
+        );
+        const seen = new Set<string>();
+        for (const group of results) {
+          for (const hit of group) {
+            const key = `${hit.path}:${hit.line}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              hits.push(hit);
+            }
+          }
+        }
       } else {
         const qLower = query.toLowerCase();
         for (const tab of get().tabs) {
@@ -437,6 +880,24 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({ recentFiles: [] });
   },
 
+  setRecentSortOrder: (order) => {
+    try {
+      localStorage.setItem(STORAGE_RECENT_SORT_KEY, order);
+    } catch {
+      // ignore
+    }
+    set({ recentSortOrder: order });
+  },
+
+  setWorkspaceSortOrder: (order) => {
+    try {
+      localStorage.setItem(STORAGE_WORKSPACE_SORT_KEY, order);
+    } catch {
+      // ignore
+    }
+    set({ workspaceSortOrder: order });
+  },
+
   setViewMode: (mode) => {
     set((state) => ({
       viewMode: mode,
@@ -462,6 +923,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setHeadings: (headings) => set({ headings }),
 
   setActiveHeadingId: (id) => set({ activeHeadingId: id }),
+
+  setCursorInfo: (info) =>
+    set((state) =>
+      state.cursorInfo.line === info.line &&
+      state.cursorInfo.column === info.column &&
+      state.cursorInfo.selectedChars === info.selectedChars
+        ? state
+        : { cursorInfo: info },
+    ),
 
   updateSettings: (patch) => {
     set((state) => {

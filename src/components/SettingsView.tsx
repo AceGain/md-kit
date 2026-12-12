@@ -70,11 +70,14 @@ export function SettingsView() {
   const activeNav = useEditorStore((s) => s.activeSettingsSection);
   const settings = useEditorStore((s) => s.settings);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
-  const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
+  const workspaces = useEditorStore((s) => s.workspaces);
   const recentFiles = useEditorStore((s) => s.recentFiles);
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const clearRecentFiles = useEditorStore((s) => s.clearRecentFiles);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
+  const requestRemoveWorkspace = useEditorStore(
+    (s) => s.requestRemoveWorkspace,
+  );
 
   return (
     <Layout
@@ -142,6 +145,18 @@ export function SettingsView() {
                     onChange={(val) =>
                       updateSettings({ autoResizeSidebar: val })
                     }
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="显示文件树层级引导线"
+                    description="在左侧工作空间目录树中显示父子层级连接竖线"
+                    value={settings.showTreeGuides}
+                    onChange={(val) => updateSettings({ showTreeGuides: val })}
                     labelPosition="start"
                     labelSpacing="spread"
                   />
@@ -266,22 +281,47 @@ export function SettingsView() {
                 </VStack>
                 <Divider />
 
-                <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
-                  <VStack gap={0.5}>
-                    <Text type="body" weight="semibold">
-                      当前工作区目录
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      {workspaceRoot || '尚未打开文件夹'}
-                    </Text>
-                  </VStack>
-                  <Button
-                    label="切换文件夹"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void openWorkspaceFolder()}
-                  />
-                </HStack>
+                <VStack gap={2} style={rowPadding}>
+                  <HStack hAlign="between" vAlign="center" gap={4}>
+                    <VStack gap={0.5}>
+                      <Text type="body" weight="semibold">
+                        工作空间目录
+                      </Text>
+                      <Text type="supporting" color="secondary">
+                        {workspaces.length > 0
+                          ? `已添加 ${workspaces.length} 个本地目录`
+                          : '尚未添加文件夹'}
+                      </Text>
+                    </VStack>
+                    <Button
+                      label="添加文件夹"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void openWorkspaceFolder()}
+                    />
+                  </HStack>
+                  {workspaces.length > 0 && (
+                    <VStack gap={1}>
+                      {workspaces.map((ws) => (
+                        <HStack
+                          key={ws.path}
+                          hAlign="between"
+                          vAlign="center"
+                          gap={2}>
+                          <Text type="supporting" color="secondary" maxLines={1}>
+                            {ws.path}
+                          </Text>
+                          <Button
+                            label="移除"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => requestRemoveWorkspace(ws.path)}
+                          />
+                        </HStack>
+                      ))}
+                    </VStack>
+                  )}
+                </VStack>
                 <Divider />
 
                 <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
