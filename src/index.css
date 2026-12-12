@@ -12,16 +12,16 @@ body,
 }
 
 /* ============================================================================
- * Hover-only slim translucent scrollbars across the app (WebView2 / Chromium)
- *   - Completely hidden whenever the cursor is outside the scrollable region
- *   - Thin (4px) light thumb continuously visible while hovering inside the region
- *   - Thicker (8px) dark thumb when hovering directly over the scrollbar
- *   - 4px transparent margin on both left and right sides in thick hover state
+ * Lightweight slim translucent scrollbars (WebView2 / Chromium)
+ *   - Targeted strictly to the 5 real scroll containers (never `*` selector)
+ *   - Steady thumb geometry (no border-width reflow on hover/scroll)
+ *   - Split panes reveal both scrollbars together via `.mdkit-is-scrolling`
+ *     toggled directly on the two scroll containers (zero subtree style churn)
  * ============================================================================ */
 
 ::-webkit-scrollbar {
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
 }
 
 ::-webkit-scrollbar-track,
@@ -30,48 +30,35 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 6px solid transparent;
+  border: 3px solid transparent;
   border-radius: 9999px;
   background-clip: content-box;
   background-color: transparent;
 }
 
-*:hover::-webkit-scrollbar-thumb,
 .mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb,
 .mdkit-editor-scroll:hover::-webkit-scrollbar-thumb,
 .mdkit-source-host .cm-scroller:hover::-webkit-scrollbar-thumb,
-.mdkit-split-stage:hover .cm-scroller::-webkit-scrollbar-thumb,
-.mdkit-split-stage:hover .mdkit-split-preview-scroll::-webkit-scrollbar-thumb,
-.mdkit-split-stage[data-scrolling='true'] .cm-scroller::-webkit-scrollbar-thumb,
-.mdkit-split-stage[data-scrolling='true'] .mdkit-split-preview-scroll::-webkit-scrollbar-thumb,
+.mdkit-source-host .cm-scroller.mdkit-is-scrolling::-webkit-scrollbar-thumb,
+.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb,
+.mdkit-split-preview-scroll.mdkit-is-scrolling::-webkit-scrollbar-thumb,
 .mdkit-outline-scroll:hover::-webkit-scrollbar-thumb {
-  border: 6px solid transparent;
   background-color: color-mix(in srgb, var(--color-text-secondary) 36%, transparent);
 }
 
-*:hover::-webkit-scrollbar-thumb:hover,
-.mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb:hover,
-.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:hover,
-.mdkit-source-host .cm-scroller:hover::-webkit-scrollbar-thumb:hover,
-.mdkit-split-stage:hover .cm-scroller::-webkit-scrollbar-thumb:hover,
-.mdkit-split-stage:hover .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:hover,
-.mdkit-split-stage[data-scrolling='true'] .cm-scroller::-webkit-scrollbar-thumb:hover,
-.mdkit-split-stage[data-scrolling='true'] .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:hover,
-.mdkit-outline-scroll:hover::-webkit-scrollbar-thumb:hover {
-  border: 4px solid transparent;
+.mdkit-sidebar-panel ::-webkit-scrollbar-thumb:hover,
+.mdkit-editor-scroll::-webkit-scrollbar-thumb:hover,
+.mdkit-source-host .cm-scroller::-webkit-scrollbar-thumb:hover,
+.mdkit-split-preview-scroll::-webkit-scrollbar-thumb:hover,
+.mdkit-outline-scroll::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--color-text-primary) 64%, transparent);
 }
 
-*:hover::-webkit-scrollbar-thumb:active,
-.mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb:active,
-.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:active,
-.mdkit-source-host .cm-scroller:hover::-webkit-scrollbar-thumb:active,
-.mdkit-split-stage:hover .cm-scroller::-webkit-scrollbar-thumb:active,
-.mdkit-split-stage:hover .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:active,
-.mdkit-split-stage[data-scrolling='true'] .cm-scroller::-webkit-scrollbar-thumb:active,
-.mdkit-split-stage[data-scrolling='true'] .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:active,
-.mdkit-outline-scroll:hover::-webkit-scrollbar-thumb:active {
-  border: 4px solid transparent;
+.mdkit-sidebar-panel ::-webkit-scrollbar-thumb:active,
+.mdkit-editor-scroll::-webkit-scrollbar-thumb:active,
+.mdkit-source-host .cm-scroller::-webkit-scrollbar-thumb:active,
+.mdkit-split-preview-scroll::-webkit-scrollbar-thumb:active,
+.mdkit-outline-scroll::-webkit-scrollbar-thumb:active {
   background-color: color-mix(in srgb, var(--color-text-primary) 82%, transparent);
 }
 
@@ -423,6 +410,7 @@ body,
 
 .mdkit-outline-panel {
   background-color: var(--color-background-surface);
+  contain: layout style;
 }
 
 .mdkit-outline-inner {
@@ -431,8 +419,8 @@ body,
 }
 
 .mdkit-outline-scroll::-webkit-scrollbar {
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
 }
 
 /* Fixed-height editor stage (used by split mode & single source mode where
@@ -459,11 +447,13 @@ body,
 .mdkit-split-source-pane {
   overflow: hidden;
   padding: 0;
+  contain: layout style;
 }
 
 .mdkit-split-preview-scroll {
   padding: var(--spacing-4);
   scrollbar-gutter: stable;
+  contain: layout style;
 }
 
 .mdkit-split-preview-inner {
