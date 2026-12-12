@@ -96,8 +96,11 @@ export function composeRawMarkdown(rawYaml: string | null, body: string): string
   return `---\n${trimmedYaml}\n---\n\n${cleanBody}`;
 }
 
-export function extractOutlineFromMarkdown(markdown: string): OutlineHeading[] {
-  const { body, hasFrontmatter } = parseFrontmatter(markdown);
+export function extractOutlineFromParsed(
+  parsed: ParsedFrontmatter,
+  markdown: string,
+): OutlineHeading[] {
+  const { body, hasFrontmatter } = parsed;
   const rawLines = markdown.split(/\r?\n/);
   const bodyLines = body.split(/\r?\n/);
   const lineOffset = hasFrontmatter
@@ -145,4 +148,8 @@ export function extractOutlineFromMarkdown(markdown: string): OutlineHeading[] {
   }
 
   return headings;
+}
+
+export function extractOutlineFromMarkdown(markdown: string): OutlineHeading[] {
+  return extractOutlineFromParsed(parseFrontmatter(markdown), markdown);
 }

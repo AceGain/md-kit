@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Section } from '@astryxdesign/core/Section';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -21,7 +21,7 @@ interface SearchDialogProps {
   isDark: boolean;
 }
 
-export function SearchDialog({ isDark }: SearchDialogProps) {
+export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogProps) {
   const showToast = useToast();
 
   const isSearchOpen = useEditorStore((s) => s.isSearchOpen);
@@ -259,4 +259,4 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
       />
     </>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   SideNav,
   SideNavItem,
@@ -82,7 +82,7 @@ function compareDisplayNames(a: string, b: string): number {
   return a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' });
 }
 
-export function Sidebar() {
+export const Sidebar = memo(function Sidebar() {
   const showToast = useToast();
 
   const tabs = useEditorStore((s) => s.tabs);
@@ -718,4 +718,4 @@ export function Sidebar() {
       )}
     </SideNav>
   );
-}
+});

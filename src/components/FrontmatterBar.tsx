@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
@@ -18,10 +18,12 @@ import {
 import {
   parseFrontmatter,
   serializeFrontmatter,
+  type ParsedFrontmatter,
 } from '../lib/frontmatter';
 
 interface FrontmatterBarProps {
   markdown: string;
+  parsedDoc?: ParsedFrontmatter;
   onChange: (nextMarkdown: string) => void;
 }
 
@@ -48,13 +50,20 @@ function parseInputToValue(key: string, input: string, prev: unknown): unknown {
   return input;
 }
 
-export function FrontmatterBar({ markdown, onChange }: FrontmatterBarProps) {
+export const FrontmatterBar = memo(function FrontmatterBar({
+  markdown,
+  parsedDoc,
+  onChange,
+}: FrontmatterBarProps) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
 
-  const parsed = useMemo(() => parseFrontmatter(markdown), [markdown]);
+  const parsed = useMemo(
+    () => parsedDoc ?? parseFrontmatter(markdown),
+    [parsedDoc, markdown],
+  );
   const entries = Object.entries(parsed.data);
 
   const commitData = (nextData: Record<string, unknown> | null) => {
@@ -232,4 +241,4 @@ export function FrontmatterBar({ markdown, onChange }: FrontmatterBarProps) {
       </VStack>
     </Card>
   );
-}
+});

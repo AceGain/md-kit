@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { HStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
@@ -13,7 +13,8 @@ import {
 import { useEditorStore } from '../store/useEditorStore';
 
 function detectIndentSize(content: string): number {
-  const lines = content.split(/\r?\n/);
+  const sample = content.length > 4096 ? content.slice(0, 4096) : content;
+  const lines = sample.split(/\r?\n/);
   let hasTwo = false;
   let hasFour = false;
   for (const line of lines) {
@@ -33,6 +34,16 @@ function detectIndentSize(content: string): number {
   return 2;
 }
 
+function countNormalizedChars(content: string): number {
+  let crlfCount = 0;
+  let idx = content.indexOf('\r\n');
+  while (idx !== -1) {
+    crlfCount += 1;
+    idx = content.indexOf('\r\n', idx + 2);
+  }
+  return content.length - crlfCount;
+}
+
 function detectLanguage(title: string, filePath: string | null): string {
   const name = (filePath ?? title).toLowerCase();
   if (name.endsWith('.txt')) return '纯文本';
@@ -41,7 +52,8 @@ function detectLanguage(title: string, filePath: string | null): string {
 }
 
 function detectEolLabel(content: string, filePath: string | null): string {
-  if (content.includes('\r\n')) return 'Windows (CRLF)';
+  const sample = content.length > 4096 ? content.slice(0, 4096) : content;
+  if (sample.includes('\r\n')) return 'Windows (CRLF)';
   if (!filePath && typeof navigator !== 'undefined') {
     const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`;
     if (/win/i.test(ua)) return 'Windows (CRLF)';
@@ -49,7 +61,7 @@ function detectEolLabel(content: string, filePath: string | null): string {
   return 'Unix (LF)';
 }
 
-export function StatusBar() {
+export const StatusBar = memo(function StatusBar() {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const workspaces = useEditorStore((s) => s.workspaces);
@@ -72,9 +84,8 @@ export function StatusBar() {
         eolLabel: 'Windows (CRLF)',
       };
     }
-    const normalized = activeTab.content.replace(/\r\n/g, '\n');
     return {
-      totalChars: normalized.length,
+      totalChars: countNormalizedChars(activeTab.content),
       indentSize: detectIndentSize(activeTab.content),
       language: detectLanguage(activeTab.title, activeTab.filePath),
       eolLabel: detectEolLabel(activeTab.content, activeTab.filePath),
@@ -184,4 +195,4 @@ export function StatusBar() {
       </HStack>
     </footer>
   );
-}
+});

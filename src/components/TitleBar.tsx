@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState } from 'react';
+import { Fragment, memo, useEffect, useId, useState } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -96,7 +96,7 @@ function PanelToggleIcon({
   );
 }
 
-export function TitleBar() {
+export const TitleBar = memo(function TitleBar() {
   const showToast = useToast();
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
@@ -519,4 +519,4 @@ export function TitleBar() {
       }
     />
   );
-}
+});

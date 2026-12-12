@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { LayoutHeader } from '@astryxdesign/core/Layout';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { HStack, StackItem } from '@astryxdesign/core/Stack';
@@ -12,7 +13,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
 
-export function EditorTabs() {
+export const EditorTabs = memo(function EditorTabs() {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const selectTab = useEditorStore((s) => s.selectTab);
@@ -84,4 +85,4 @@ export function EditorTabs() {
       </HStack>
     </LayoutHeader>
   );
-}
+});
