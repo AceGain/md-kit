@@ -3,6 +3,8 @@ name = "md-kit"
 version = "0.1.0"
 description = "Modern Markdown Viewer & Editor powered by Tauri, React, Meta Astryx and Milkdown"
 authors = ["AceGain"]
+license = "GPL-3.0-only"
+repository = "https://github.com/AceGain/md-kit"
 edition = "2024"
 
 [lib]

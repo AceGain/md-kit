@@ -2,6 +2,17 @@
   "name": "md-kit",
   "private": true,
   "version": "0.1.0",
+  "description": "Modern Markdown Viewer & Editor powered by Tauri, React, Meta Astryx and Milkdown",
+  "license": "GPL-3.0-only",
+  "author": "AceGain",
+  "homepage": "https://github.com/AceGain/md-kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AceGain/md-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AceGain/md-kit/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
