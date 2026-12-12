@@ -4,7 +4,6 @@ import { HStack, StackItem } from '@astryxdesign/core/Stack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
 import {
   DocumentTextIcon,
   PlusIcon,
@@ -20,30 +19,15 @@ export function EditorTabs() {
   const createNewTab = useEditorStore((s) => s.createNewTab);
 
   if (tabs.length === 0) {
-    return (
-      <LayoutHeader hasDivider padding={2}>
-        <HStack hAlign="between" vAlign="center">
-          <Text type="supporting" color="secondary">
-            暂无打开的标签页
-          </Text>
-          <IconButton
-            label="新建文档"
-            tooltip="新建文档 (Ctrl+N)"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={PlusIcon} size="xsm" />}
-            onClick={createNewTab}
-          />
-        </HStack>
-      </LayoutHeader>
-    );
+    return null;
   }
 
   return (
-    <LayoutHeader hasDivider padding={1.5}>
+    <LayoutHeader hasDivider padding={2}>
       <HStack gap={2} vAlign="center">
         <StackItem size="fill" style={{ minWidth: 0 }}>
           <TabList
+            className="mdkit-editor-tabs"
             aria-label="已打开的 Markdown 文档标签"
             value={activeTabId ?? tabs[0].id}
             onChange={selectTab}
@@ -54,6 +38,7 @@ export function EditorTabs() {
               return (
                 <Tab
                   key={tab.id}
+                  className="mdkit-editor-tab"
                   value={tab.id}
                   label={tab.title}
                   icon={<Icon icon={DocumentTextIcon} size="xsm" />}

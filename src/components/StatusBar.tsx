@@ -40,9 +40,11 @@ export function StatusBar() {
     };
   }, [activeTab?.content]);
 
-  const isDirty = activeTab
-    ? activeTab.content !== activeTab.savedContent
-    : false;
+  if (!activeTab) {
+    return null;
+  }
+
+  const isDirty = activeTab.content !== activeTab.savedContent;
 
   return (
     <footer className="mdkit-statusbar" aria-label="底部状态栏">
@@ -59,32 +61,22 @@ export function StatusBar() {
           </>
         )}
 
-        {activeTab ? (
-          <HStack gap={1.5} vAlign="center" style={{ minWidth: 0 }}>
-            <StatusDot
-              variant={isDirty ? 'accent' : 'success'}
-              label={isDirty ? '有未保存更改' : '已保存'}
-            />
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {activeTab.filePath ?? `${activeTab.title}（未保存草稿）`}
-            </Text>
-          </HStack>
-        ) : (
-          <Text type="supporting" color="secondary">
-            就绪
+        <HStack gap={1.5} vAlign="center" style={{ minWidth: 0 }}>
+          <StatusDot
+            variant={isDirty ? 'accent' : 'success'}
+            label={isDirty ? '有未保存更改' : '已保存'}
+          />
+          <Text type="supporting" color="secondary" maxLines={1}>
+            {activeTab.filePath ?? `${activeTab.title}（未保存草稿）`}
           </Text>
-        )}
+        </HStack>
       </HStack>
 
       <HStack gap={2} vAlign="center" style={{ flexShrink: 0 }}>
-        {activeTab && (
-          <>
-            <Text type="supporting" color="secondary">
-              {stats.words} 字 · {stats.chars} 字符 · {stats.lines} 行
-            </Text>
-            <Divider orientation="vertical" />
-          </>
-        )}
+        <Text type="supporting" color="secondary">
+          {stats.words} 字 · {stats.chars} 字符 · {stats.lines} 行
+        </Text>
+        <Divider orientation="vertical" />
         <Text type="supporting" color="secondary">
           UTF-8
         </Text>
