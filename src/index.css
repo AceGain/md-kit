@@ -12,9 +12,9 @@ body,
 }
 
 /* ============================================================================
- * Slim translucent scrollbars across the app (WebView2 / Chromium)
- *   - Hidden when idle
- *   - Thin (4px) light thumb when hovering scrollable area or actively scrolling
+ * Hover-only slim translucent scrollbars across the app (WebView2 / Chromium)
+ *   - Completely hidden whenever the cursor is outside the scrollable region
+ *   - Thin (4px) light thumb continuously visible while hovering inside the region
  *   - Thicker (8px) dark thumb when hovering directly over the scrollbar
  *   - 4px transparent margin on both left and right sides in thick hover state
  * ============================================================================ */
@@ -37,24 +37,33 @@ body,
 }
 
 *:hover::-webkit-scrollbar-thumb,
-[data-scrolling='true']::-webkit-scrollbar-thumb,
-.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb {
+.mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb,
+.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb,
+.mdkit-split-source-scroll:hover::-webkit-scrollbar-thumb,
+.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb,
+.mdkit-outline-scroll:hover::-webkit-scrollbar-thumb {
   border: 6px solid transparent;
   background-color: color-mix(in srgb, var(--color-text-secondary) 32%, transparent);
 }
 
 *:hover::-webkit-scrollbar-thumb:hover,
-[data-scrolling='true']::-webkit-scrollbar-thumb:hover,
-.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:hover {
+.mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb:hover,
+.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:hover,
+.mdkit-split-source-scroll:hover::-webkit-scrollbar-thumb:hover,
+.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb:hover,
+.mdkit-outline-scroll:hover::-webkit-scrollbar-thumb:hover {
   border: 4px solid transparent;
-  background-color: color-mix(in srgb, var(--color-text-primary) 60%, transparent);
+  background-color: color-mix(in srgb, var(--color-text-primary) 64%, transparent);
 }
 
 *:hover::-webkit-scrollbar-thumb:active,
-[data-scrolling='true']::-webkit-scrollbar-thumb:active,
-.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:active {
+.mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb:active,
+.mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:active,
+.mdkit-split-source-scroll:hover::-webkit-scrollbar-thumb:active,
+.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb:active,
+.mdkit-outline-scroll:hover::-webkit-scrollbar-thumb:active {
   border: 4px solid transparent;
-  background-color: color-mix(in srgb, var(--color-text-primary) 78%, transparent);
+  background-color: color-mix(in srgb, var(--color-text-primary) 82%, transparent);
 }
 
 /* ============================================================================
@@ -91,11 +100,51 @@ body,
   border-bottom: 1px solid var(--color-border);
 }
 
+.mdkit-titlebar-search {
+  background-color: var(--color-background-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  color: var(--color-text-secondary);
+}
+
+.mdkit-titlebar-search:hover {
+  color: var(--color-text-primary);
+}
+
+.mdkit-view-mode-group {
+  background-color: var(--color-background-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  padding: var(--spacing-0);
+}
+
+.mdkit-view-mode-group .mdkit-view-mode-btn {
+  height: calc(var(--size-element-sm) - 2px);
+  min-height: auto;
+  padding-inline: var(--spacing-2);
+  border-radius: calc(var(--radius-element) - 1px);
+}
+
+.mdkit-view-mode-group .mdkit-view-mode-btn:not(.is-active) {
+  color: var(--color-text-secondary);
+}
+
 .mdkit-titlebar {
+  font-size: 14px;
+  line-height: 22px;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
   transition: opacity 140ms ease;
+}
+
+.mdkit-titlebar .astryx-button {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.mdkit-titlebar-menus .astryx-button {
+  padding-inline: var(--spacing-2);
 }
 
 .mdkit-titlebar[data-window-focused='false'] {
@@ -141,6 +190,13 @@ body,
   flex-direction: column;
 }
 
+.mdkit-sidebar-panel,
+.mdkit-main-panel,
+.mdkit-main-body,
+.mdkit-editor-scroll {
+  background-color: var(--color-background-surface);
+}
+
 .mdkit-sidebar-panel {
   flex-shrink: 0;
 }
@@ -148,6 +204,194 @@ body,
 .mdkit-sidebar-panel[hidden],
 .mdkit-resize-sash[hidden] {
   display: none;
+}
+
+/* Sidebar collapsible group headers ("最近", "工作空间"):
+ * - Expand/collapse chevron sits directly after the group name
+ * - Action buttons (sort + clear / sort + add) sit at the far right
+ * - Collapsed: chevron always visible; hover / open menu / focus reveals right-side actions
+ * - Expanded: hover / open menu / focus reveals both chevron (after name) and right-side actions */
+.mdkit-sidenav-inner .mdkit-nav-group-toggle {
+  gap: var(--spacing-1);
+}
+
+.mdkit-sidenav-inner .mdkit-nav-group-toggle > span:first-child {
+  flex: 0 1 auto;
+}
+
+.mdkit-sidenav-inner .mdkit-nav-group-toggle > .astryx-icon {
+  width: var(--spacing-4);
+  color: var(--color-icon-secondary);
+  transition:
+    opacity 120ms ease,
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle)
+  > .mdkit-nav-group-toggle
+  + span {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle):hover
+  > .mdkit-nav-group-toggle
+  + span,
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle):has(> span [aria-expanded='true'])
+  > .mdkit-nav-group-toggle
+  + span,
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle):has(> span :focus-visible)
+  > .mdkit-nav-group-toggle
+  + span {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle[aria-expanded='true'])
+  > .mdkit-nav-group-toggle
+  > .astryx-icon {
+  opacity: 0;
+}
+
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle[aria-expanded='true']):hover
+  > .mdkit-nav-group-toggle
+  > .astryx-icon,
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle[aria-expanded='true']):has(
+    > span [aria-expanded='true']
+  )
+  > .mdkit-nav-group-toggle
+  > .astryx-icon,
+.mdkit-sidenav-inner
+  .astryx-side-nav-item:has(> .mdkit-nav-group-toggle[aria-expanded='true']):has(
+    > span :focus-visible
+  )
+  > .mdkit-nav-group-toggle
+  > .astryx-icon {
+  opacity: 1;
+}
+
+/* Top-level workspace rows (level 1):
+ * - No expand/collapse chevron (clicking the row still toggles expand/collapse)
+ * - Empty level-1 workspaces stay flush-left with non-empty workspaces
+ * - padding-block: 0 + min-height: var(--size-element-md) keeps exact 32px height
+ * - Collapsed: hover / open menu / focus reveals [new file] + [more]
+ * - Expanded: [new file] + [more] stay permanently visible on the far right */
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']
+  > div
+  > .astryx-tree-list-item {
+  padding-block: 0;
+  min-height: var(--size-element-md);
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']
+  > div
+  > .astryx-tree-list-item
+  > div
+  > .astryx-tree-list-chevron {
+  display: none;
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']:not([aria-expanded])
+  > div
+  > .astryx-tree-list-item
+  > div {
+  padding-inline-start: 0;
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']:not([aria-expanded='true'])
+  > div
+  > .astryx-tree-list-item
+  .mdkit-tree-row-actions {
+  display: none;
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']:not([aria-expanded='true'])
+  > div
+  > .astryx-tree-list-item:hover
+  .mdkit-tree-row-actions,
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']:not([aria-expanded='true'])
+  > div
+  > .astryx-tree-list-item:focus-within
+  .mdkit-tree-row-actions,
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1']:not([aria-expanded='true'])
+  > div
+  > .astryx-tree-list-item:has(.mdkit-tree-row-actions [aria-expanded='true'])
+  .mdkit-tree-row-actions {
+  display: flex;
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem'][data-tree-level='1'][aria-expanded='true']
+  > div
+  > .astryx-tree-list-item
+  .mdkit-tree-row-actions {
+  display: flex;
+}
+
+/* Nested file-tree rows (level >= 2):
+ * - Native TreeList chevron stays at the front (before folder icon/name)
+ * - Fixed 28px min-height with padding-block: 0 prevents vertical shift on hover
+ * - Reveal vertical more-menu button on hover / open menu / focus */
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem']:not([data-tree-level='1'])
+  > div
+  > .astryx-tree-list-item {
+  padding-block: 0;
+  min-height: var(--size-element-sm);
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem']:not([data-tree-level='1'])
+  > div
+  > .astryx-tree-list-item
+  .mdkit-tree-row-actions {
+  display: none;
+}
+
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem']:not([data-tree-level='1'])
+  > div
+  > .astryx-tree-list-item:hover
+  .mdkit-tree-row-actions,
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem']:not([data-tree-level='1'])
+  > div
+  > .astryx-tree-list-item:focus-within
+  .mdkit-tree-row-actions,
+.mdkit-sidenav-inner
+  .astryx-tree-list
+  li[role='treeitem']:not([data-tree-level='1'])
+  > div
+  > .astryx-tree-list-item:has(.mdkit-tree-row-actions [aria-expanded='true'])
+  .mdkit-tree-row-actions {
+  display: flex;
 }
 
 .mdkit-main-panel {
@@ -188,24 +432,47 @@ body,
   height: 14px;
 }
 
-/* Simultaneous source + live preview split mode (strict 50/50 flex basis) */
+/* Simultaneous source + live preview split mode:
+ * Independent scrollable panes with heading-anchored bidirectional scroll sync */
+.mdkit-split-container {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--color-background-surface);
+}
+
 .mdkit-split-stage {
   width: 100%;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
 .mdkit-split-pane {
   flex: 1 1 0%;
   width: 0;
   min-width: 0;
+  height: 100%;
+  padding: var(--spacing-4);
+  box-sizing: border-box;
+  scrollbar-gutter: stable;
 }
 
-.mdkit-split-preview {
-  padding-inline-start: var(--spacing-3);
+.mdkit-split-source-scroll .mdkit-source-host {
+  border: none;
+  border-radius: 0;
+  min-height: 100%;
+}
+
+.mdkit-split-preview-scroll {
   border-inline-start: 1px solid var(--color-border);
 }
 
-/* 8px interactive resize sash between Left Sidebar and Main Content */
+.mdkit-split-preview-scroll.has-outline {
+  flex: 1 1 240px;
+}
+
+/* 8px interactive resize sash between Left Sidebar and Main Content:
+ * Light vertical fade on hover, darker fade while holding / dragging */
 .mdkit-resize-sash {
   width: 8px;
   flex-shrink: 0;
@@ -231,17 +498,28 @@ body,
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    var(--color-accent) 50%,
+    color-mix(in srgb, var(--color-text-secondary) 42%, transparent) 50%,
     transparent 100%
   );
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 160ms ease, transform 160ms ease, background 160ms ease;
   transform: scaleY(0.85);
 }
 
-.mdkit-resize-sash:hover .mdkit-resize-sash-line,
+.mdkit-resize-sash:hover .mdkit-resize-sash-line {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.mdkit-resize-sash:active .mdkit-resize-sash-line,
 .mdkit-resize-sash[data-dragging='true'] .mdkit-resize-sash-line {
   opacity: 1;
   transform: scaleY(1);
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--color-text-primary) 78%, transparent) 50%,
+    transparent 100%
+  );
 }
 
 /* Bottom status bar anchored at the bottom of the main content area */
@@ -257,6 +535,12 @@ body,
   background-color: var(--color-background-surface);
   color: var(--color-text-secondary);
   user-select: none;
+}
+
+.mdkit-statusbar .astryx-divider[data-orientation='vertical'] {
+  height: var(--spacing-3);
+  align-self: center;
+  flex-shrink: 0;
 }
 
 /* Editor tabs: 4px vertical / 8px horizontal padding per tab */
