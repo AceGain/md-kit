@@ -46,6 +46,37 @@ body,
     color-mix(in srgb, var(--color-border-gray) 45%, transparent);
 }
 
+.mdkit-titlebar {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  transition: opacity 140ms ease;
+}
+
+.mdkit-titlebar[data-window-focused='false'] {
+  opacity: 0.72;
+}
+
+.mdkit-titlebar-icon {
+  width: var(--spacing-7);
+  height: var(--spacing-7);
+  display: block;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.mdkit-topbar .mdkit-window-close:hover {
+  background-color: var(--color-background-error-inverted);
+  background-image: none;
+  color: var(--color-on-dark);
+}
+
+.mdkit-topbar .mdkit-window-close:active {
+  background-color: var(--color-error);
+  background-image: none;
+  color: var(--color-on-dark);
+}
+
 .mdkit-workspace-row {
   flex: 1;
   min-height: 0;
@@ -67,6 +98,11 @@ body,
 
 .mdkit-sidebar-panel {
   flex-shrink: 0;
+}
+
+.mdkit-sidebar-panel[hidden],
+.mdkit-resize-sash[hidden] {
+  display: none;
 }
 
 .mdkit-main-panel {
@@ -192,7 +228,7 @@ body,
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror {
-  padding: 8px 40px 96px 40px;
+  padding: 8px 40px 96px 80px;
   font-size: var(--mdkit-editor-font-size, 15px);
   line-height: var(--mdkit-editor-line-height, 1.75);
   outline: none;

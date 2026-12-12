@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { SideNavCollapseButton } from '@astryxdesign/core/SideNav';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
@@ -8,7 +8,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Text } from '@astryxdesign/core/Text';
-import { HStack, StackItem } from '@astryxdesign/core/Stack';
+import { HStack } from '@astryxdesign/core/Stack';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
@@ -19,20 +19,25 @@ import {
   SunIcon,
   MoonIcon,
   MinusIcon,
+  StopIcon,
   Square2StackIcon,
   XMarkIcon,
-  DocumentTextIcon,
   ArrowDownTrayIcon,
 } from '@heroicons/react/24/outline';
 import { PanelLeft } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
 import {
   isTauriRuntime,
+  subscribeWindowFocus,
+  subscribeWindowMaximized,
   windowClose,
   windowMinimize,
   windowStartDragging,
   windowToggleMaximize,
 } from '../lib/tauri';
+
+const NON_DRAG_SELECTOR =
+  'button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="menu"], [contenteditable="true"], [data-no-drag="true"]';
 
 interface TitleBarProps {
   isDark: boolean;
@@ -41,6 +46,7 @@ interface TitleBarProps {
 export function TitleBar({ isDark }: TitleBarProps) {
   const showToast = useToast();
   const [isMaximized, setIsMaximized] = useState(false);
+  const [isWindowFocused, setIsWindowFocused] = useState(true);
 
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
@@ -62,6 +68,16 @@ export function TitleBar({ isDark }: TitleBarProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const isDirty = activeTab ? activeTab.content !== activeTab.savedContent : false;
   const inTauri = isTauriRuntime();
+
+  useEffect(() => {
+    if (!inTauri) return;
+    const unsubMaximized = subscribeWindowMaximized(setIsMaximized);
+    const unsubFocus = subscribeWindowFocus(setIsWindowFocused);
+    return () => {
+      unsubMaximized();
+      unsubFocus();
+    };
+  }, [inTauri]);
 
   const handleOpenFile = async () => {
     try {
@@ -198,87 +214,86 @@ export function TitleBar({ isDark }: TitleBarProps) {
     },
   ];
 
-  const handleDragMouseDown = (e: React.MouseEvent) => {
-    if (!inTauri || e.button !== 0) return;
+  const handleTitleBarMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if (!inTauri || e.button !== 0 || e.buttons !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(NON_DRAG_SELECTOR)) return;
+
+    e.preventDefault();
     if (e.detail === 2) {
-      void windowToggleMaximize().then(setIsMaximized);
+      void windowToggleMaximize().then(setIsMaximized).catch(() => {});
       return;
     }
-    void windowStartDragging();
+    void windowStartDragging().catch(() => {});
+  };
+
+  const handleTitleBarContextMenu = (e: React.MouseEvent<HTMLElement>) => {
+    if (!inTauri) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(NON_DRAG_SELECTOR)) return;
+    e.preventDefault();
   };
 
   return (
     <TopNav
       label="md-kit 顶部标题栏"
-      heading={
-        <HStack
-          gap={2}
-          vAlign="center"
-          onMouseDown={handleDragMouseDown}
-          style={{ cursor: inTauri ? 'default' : 'auto', userSelect: 'none' }}>
-          <Icon icon={DocumentTextIcon} size="sm" />
-          <Text type="body" weight="semibold">
-            md-kit
-          </Text>
+      className="mdkit-titlebar"
+      data-window-focused={isWindowFocused ? 'true' : 'false'}
+      onMouseDown={handleTitleBarMouseDown}
+      onContextMenu={handleTitleBarContextMenu}
+      startContent={
+        <HStack gap={2} vAlign="center">
+          <img
+            src="/icon.svg"
+            alt="md-kit"
+            className="mdkit-titlebar-icon"
+            draggable={false}
+          />
+          <HStack gap={1} vAlign="center">
+            {menus.map((menu) => (
+              <DropdownMenu
+                key={menu.label}
+                button={{ label: menu.label, variant: 'ghost', size: 'sm' }}
+                hasChevron={false}
+                menuWidth={240}>
+                {menu.groups.map((group, gi) => (
+                  <Fragment key={gi}>
+                    {gi > 0 && <Divider />}
+                    {group.map((item) => (
+                      <DropdownMenuItem
+                        key={item.label}
+                        label={item.label}
+                        onClick={item.onClick}
+                        endContent={
+                          item.shortcut ? <Kbd keys={item.shortcut} /> : undefined
+                        }
+                      />
+                    ))}
+                  </Fragment>
+                ))}
+              </DropdownMenu>
+            ))}
+            <SideNavCollapseButton
+              size="sm"
+              label={isSidebarCollapsed ? '展开左侧菜单栏' : '收起左侧菜单栏'}
+              collapsible={{
+                isCollapsed: isSidebarCollapsed,
+                onCollapsedChange: setSidebarCollapsed,
+              }}>
+              <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+            </SideNavCollapseButton>
+          </HStack>
         </HStack>
       }
-      startContent={
-        <>
-          {menus.map((menu) => (
-            <DropdownMenu
-              key={menu.label}
-              button={{ label: menu.label, variant: 'ghost', size: 'sm' }}
-              hasChevron={false}
-              menuWidth={240}>
-              {menu.groups.map((group, gi) => (
-                <Fragment key={gi}>
-                  {gi > 0 && <Divider />}
-                  {group.map((item) => (
-                    <DropdownMenuItem
-                      key={item.label}
-                      label={item.label}
-                      onClick={item.onClick}
-                      endContent={
-                        item.shortcut ? <Kbd keys={item.shortcut} /> : undefined
-                      }
-                    />
-                  ))}
-                </Fragment>
-              ))}
-            </DropdownMenu>
-          ))}
-          <SideNavCollapseButton
-            size="sm"
-            label={isSidebarCollapsed ? '展开左侧菜单栏' : '收起左侧菜单栏'}
-            collapsible={{
-              isCollapsed: isSidebarCollapsed,
-              onCollapsedChange: setSidebarCollapsed,
-            }}>
-            <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-          </SideNavCollapseButton>
-        </>
-      }
       centerContent={
-        <StackItem
-          size="fill"
-          onMouseDown={handleDragMouseDown}
-          style={{
-            minWidth: 80,
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            userSelect: 'none',
-          }}>
-          {activeTab && (
-            <HStack gap={1.5} vAlign="center">
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {activeTab.title}
-              </Text>
-              {isDirty && <StatusDot variant="accent" label="未保存" />}
-            </HStack>
-          )}
-        </StackItem>
+        activeTab ? (
+          <HStack gap={1.5} vAlign="center">
+            <Text type="supporting" color="secondary" maxLines={1}>
+              {activeTab.title}
+            </Text>
+            {isDirty && <StatusDot variant="accent" label="未保存" />}
+          </HStack>
+        ) : undefined
       }
       endContent={
         <HStack gap={1} vAlign="center">
@@ -347,10 +362,18 @@ export function TitleBar({ isDark }: TitleBarProps) {
                 tooltip={isMaximized ? '还原' : '最大化'}
                 variant="ghost"
                 size="sm"
-                icon={<Icon icon={Square2StackIcon} size="xsm" />}
-                onClick={() => void windowToggleMaximize().then(setIsMaximized)}
+                icon={
+                  <Icon
+                    icon={isMaximized ? Square2StackIcon : StopIcon}
+                    size="xsm"
+                  />
+                }
+                onClick={() =>
+                  void windowToggleMaximize().then(setIsMaximized).catch(() => {})
+                }
               />
               <IconButton
+                className="mdkit-window-close"
                 label="关闭窗口"
                 tooltip="关闭"
                 variant="ghost"

@@ -151,6 +151,11 @@ export async function windowMinimize(): Promise<void> {
   await getCurrentWindow().minimize();
 }
 
+export async function windowIsMaximized(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return getCurrentWindow().isMaximized();
+}
+
 export async function windowToggleMaximize(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   const win = getCurrentWindow();
@@ -166,6 +171,77 @@ export async function windowClose(): Promise<void> {
 export async function windowStartDragging(): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWindow().startDragging();
+}
+
+export function subscribeWindowMaximized(
+  onChange: (maximized: boolean) => void,
+): () => void {
+  if (!isTauriRuntime()) return () => {};
+  const win = getCurrentWindow();
+  let disposed = false;
+  let lastValue: boolean | null = null;
+  let unlisten: (() => void) | null = null;
+
+  const sync = async () => {
+    try {
+      const next = await win.isMaximized();
+      if (!disposed && next !== lastValue) {
+        lastValue = next;
+        onChange(next);
+      }
+    } catch {
+      // Ignore transient errors while window is closing
+    }
+  };
+
+  void sync();
+
+  void win
+    .onResized(() => {
+      void sync();
+    })
+    .then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
+}
+
+export function subscribeWindowFocus(
+  onChange: (focused: boolean) => void,
+): () => void {
+  if (!isTauriRuntime()) return () => {};
+  const win = getCurrentWindow();
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+
+  void win
+    .onFocusChanged(({ payload }) => {
+      if (!disposed) {
+        onChange(payload);
+      }
+    })
+    .then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
 }
 
 export function getFileNameFromPath(filePath: string): string {
