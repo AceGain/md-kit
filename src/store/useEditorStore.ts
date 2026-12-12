@@ -966,7 +966,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   setHeadings: (headings) => set({ headings }),
 
-  setActiveHeadingId: (id) => set({ activeHeadingId: id }),
+  setActiveHeadingId: (id) =>
+    set((state) =>
+      state.activeHeadingId === id ? state : { activeHeadingId: id },
+    ),
 
   setCursorInfo: (info) =>
     set((state) =>

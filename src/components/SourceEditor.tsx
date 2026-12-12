@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import {
   Compartment,
   EditorState,
@@ -35,12 +35,19 @@ import type { CursorInfo, OutlineHeading } from '../types/editor';
 
 export interface SourceEditorHandle {
   getScrollElement: () => HTMLElement | null;
+  getLineCount: () => number;
   getLineOffsetTop: (line: number) => number | null;
   getLineOffsetBottom: (line: number) => number | null;
+  getViewportFractionalLine: (marginTop?: number) => number | null;
+  getScrollTopForFractionalLine: (
+    fracLine: number,
+    marginTop?: number,
+  ) => number | null;
   refineLineScrollTop: (line: number, marginTop?: number) => number | null;
   getTopVisibleLine: (offsetPx?: number) => number | null;
   flashLine: (line: number) => void;
   focusLine: (line: number) => void;
+  flushPendingChange: () => void;
 }
 
 interface SourceEditorProps {
@@ -54,7 +61,6 @@ interface SourceEditorProps {
   onHeadingsChange?: (headings: OutlineHeading[]) => void;
   onCursorChange?: (info: CursorInfo) => void;
   onScrollElementReady?: (el: HTMLElement | null) => void;
-  onGeometryChange?: () => void;
 }
 
 const setFlashLineEffect = StateEffect.define<number | null>();
@@ -214,7 +220,7 @@ function buildThemeExtension(isDark: boolean) {
     : [lightSurfaceTheme, syntaxHighlighting(defaultHighlightStyle)];
 }
 
-export function SourceEditor({
+export const SourceEditor = memo(function SourceEditor({
   ref,
   value,
   docKey,
@@ -225,20 +231,21 @@ export function SourceEditor({
   onHeadingsChange,
   onCursorChange,
   onScrollElementReady,
-  onGeometryChange,
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineNumbersCompartmentRef = useRef<Compartment>(new Compartment());
   const themeCompartmentRef = useRef<Compartment>(new Compartment());
   const flashTimerRef = useRef<number | null>(null);
+  const emitTimerRef = useRef<number | null>(null);
+  const hasPendingEmitRef = useRef(false);
   const isSyncingExternalRef = useRef(false);
+  const lastEmittedValueRef = useRef<string>(value);
 
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const onCursorChangeRef = useRef(onCursorChange);
   const onScrollElementReadyRef = useRef(onScrollElementReady);
-  const onGeometryChangeRef = useRef(onGeometryChange);
   const initialValueRef = useRef(value);
   const initialIsDarkRef = useRef(isDark);
   const initialShowLineNumbersRef = useRef(showLineNumbers);
@@ -247,14 +254,33 @@ export function SourceEditor({
   onHeadingsChangeRef.current = onHeadingsChange;
   onCursorChangeRef.current = onCursorChange;
   onScrollElementReadyRef.current = onScrollElementReady;
-  onGeometryChangeRef.current = onGeometryChange;
   initialValueRef.current = value;
   initialIsDarkRef.current = isDark;
   initialShowLineNumbersRef.current = showLineNumbers;
 
+  const flushEmitNow = () => {
+    if (emitTimerRef.current !== null) {
+      window.clearTimeout(emitTimerRef.current);
+      emitTimerRef.current = null;
+    }
+    if (!hasPendingEmitRef.current) return;
+    hasPendingEmitRef.current = false;
+    const view = viewRef.current;
+    if (!view) return;
+    const text = view.state.doc.toString();
+    lastEmittedValueRef.current = text;
+    onChangeRef.current(text);
+    if (onHeadingsChangeRef.current) {
+      onHeadingsChangeRef.current(extractOutlineFromMarkdown(text));
+    }
+  };
+
   useImperativeHandle(ref, () => ({
     getScrollElement() {
       return viewRef.current?.scrollDOM ?? null;
+    },
+    getLineCount() {
+      return viewRef.current?.state.doc.lines ?? 1;
     },
     getLineOffsetTop(lineNumber: number) {
       const view = viewRef.current;
@@ -271,6 +297,40 @@ export function SourceEditor({
       const lineInfo = view.state.doc.line(clampedLine);
       const block = view.lineBlockAt(lineInfo.from);
       return Math.max(0, block.bottom + view.documentPadding.top);
+    },
+    getViewportFractionalLine(marginTop = 24) {
+      const view = viewRef.current;
+      if (!view) return null;
+      const scroller = view.scrollDOM;
+      if (scroller.scrollTop <= 1) return 1;
+      const probeHeight = Math.max(
+        0,
+        scroller.scrollTop + marginTop - view.documentPadding.top,
+      );
+      const block = view.lineBlockAtHeight(probeHeight);
+      const lineObj = view.state.doc.lineAt(block.from);
+      const frac =
+        block.height > 0
+          ? Math.max(0, Math.min(1, (probeHeight - block.top) / block.height))
+          : 0;
+      return lineObj.number + frac;
+    },
+    getScrollTopForFractionalLine(fracLine: number, marginTop = 24) {
+      const view = viewRef.current;
+      if (!view) return null;
+      if (fracLine <= 1.001) return 0;
+      const totalLines = view.state.doc.lines;
+      const baseLine = Math.max(1, Math.min(totalLines, Math.floor(fracLine)));
+      const frac = Math.max(0, Math.min(1, fracLine - baseLine));
+      const lineInfo = view.state.doc.line(baseLine);
+      const block = view.lineBlockAt(lineInfo.from);
+      const rawTop =
+        block.top + frac * block.height + view.documentPadding.top - marginTop;
+      const maxScroll = Math.max(
+        0,
+        view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight,
+      );
+      return Math.max(0, Math.min(maxScroll, rawTop));
     },
     refineLineScrollTop(lineNumber: number, marginTop = 24) {
       const view = viewRef.current;
@@ -319,6 +379,9 @@ export function SourceEditor({
       view.dispatch({ selection: { anchor: lineInfo.from } });
       view.contentDOM.focus({ preventScroll: true });
     },
+    flushPendingChange() {
+      flushEmitNow();
+    },
   }));
 
   useEffect(() => {
@@ -331,6 +394,7 @@ export function SourceEditor({
     themeCompartmentRef.current = themeCompartment;
 
     onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(initialValueRef.current));
+    lastEmittedValueRef.current = initialValueRef.current;
 
     const state = EditorState.create({
       doc: initialValueRef.current,
@@ -356,12 +420,13 @@ export function SourceEditor({
         ]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !isSyncingExternalRef.current) {
-            const text = update.state.doc.toString();
-            onChangeRef.current(text);
-            onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(text));
-          }
-          if (update.geometryChanged) {
-            onGeometryChangeRef.current?.();
+            hasPendingEmitRef.current = true;
+            if (emitTimerRef.current !== null) {
+              window.clearTimeout(emitTimerRef.current);
+            }
+            emitTimerRef.current = window.setTimeout(() => {
+              flushEmitNow();
+            }, 140);
           }
           if (
             !isSyncingExternalRef.current &&
@@ -380,6 +445,11 @@ export function SourceEditor({
             });
           }
         }),
+        EditorView.domEventHandlers({
+          blur: () => {
+            flushEmitNow();
+          },
+        }),
       ],
     });
 
@@ -391,9 +461,14 @@ export function SourceEditor({
     onScrollElementReadyRef.current?.(view.scrollDOM);
 
     return () => {
+      flushEmitNow();
       if (flashTimerRef.current !== null) {
         window.clearTimeout(flashTimerRef.current);
         flashTimerRef.current = null;
+      }
+      if (emitTimerRef.current !== null) {
+        window.clearTimeout(emitTimerRef.current);
+        emitTimerRef.current = null;
       }
       onScrollElementReadyRef.current?.(null);
       viewRef.current = null;
@@ -423,10 +498,13 @@ export function SourceEditor({
 
   // Sync external edits (e.g. from the preview pane in split mode) using a minimal
   // diff patch so CodeMirror keeps measured line heights, selection, and scroll anchor.
+  // Fast O(1) bailout when `value` came from our own keystroke emission or while typing.
   useEffect(() => {
+    if (hasPendingEmitRef.current || value === lastEmittedValueRef.current) return;
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
+    lastEmittedValueRef.current = value;
     const diff = computeMinimalDiff(current, value);
     if (!diff) return;
 
@@ -483,4 +561,4 @@ export function SourceEditor({
       data-centered={isCenteredLayout ? 'true' : 'false'}
     />
   );
-}
+});

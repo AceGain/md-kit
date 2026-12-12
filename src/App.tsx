@@ -36,26 +36,33 @@ import {
 } from './store/useEditorStore';
 import {
   composeRawMarkdown,
-  extractOutlineFromMarkdown,
+  extractOutlineFromParsed,
   parseFrontmatter,
 } from './lib/frontmatter';
 import {
   ALIGN_TOP_MARGIN,
   buildHybridSyncAnchors,
+  buildPreviewHeadingOffsets,
   computePreviewHeadingScrollTop,
   extractMarkdownTopLevelBlocks,
+  findActiveHeadingIdByOffset,
   flashPreviewHeading,
   mapAnchorScroll,
   resolvePreviewHeadingElement,
   runSynchronizedJump,
+  type CachedHeadingOffset,
   type JumpTarget,
+  type ParsedMarkdownBlocks,
   type ScrollAnchor,
 } from './lib/splitScrollSync';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { FrontmatterBar } from './components/FrontmatterBar';
-import { MilkdownEditor } from './components/MilkdownEditor';
+import {
+  MilkdownEditor,
+  type MilkdownEditorHandle,
+} from './components/MilkdownEditor';
 import {
   SourceEditor,
   type SourceEditorHandle,
@@ -98,24 +105,35 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const [sourceScrollEl, setSourceScrollEl] = useState<HTMLElement | null>(null);
   const [splitPreviewScrollEl, setSplitPreviewScrollEl] =
     useState<HTMLElement | null>(null);
-  const [isSplitScrolling, setIsSplitScrolling] = useState(false);
 
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
+  const milkdownEditorRef = useRef<MilkdownEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
   const splitStageRef = useRef<HTMLDivElement | null>(null);
 
-  // Unified scroll & outline jump coordinator refs (no magic animation timeouts)
+  // Unified scroll & outline jump coordinator refs (zero React re-renders during scroll)
   const coordinatorModeRef = useRef<CoordinatorMode>('idle');
   const activeSplitPaneRef = useRef<'source' | 'preview'>('preview');
   const cancelJumpRef = useRef<(() => void) | null>(null);
-  const anchorsRef = useRef<ScrollAnchor[]>([{ src: 0, prev: 0 }]);
+  const anchorsRef = useRef<ScrollAnchor[]>([{ line: 1, prev: 0 }]);
+  const anchorsDirtyRef = useRef<boolean>(true);
+  const previewHeadingOffsetsRef = useRef<CachedHeadingOffset[]>([]);
+  const lastPublishedHeadingIdRef = useRef<string>('');
+  const anchorRebuildTimerRef = useRef<number | null>(null);
   const anchorRebuildRafRef = useRef<number>(0);
+  const headingOffsetRafRef = useRef<number>(0);
   const userIdleTimerRef = useRef<number | null>(null);
   const splitScrollVisTimerRef = useRef<number | null>(null);
   const spyRafRef = useRef<number>(0);
+  const previewToSourceRefineRafRef = useRef<number>(0);
   const programmaticSourceTopRef = useRef<number | null>(null);
   const programmaticPreviewTopRef = useRef<number | null>(null);
+  const ignoreSourceScrollUntilRef = useRef<number>(0);
+  const ignorePreviewScrollUntilRef = useRef<number>(0);
+  const splitResizeObserverRef = useRef<ResizeObserver | null>(null);
+  const observedProseElRef = useRef<Element | null>(null);
+  const parsedBlocksRef = useRef<ParsedMarkdownBlocks | null>(null);
 
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [isResizingSplit, setIsResizingSplit] = useState(false);
@@ -134,7 +152,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const viewMode = useEditorStore((s) => s.viewMode);
   const activeView = useEditorStore((s) => s.activeView);
   const headings = useEditorStore((s) => s.headings);
-  const activeHeadingId = useEditorStore((s) => s.activeHeadingId);
   const settings = useEditorStore((s) => s.settings);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
@@ -164,20 +181,19 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [tabs, activeTabId],
   );
 
+  // Parse YAML frontmatter ONCE per content change
   const parsedDoc = useMemo(
     () => (activeTab ? parseFrontmatter(activeTab.content) : null),
     [activeTab?.content],
   );
 
+  // Only extract source line-numbered headings when Source or Split mode needs them
   const sourceHeadings = useMemo(
-    () => (activeTab ? extractOutlineFromMarkdown(activeTab.content) : []),
-    [activeTab?.content],
-  );
-
-  const parsedBlocks = useMemo(
     () =>
-      activeTab ? extractMarkdownTopLevelBlocks(activeTab.content) : null,
-    [activeTab?.content],
+      activeTab && parsedDoc && (viewMode === 'source' || viewMode === 'split')
+        ? extractOutlineFromParsed(parsedDoc, activeTab.content)
+        : [],
+    [activeTab?.content, parsedDoc, viewMode],
   );
 
   // Merge source line numbers onto Milkdown headings in split mode so Outline
@@ -194,10 +210,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const effectiveHeadingsRef = useRef<OutlineHeading[]>(effectiveHeadings);
   effectiveHeadingsRef.current = effectiveHeadings;
-  const parsedBlocksRef = useRef(parsedBlocks);
-  parsedBlocksRef.current = parsedBlocks;
   const splitScrollSyncRef = useRef(settings.splitScrollSync);
   splitScrollSyncRef.current = settings.splitScrollSync;
+  const activeTabContentRef = useRef<string>(activeTab?.content ?? '');
+  activeTabContentRef.current = activeTab?.content ?? '';
+  const parsedDocRef = useRef(parsedDoc);
+  parsedDocRef.current = parsedDoc;
 
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
 
@@ -206,51 +224,157 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     void loadAllWorkspaces();
   }, [loadAllWorkspaces]);
 
-  // Helper: briefly reveal both split scrollbars while scrolling is active
+  // Publish active heading ID to Zustand ONLY when it actually changes
+  const publishActiveHeading = useCallback(
+    (id: string) => {
+      if (id === lastPublishedHeadingIdRef.current) return;
+      lastPublishedHeadingIdRef.current = id;
+      setActiveHeadingId(id);
+    },
+    [setActiveHeadingId],
+  );
+
+  // Toggle `.mdkit-is-scrolling` directly on the two split scroll containers
+  // (zero React re-renders, zero full-subtree style invalidation)
   const markSplitScrolling = useCallback(() => {
-    setIsSplitScrolling(true);
+    if (sourceScrollEl && !sourceScrollEl.classList.contains('mdkit-is-scrolling')) {
+      sourceScrollEl.classList.add('mdkit-is-scrolling');
+    }
+    if (
+      splitPreviewScrollEl &&
+      !splitPreviewScrollEl.classList.contains('mdkit-is-scrolling')
+    ) {
+      splitPreviewScrollEl.classList.add('mdkit-is-scrolling');
+    }
     if (splitScrollVisTimerRef.current !== null) {
       window.clearTimeout(splitScrollVisTimerRef.current);
     }
     splitScrollVisTimerRef.current = window.setTimeout(() => {
-      setIsSplitScrolling(false);
+      sourceScrollEl?.classList.remove('mdkit-is-scrolling');
+      splitPreviewScrollEl?.classList.remove('mdkit-is-scrolling');
       splitScrollVisTimerRef.current = null;
-    }, 820);
-  }, []);
+    }, 760);
+  }, [sourceScrollEl, splitPreviewScrollEl]);
 
-  // Helper: schedule async rebuild of the cached hybrid block-level anchor map
+  // Cache preview heading offsets so ScrollSpy does zero DOM reads during scroll
+  const rebuildPreviewHeadingOffsetsNow = useCallback(() => {
+    const previewEl =
+      viewMode === 'split'
+        ? splitPreviewScrollEl
+        : viewMode === 'wysiwyg'
+          ? scrollContainerEl
+          : null;
+    if (!previewEl || effectiveHeadingsRef.current.length === 0) {
+      previewHeadingOffsetsRef.current = [];
+      return;
+    }
+    previewHeadingOffsetsRef.current = buildPreviewHeadingOffsets(
+      effectiveHeadingsRef.current,
+      previewEl,
+    );
+  }, [viewMode, splitPreviewScrollEl, scrollContainerEl]);
+
+  const schedulePreviewHeadingOffsetsRebuild = useCallback(() => {
+    if (headingOffsetRafRef.current !== 0) {
+      cancelAnimationFrame(headingOffsetRafRef.current);
+    }
+    headingOffsetRafRef.current = requestAnimationFrame(() => {
+      headingOffsetRafRef.current = 0;
+      rebuildPreviewHeadingOffsetsNow();
+    });
+  }, [rebuildPreviewHeadingOffsetsNow]);
+
+  // Rebuild cached hybrid line <-> preview anchor map (100% immune to CM6 wrap drift)
   const rebuildAnchorsNow = useCallback(() => {
     if (
       viewMode !== 'split' ||
-      !sourceScrollEl ||
       !splitPreviewScrollEl ||
-      !parsedBlocksRef.current
+      !activeTabContentRef.current
     ) {
-      anchorsRef.current = [{ src: 0, prev: 0 }];
+      anchorsRef.current = [{ line: 1, prev: 0 }];
+      anchorsDirtyRef.current = false;
       return;
     }
+    if (!parsedBlocksRef.current) {
+      parsedBlocksRef.current = extractMarkdownTopLevelBlocks(
+        activeTabContentRef.current,
+        parsedDocRef.current,
+      );
+    }
+    const totalSourceLines =
+      sourceEditorRef.current?.getLineCount() ??
+      activeTabContentRef.current.split(/\r?\n/).length;
     anchorsRef.current = buildHybridSyncAnchors({
       parsedBlocks: parsedBlocksRef.current,
-      sourceScrollEl,
+      totalSourceLines,
       previewScrollEl: splitPreviewScrollEl,
-      getLineOffsetTop: (line) =>
-        sourceEditorRef.current?.getLineOffsetTop(line) ?? null,
-      getLineOffsetBottom: (line) =>
-        sourceEditorRef.current?.getLineOffsetBottom(line) ?? null,
     });
-  }, [viewMode, sourceScrollEl, splitPreviewScrollEl]);
+    anchorsDirtyRef.current = false;
+  }, [viewMode, splitPreviewScrollEl]);
 
-  const scheduleAnchorRebuild = useCallback(() => {
-    if (anchorRebuildRafRef.current !== 0) {
-      cancelAnimationFrame(anchorRebuildRafRef.current);
+  // Never rebuild full-document anchors mid-scroll; defer to idle debounce instead
+  const scheduleAnchorRebuild = useCallback(
+    (immediate = false) => {
+      anchorsDirtyRef.current = true;
+      const mode = coordinatorModeRef.current;
+      if (
+        !immediate &&
+        (mode === 'user-source' || mode === 'user-preview' || mode === 'jumping')
+      ) {
+        return;
+      }
+      if (anchorRebuildTimerRef.current !== null) {
+        window.clearTimeout(anchorRebuildTimerRef.current);
+        anchorRebuildTimerRef.current = null;
+      }
+      const runInRaf = () => {
+        if (anchorRebuildRafRef.current !== 0) {
+          cancelAnimationFrame(anchorRebuildRafRef.current);
+        }
+        anchorRebuildRafRef.current = requestAnimationFrame(() => {
+          anchorRebuildRafRef.current = 0;
+          rebuildAnchorsNow();
+          rebuildPreviewHeadingOffsetsNow();
+        });
+      };
+      if (immediate) {
+        runInRaf();
+      } else {
+        anchorRebuildTimerRef.current = window.setTimeout(() => {
+          anchorRebuildTimerRef.current = null;
+          runInRaf();
+        }, 180);
+      }
+    },
+    [rebuildAnchorsNow, rebuildPreviewHeadingOffsetsNow],
+  );
+
+  // Called when Milkdown finishes async mount, Mermaid diagram renders, or external sync applies
+  const handlePreviewLayoutUpdated = useCallback(() => {
+    // Attach ResizeObserver to `.ProseMirror` once async Crepe mount creates it
+    if (viewMode === 'split' && splitPreviewScrollEl && splitResizeObserverRef.current) {
+      const proseEl = splitPreviewScrollEl.querySelector('.ProseMirror');
+      if (proseEl && proseEl !== observedProseElRef.current) {
+        if (observedProseElRef.current) {
+          splitResizeObserverRef.current.unobserve(observedProseElRef.current);
+        }
+        splitResizeObserverRef.current.observe(proseEl);
+        observedProseElRef.current = proseEl;
+      }
     }
-    anchorRebuildRafRef.current = requestAnimationFrame(() => {
-      anchorRebuildRafRef.current = 0;
-      rebuildAnchorsNow();
-    });
-  }, [rebuildAnchorsNow]);
+    schedulePreviewHeadingOffsetsRebuild();
+    if (viewMode === 'split') {
+      scheduleAnchorRebuild(true);
+    }
+  }, [
+    viewMode,
+    splitPreviewScrollEl,
+    schedulePreviewHeadingOffsetsRebuild,
+    scheduleAnchorRebuild,
+  ]);
 
-  // Helper: compute active outline heading from either Preview DOM or Source top line
+  // Zero-reflow ScrollSpy: O(log H) binary search on cached heading offsets (Preview)
+  // or O(log N) CodeMirror lineBlockAtHeight (Source)
   const computeActiveHeading = useCallback(
     (driver: 'preview' | 'source') => {
       const list = effectiveHeadingsRef.current;
@@ -260,7 +384,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         const scroller = sourceScrollEl;
         if (!scroller) return;
         if (scroller.scrollTop <= 4) {
-          setActiveHeadingId(list[0].id);
+          publishActiveHeading(list[0].id);
           return;
         }
         const topLine = sourceEditorRef.current?.getTopVisibleLine(44);
@@ -274,39 +398,38 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             break;
           }
         }
-        setActiveHeadingId(nextId);
+        publishActiveHeading(nextId);
         return;
       }
 
       const previewEl =
         viewMode === 'split' ? splitPreviewScrollEl : scrollContainerEl;
       if (!previewEl) return;
-      if (previewEl.scrollTop <= 4) {
-        setActiveHeadingId(list[0].id);
-        return;
+      if (previewHeadingOffsetsRef.current.length === 0) {
+        rebuildPreviewHeadingOffsetsNow();
       }
-
-      const activationLine = previewEl.getBoundingClientRect().top + 44;
-      let nextId = list[0].id;
-      for (let i = 0; i < list.length; i += 1) {
-        const el = resolvePreviewHeadingElement(list[i].id, i, previewEl);
-        if (!el) continue;
-        if (el.getBoundingClientRect().top <= activationLine) {
-          nextId = list[i].id;
-        } else {
-          break;
-        }
+      const nextId = findActiveHeadingIdByOffset(
+        previewHeadingOffsetsRef.current,
+        previewEl.scrollTop,
+        44,
+      );
+      if (nextId) {
+        publishActiveHeading(nextId);
       }
-      setActiveHeadingId(nextId);
     },
-    [viewMode, sourceScrollEl, splitPreviewScrollEl, scrollContainerEl, setActiveHeadingId],
+    [
+      viewMode,
+      sourceScrollEl,
+      splitPreviewScrollEl,
+      scrollContainerEl,
+      publishActiveHeading,
+      rebuildPreviewHeadingOffsetsNow,
+    ],
   );
 
   const scheduleSpyCompute = useCallback(
     (driver: 'preview' | 'source') => {
-      if (spyRafRef.current !== 0) {
-        cancelAnimationFrame(spyRafRef.current);
-      }
+      if (spyRafRef.current !== 0) return;
       spyRafRef.current = requestAnimationFrame(() => {
         spyRafRef.current = 0;
         if (
@@ -321,6 +444,49 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [computeActiveHeading],
   );
 
+  // Invalidate cached parsed blocks when document content changes in split mode
+  useEffect(() => {
+    parsedBlocksRef.current = null;
+    if (viewMode === 'split' && hasOpenDocument) {
+      scheduleAnchorRebuild(false);
+    }
+  }, [activeTab?.content, viewMode, hasOpenDocument, scheduleAnchorRebuild]);
+
+  // Rebuild cached preview heading offsets when headings or typography change
+  useEffect(() => {
+    if (viewMode === 'source' || !hasOpenDocument) return;
+    schedulePreviewHeadingOffsetsRebuild();
+    return () => {
+      if (headingOffsetRafRef.current !== 0) {
+        cancelAnimationFrame(headingOffsetRafRef.current);
+        headingOffsetRafRef.current = 0;
+      }
+    };
+  }, [
+    viewMode,
+    hasOpenDocument,
+    effectiveHeadings,
+    settings.showFrontmatter,
+    settings.fontSize,
+    settings.lineHeight,
+    settings.contentWidth,
+    splitRatio,
+    schedulePreviewHeadingOffsetsRebuild,
+  ]);
+
+  // Observe layout resizes in single wysiwyg mode to keep cached heading offsets fresh
+  useEffect(() => {
+    if (viewMode !== 'wysiwyg' || !scrollContainerEl || !hasOpenDocument) return;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      schedulePreviewHeadingOffsetsRebuild();
+    });
+    ro.observe(scrollContainerEl);
+    const firstChild = scrollContainerEl.firstElementChild;
+    if (firstChild) ro.observe(firstChild);
+    return () => ro.disconnect();
+  }, [viewMode, scrollContainerEl, hasOpenDocument, schedulePreviewHeadingOffsetsRebuild]);
+
   // Reset scroll positions and coordinator state when switching tabs
   useEffect(() => {
     cancelJumpRef.current?.();
@@ -328,23 +494,38 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     coordinatorModeRef.current = 'idle';
     programmaticSourceTopRef.current = null;
     programmaticPreviewTopRef.current = null;
+    previewHeadingOffsetsRef.current = [];
+    anchorsRef.current = [{ line: 1, prev: 0 }];
+    anchorsDirtyRef.current = true;
+    lastPublishedHeadingIdRef.current = '';
     setActiveHeadingId(effectiveHeadingsRef.current[0]?.id ?? '');
 
     if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
     if (sourceScrollEl) sourceScrollEl.scrollTop = 0;
     if (splitPreviewScrollEl) splitPreviewScrollEl.scrollTop = 0;
-  }, [activeTabId, scrollContainerEl, sourceScrollEl, splitPreviewScrollEl, setActiveHeadingId]);
+  }, [
+    activeTabId,
+    scrollContainerEl,
+    sourceScrollEl,
+    splitPreviewScrollEl,
+    setActiveHeadingId,
+  ]);
 
-  // Cancel any in-flight jump when switching view modes
+  // Reset coordinator state when switching view modes
   useEffect(() => {
     cancelJumpRef.current?.();
     cancelJumpRef.current = null;
     coordinatorModeRef.current = 'idle';
     programmaticSourceTopRef.current = null;
     programmaticPreviewTopRef.current = null;
+    ignoreSourceScrollUntilRef.current = 0;
+    ignorePreviewScrollUntilRef.current = 0;
+    previewHeadingOffsetsRef.current = [];
+    anchorsRef.current = [{ line: 1, prev: 0 }];
+    anchorsDirtyRef.current = true;
   }, [viewMode]);
 
-  // Rebuild cached hybrid block anchors whenever layout, content, or typography changes
+  // Observe Split mode layout/resize changes to refresh cached hybrid block anchors
   useEffect(() => {
     if (
       viewMode !== 'split' ||
@@ -355,13 +536,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       return;
     }
 
-    scheduleAnchorRebuild();
+    scheduleAnchorRebuild(true);
 
     let resizeObserver: ResizeObserver | null = null;
+    observedProseElRef.current = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
-        scheduleAnchorRebuild();
+        scheduleAnchorRebuild(false);
       });
+      splitResizeObserverRef.current = resizeObserver;
       resizeObserver.observe(splitPreviewScrollEl);
       resizeObserver.observe(sourceScrollEl);
       const previewContent = splitPreviewScrollEl.firstElementChild;
@@ -371,17 +554,25 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       const proseEl = splitPreviewScrollEl.querySelector('.ProseMirror');
       if (proseEl) {
         resizeObserver.observe(proseEl);
+        observedProseElRef.current = proseEl;
       }
     }
 
-    const onImageLoad = () => scheduleAnchorRebuild();
+    const onImageLoad = () => scheduleAnchorRebuild(false);
+    const onWindowResize = () => scheduleAnchorRebuild(false);
     splitPreviewScrollEl.addEventListener('load', onImageLoad, true);
-    window.addEventListener('resize', scheduleAnchorRebuild, { passive: true });
+    window.addEventListener('resize', onWindowResize, { passive: true });
 
     return () => {
       resizeObserver?.disconnect();
+      splitResizeObserverRef.current = null;
+      observedProseElRef.current = null;
       splitPreviewScrollEl.removeEventListener('load', onImageLoad, true);
-      window.removeEventListener('resize', scheduleAnchorRebuild);
+      window.removeEventListener('resize', onWindowResize);
+      if (anchorRebuildTimerRef.current !== null) {
+        window.clearTimeout(anchorRebuildTimerRef.current);
+        anchorRebuildTimerRef.current = null;
+      }
       if (anchorRebuildRafRef.current !== 0) {
         cancelAnimationFrame(anchorRebuildRafRef.current);
         anchorRebuildRafRef.current = 0;
@@ -392,7 +583,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     sourceScrollEl,
     splitPreviewScrollEl,
     hasOpenDocument,
-    parsedBlocks,
     settings.showFrontmatter,
     settings.fontSize,
     settings.lineHeight,
@@ -412,18 +602,21 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       return;
     }
 
-    const scheduleIdleRelease = (delayMs = 140) => {
+    const scheduleIdleRelease = (delayMs = 150) => {
       if (userIdleTimerRef.current !== null) {
         window.clearTimeout(userIdleTimerRef.current);
       }
       userIdleTimerRef.current = window.setTimeout(() => {
+        userIdleTimerRef.current = null;
         if (
           coordinatorModeRef.current === 'user-source' ||
           coordinatorModeRef.current === 'user-preview'
         ) {
           coordinatorModeRef.current = 'idle';
+          if (anchorsDirtyRef.current) {
+            scheduleAnchorRebuild(false);
+          }
         }
-        userIdleTimerRef.current = null;
       }, delayMs);
     };
 
@@ -432,13 +625,19 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         cancelJumpRef.current?.();
         cancelJumpRef.current = null;
       }
+      if (previewToSourceRefineRafRef.current !== 0) {
+        cancelAnimationFrame(previewToSourceRefineRafRef.current);
+        previewToSourceRefineRafRef.current = 0;
+      }
       activeSplitPaneRef.current = pane;
       coordinatorModeRef.current =
         pane === 'source' ? 'user-source' : 'user-preview';
       if (pane === 'source') {
         programmaticSourceTopRef.current = null;
+        ignoreSourceScrollUntilRef.current = 0;
       } else {
         programmaticPreviewTopRef.current = null;
+        ignorePreviewScrollUntilRef.current = 0;
       }
       scheduleIdleRelease(160);
     };
@@ -458,6 +657,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       if (mode === 'jumping' || mode === 'jump-settled') {
         return;
       }
+      if (
+        mode !== 'user-source' &&
+        performance.now() < ignoreSourceScrollUntilRef.current
+      ) {
+        return;
+      }
       if (programmaticSourceTopRef.current !== null) {
         const expected = programmaticSourceTopRef.current;
         if (Math.abs(sourceScrollEl.scrollTop - expected) <= 2) {
@@ -472,21 +677,26 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
       coordinatorModeRef.current = 'user-source';
       activeSplitPaneRef.current = 'source';
-      scheduleIdleRelease(140);
+      scheduleIdleRelease(150);
 
       if (splitScrollSyncRef.current) {
         if (anchorsRef.current.length <= 1) {
           rebuildAnchorsNow();
         }
-        const mappedPrev = mapAnchorScroll(
-          sourceScrollEl.scrollTop,
-          anchorsRef.current,
-          'src',
-          'prev',
-        );
-        if (Math.abs(splitPreviewScrollEl.scrollTop - mappedPrev) > 0.5) {
-          programmaticPreviewTopRef.current = mappedPrev;
-          splitPreviewScrollEl.scrollTop = mappedPrev;
+        const fracLine =
+          sourceEditorRef.current?.getViewportFractionalLine(ALIGN_TOP_MARGIN);
+        if (fracLine != null) {
+          const mappedPrev = mapAnchorScroll(
+            fracLine,
+            anchorsRef.current,
+            'line',
+            'prev',
+          );
+          if (Math.abs(splitPreviewScrollEl.scrollTop - mappedPrev) > 0.5) {
+            ignorePreviewScrollUntilRef.current = performance.now() + 140;
+            splitPreviewScrollEl.scrollTop = mappedPrev;
+            programmaticPreviewTopRef.current = splitPreviewScrollEl.scrollTop;
+          }
         }
       }
       scheduleSpyCompute('source');
@@ -496,6 +706,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       markSplitScrolling();
       const mode = coordinatorModeRef.current;
       if (mode === 'jumping' || mode === 'jump-settled') {
+        return;
+      }
+      if (
+        mode !== 'user-preview' &&
+        performance.now() < ignorePreviewScrollUntilRef.current
+      ) {
         return;
       }
       if (programmaticPreviewTopRef.current !== null) {
@@ -512,21 +728,49 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
       coordinatorModeRef.current = 'user-preview';
       activeSplitPaneRef.current = 'preview';
-      scheduleIdleRelease(140);
+      scheduleIdleRelease(150);
 
       if (splitScrollSyncRef.current) {
         if (anchorsRef.current.length <= 1) {
           rebuildAnchorsNow();
         }
-        const mappedSrc = mapAnchorScroll(
+        const targetFracLine = mapAnchorScroll(
           splitPreviewScrollEl.scrollTop,
           anchorsRef.current,
           'prev',
-          'src',
+          'line',
         );
-        if (Math.abs(sourceScrollEl.scrollTop - mappedSrc) > 0.5) {
-          programmaticSourceTopRef.current = mappedSrc;
-          sourceScrollEl.scrollTop = mappedSrc;
+        const applySourceTop = () => {
+          const mappedSrc =
+            sourceEditorRef.current?.getScrollTopForFractionalLine(
+              targetFracLine,
+              ALIGN_TOP_MARGIN,
+            );
+          if (
+            mappedSrc != null &&
+            Math.abs(sourceScrollEl.scrollTop - mappedSrc) > 0.5
+          ) {
+            ignoreSourceScrollUntilRef.current = performance.now() + 140;
+            sourceScrollEl.scrollTop = mappedSrc;
+            programmaticSourceTopRef.current = sourceScrollEl.scrollTop;
+          }
+        };
+        applySourceTop();
+        // If CodeMirror scrolled into previously unmeasured wrapped lines,
+        // refine once on the next frame now that the target line is measured.
+        if (previewToSourceRefineRafRef.current !== 0) {
+          cancelAnimationFrame(previewToSourceRefineRafRef.current);
+        }
+        if (targetFracLine > 1.05) {
+          previewToSourceRefineRafRef.current = requestAnimationFrame(() => {
+            previewToSourceRefineRafRef.current = 0;
+            if (
+              coordinatorModeRef.current === 'user-preview' ||
+              coordinatorModeRef.current === 'idle'
+            ) {
+              applySourceTop();
+            }
+          });
         }
       }
       scheduleSpyCompute('preview');
@@ -544,7 +788,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     splitPreviewScrollEl.addEventListener('keydown', onPreviewKeyDown, { passive: true });
     splitPreviewScrollEl.addEventListener('scroll', onPreviewScroll, { passive: true });
 
-    // Initial active heading compute
     scheduleSpyCompute(activeSplitPaneRef.current);
 
     return () => {
@@ -560,6 +803,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       splitPreviewScrollEl.removeEventListener('keydown', onPreviewKeyDown);
       splitPreviewScrollEl.removeEventListener('scroll', onPreviewScroll);
 
+      sourceScrollEl.classList.remove('mdkit-is-scrolling');
+      splitPreviewScrollEl.classList.remove('mdkit-is-scrolling');
+
       if (userIdleTimerRef.current !== null) {
         window.clearTimeout(userIdleTimerRef.current);
         userIdleTimerRef.current = null;
@@ -572,6 +818,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         cancelAnimationFrame(spyRafRef.current);
         spyRafRef.current = 0;
       }
+      if (previewToSourceRefineRafRef.current !== 0) {
+        cancelAnimationFrame(previewToSourceRefineRafRef.current);
+        previewToSourceRefineRafRef.current = 0;
+      }
     };
   }, [
     viewMode,
@@ -581,6 +831,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     activeTabId,
     markSplitScrolling,
     rebuildAnchorsNow,
+    scheduleAnchorRebuild,
     scheduleSpyCompute,
   ]);
 
@@ -639,13 +890,16 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         cancelAnimationFrame(spyRafRef.current);
         spyRafRef.current = 0;
       }
+      if (previewToSourceRefineRafRef.current !== 0) {
+        cancelAnimationFrame(previewToSourceRefineRafRef.current);
+        previewToSourceRefineRafRef.current = 0;
+      }
     };
   }, [
     viewMode,
     hasOpenDocument,
     sourceScrollEl,
     scrollContainerEl,
-    effectiveHeadings,
     scheduleSpyCompute,
   ]);
 
@@ -658,7 +912,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       coordinatorModeRef.current = 'jumping';
       programmaticSourceTopRef.current = null;
       programmaticPreviewTopRef.current = null;
-      setActiveHeadingId(heading.id);
+      publishActiveHeading(heading.id);
 
       const targets: JumpTarget[] = [];
       let flashHeadingEl: HTMLElement | null = null;
@@ -737,7 +991,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             }
           }
           if (viewMode === 'split') {
-            scheduleAnchorRebuild();
+            scheduleAnchorRebuild(true);
           }
         },
       });
@@ -747,7 +1001,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       scrollContainerEl,
       sourceScrollEl,
       splitPreviewScrollEl,
-      setActiveHeadingId,
+      publishActiveHeading,
       markSplitScrolling,
       scheduleAnchorRebuild,
     ],
@@ -772,6 +1026,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const handleSaveShortcut = useCallback(
     (saveAs = false) => {
+      sourceEditorRef.current?.flushPendingChange();
+      milkdownEditorRef.current?.flushPendingChange();
       void saveActiveFile(saveAs)
         .then((saved) => {
           if (saved) {
@@ -857,31 +1113,36 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     },
   ]);
 
+  const handleSourceChange = useCallback(
+    (val: string) => updateActiveContent(val, false),
+    [updateActiveContent],
+  );
+
   const handleMilkdownBodyChange = useCallback(
     (nextBody: string) => {
-      if (!activeTab) return;
+      const currentRaw = activeTabContentRef.current;
+      if (!currentRaw && !activeTabId) return;
       if (viewMode === 'split') {
-        // Keep preview as active driver while CodeMirror applies its anchored diff
         coordinatorModeRef.current = 'user-preview';
         activeSplitPaneRef.current = 'preview';
         if (userIdleTimerRef.current !== null) {
           window.clearTimeout(userIdleTimerRef.current);
         }
         userIdleTimerRef.current = window.setTimeout(() => {
+          userIdleTimerRef.current = null;
           if (coordinatorModeRef.current === 'user-preview') {
             coordinatorModeRef.current = 'idle';
           }
-          userIdleTimerRef.current = null;
         }, 240);
       }
-      const current = parseFrontmatter(activeTab.content);
+      const current = parsedDocRef.current ?? parseFrontmatter(currentRaw);
       const nextRaw = composeRawMarkdown(
         current.hasFrontmatter ? current.rawYaml : null,
         nextBody,
       );
       updateActiveContent(nextRaw, false);
     },
-    [activeTab, viewMode, updateActiveContent],
+    [activeTabId, viewMode, updateActiveContent],
   );
 
   const handleFrontmatterChange = useCallback(
@@ -987,19 +1248,25 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     setIsResizingSplit(false);
   };
 
-  const editorCanvasStyle: CSSProperties = {
-    maxWidth: WIDTH_MAP[settings.contentWidth],
-    width: '100%',
-    marginInline: 'auto',
-    ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
-    ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
-  };
+  const editorCanvasStyle: CSSProperties = useMemo(
+    () => ({
+      maxWidth: WIDTH_MAP[settings.contentWidth],
+      width: '100%',
+      marginInline: 'auto',
+      ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
+      ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
+    }),
+    [settings.contentWidth, settings.fontSize, settings.lineHeight],
+  );
 
-  const editorTypographyVars: CSSProperties = {
-    ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
-    ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
-    ['--mdkit-source-max-width' as string]: WIDTH_MAP[settings.contentWidth],
-  };
+  const editorTypographyVars: CSSProperties = useMemo(
+    () => ({
+      ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
+      ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
+      ['--mdkit-source-max-width' as string]: WIDTH_MAP[settings.contentWidth],
+    }),
+    [settings.contentWidth, settings.fontSize, settings.lineHeight],
+  );
 
   const narrowYieldCeiling = `max(${SIDEBAR_MIN_WIDTH}px, min(${SIDEBAR_NARROW_MAX_PERCENT}%, calc(100% - ${MAIN_PANEL_MIN_WIDTH}px)))`;
   const fixedSidebarWidth = sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH;
@@ -1132,7 +1399,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         gap={0}
                         vAlign="stretch"
                         className="mdkit-split-stage"
-                        data-scrolling={isSplitScrolling ? 'true' : undefined}
                         style={editorTypographyVars}>
                         <StackItem
                           size="static"
@@ -1147,10 +1413,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             docKey={`${activeTab.id}:${activeTab.revision}:split-source`}
                             isDark={isDark}
                             showLineNumbers={settings.showSourceLineNumbers}
-                            onChange={(val) => updateActiveContent(val, false)}
+                            onChange={handleSourceChange}
                             onCursorChange={setCursorInfo}
                             onScrollElementReady={setSourceScrollEl}
-                            onGeometryChange={scheduleAnchorRebuild}
                           />
                         </StackItem>
 
@@ -1176,6 +1441,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           ref={setSplitPreviewScrollEl}
                           size="fill"
                           isScrollable
+                          role="region"
+                          aria-label="右侧预览区"
                           className="mdkit-split-pane mdkit-split-preview-scroll"
                           onFocus={() => {
                             activeSplitPaneRef.current = 'preview';
@@ -1184,10 +1451,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             {settings.showFrontmatter && (
                               <FrontmatterBar
                                 markdown={activeTab.content}
+                                parsedDoc={parsedDoc}
                                 onChange={handleFrontmatterChange}
                               />
                             )}
                             <MilkdownEditor
+                              ref={milkdownEditorRef}
                               key={`${activeTab.id}:${activeTab.revision}:split-preview`}
                               bodyMarkdown={parsedDoc.body}
                               filePath={activeTab.filePath}
@@ -1197,7 +1466,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                               onChange={handleMilkdownBodyChange}
                               onHeadingsChange={setHeadings}
                               onCursorChange={setCursorInfo}
-                              onLayoutUpdated={scheduleAnchorRebuild}
+                              onLayoutUpdated={handlePreviewLayoutUpdated}
                             />
                           </VStack>
                         </StackItem>
@@ -1213,7 +1482,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           isDark={isDark}
                           showLineNumbers={settings.showSourceLineNumbers}
                           isCenteredLayout={settings.contentWidth !== 'full'}
-                          onChange={(val) => updateActiveContent(val, false)}
+                          onChange={handleSourceChange}
                           onHeadingsChange={setHeadings}
                           onCursorChange={setCursorInfo}
                           onScrollElementReady={setSourceScrollEl}
@@ -1224,10 +1493,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         {settings.showFrontmatter && (
                           <FrontmatterBar
                             markdown={activeTab.content}
+                            parsedDoc={parsedDoc}
                             onChange={handleFrontmatterChange}
                           />
                         )}
                         <MilkdownEditor
+                          ref={milkdownEditorRef}
                           key={`${activeTab.id}:${activeTab.revision}`}
                           bodyMarkdown={parsedDoc.body}
                           filePath={activeTab.filePath}
@@ -1237,6 +1508,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           onChange={handleMilkdownBodyChange}
                           onHeadingsChange={setHeadings}
                           onCursorChange={setCursorInfo}
+                          onLayoutUpdated={handlePreviewLayoutUpdated}
                         />
                       </VStack>
                     )}
@@ -1255,7 +1527,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                       <OutlinePanel
                         documentTitle={activeTab.title}
                         headings={effectiveHeadings}
-                        activeId={activeHeadingId}
                         onSelectHeading={handleOutlineSelect}
                       />
                     </LayoutPanel>

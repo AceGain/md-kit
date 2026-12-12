@@ -1,4 +1,5 @@
-import { parseFrontmatter } from './frontmatter';
+import { parseFrontmatter, type ParsedFrontmatter } from './frontmatter';
+import type { OutlineHeading } from '../types/editor';
 
 export type MarkdownBlockKind =
   | 'heading'
@@ -28,7 +29,9 @@ export interface ParsedMarkdownBlocks {
 }
 
 export interface ScrollAnchor {
-  src: number;
+  /** 1-based fractional line number in full raw markdown */
+  line: number;
+  /** Document-space pixel offset in previewScrollEl */
   prev: number;
 }
 
@@ -65,8 +68,9 @@ function isTableStart(lines: string[], idx: number): boolean {
  */
 export function extractMarkdownTopLevelBlocks(
   rawMarkdown: string,
+  preParsed?: ParsedFrontmatter | null,
 ): ParsedMarkdownBlocks {
-  const { body, hasFrontmatter } = parseFrontmatter(rawMarkdown);
+  const { body, hasFrontmatter } = preParsed ?? parseFrontmatter(rawMarkdown);
   const rawLines = rawMarkdown.split(/\r?\n/);
   const bodyLines = body.split(/\r?\n/);
   const lineOffset = hasFrontmatter
@@ -449,42 +453,40 @@ function alignSectionBlocks(
 
 export interface BuildAnchorsParams {
   parsedBlocks: ParsedMarkdownBlocks;
-  sourceScrollEl: HTMLElement;
+  totalSourceLines: number;
   previewScrollEl: HTMLElement;
-  getLineOffsetTop: (line: number) => number | null;
-  getLineOffsetBottom: (line: number) => number | null;
 }
 
 /**
- * Builds a strictly monotonic hybrid anchor table combining:
+ * Builds a strictly monotonic hybrid anchor table mapping exact 1-based
+ * Source line numbers <-> Preview pixel offsets:
  * 1) Hard-pinned heading anchors (100% exact 1-to-1)
  * 2) Intra-section top-level block anchors (paragraphs, tables, code/Mermaid, math, lists)
- * 3) Frontmatter boundary and content-end / scroll-limit anchors
+ * 3) Frontmatter boundary and document end anchors
+ *
+ * Because anchors store Source *line numbers* instead of estimated CodeMirror
+ * pixel offsets, they are 100% immune to CodeMirror lazy line-wrapping heights
+ * and NEVER need to be rebuilt during scrolling.
  */
 export function buildHybridSyncAnchors({
   parsedBlocks,
-  sourceScrollEl,
+  totalSourceLines,
   previewScrollEl,
-  getLineOffsetTop,
-  getLineOffsetBottom,
 }: BuildAnchorsParams): ScrollAnchor[] {
-  const srcMax = Math.max(
-    0,
-    sourceScrollEl.scrollHeight - sourceScrollEl.clientHeight,
-  );
+  const maxLine = Math.max(1, totalSourceLines);
   const prevMax = Math.max(
     0,
     previewScrollEl.scrollHeight - previewScrollEl.clientHeight,
   );
-  if (srcMax <= 0 || prevMax <= 0) {
-    return [{ src: 0, prev: 0 }];
+  if (prevMax <= 0) {
+    return [{ line: 1, prev: 0 }];
   }
 
   const proseEl = previewScrollEl.querySelector<HTMLElement>('.ProseMirror');
   if (!proseEl) {
     return [
-      { src: 0, prev: 0 },
-      { src: srcMax, prev: prevMax },
+      { line: 1, prev: 0 },
+      { line: maxLine, prev: prevMax },
     ];
   }
 
@@ -495,29 +497,27 @@ export function buildHybridSyncAnchors({
   const toPrevBottom = (el: HTMLElement) =>
     el.getBoundingClientRect().bottom - previewRect.top + prevScrollTop;
 
-  const anchors: ScrollAnchor[] = [{ src: 0, prev: 0 }];
-  const pushAnchor = (rawSrc: number, rawPrev: number) => {
-    const src = Math.max(0, Math.min(srcMax, rawSrc));
+  const anchors: ScrollAnchor[] = [{ line: 1, prev: 0 }];
+  const pushAnchor = (rawLine: number, rawPrev: number) => {
+    const line = Math.max(1, Math.min(maxLine + 1, rawLine));
     const prev = Math.max(0, Math.min(prevMax, rawPrev));
     const last = anchors[anchors.length - 1];
-    if (src > last.src + 0.5 && prev > last.prev + 0.5) {
-      anchors.push({ src, prev });
+    if (line > last.line + 0.01 && prev > last.prev + 0.5) {
+      anchors.push({ line, prev });
     }
   };
 
   // Pin YAML Frontmatter -> ProseMirror body transition
   if (parsedBlocks.hasFrontmatter && parsedBlocks.bodyStartLine > 1) {
-    const bodySrcTop = getLineOffsetTop(parsedBlocks.bodyStartLine);
     const proseTop = toPrevTop(proseEl);
-    if (bodySrcTop !== null && proseTop > 4) {
-      pushAnchor(bodySrcTop - ALIGN_TOP_MARGIN, proseTop - ALIGN_TOP_MARGIN);
+    if (proseTop > 4) {
+      pushAnchor(parsedBlocks.bodyStartLine, proseTop - ALIGN_TOP_MARGIN);
     }
   }
 
   const srcBlocks = parsedBlocks.blocks;
   const prevBlocks = collectPreviewBlocks(proseEl);
 
-  // Locate pinned heading indices in both lists
   const srcHeadingPositions: number[] = [];
   srcBlocks.forEach((b, idx) => {
     if (b.kind === 'heading') srcHeadingPositions.push(idx);
@@ -534,19 +534,14 @@ export function buildHybridSyncAnchors({
   );
 
   const pushBlockPair = (srcB: MarkdownBlockRange, prevB: PreviewDomBlock) => {
-    const srcTop = getLineOffsetTop(srcB.startLine);
-    const srcBottom = getLineOffsetBottom(srcB.endLine);
     const prevTop = toPrevTop(prevB.el);
     const prevBottom = toPrevBottom(prevB.el);
-    if (srcTop !== null) {
-      pushAnchor(srcTop - ALIGN_TOP_MARGIN, prevTop - ALIGN_TOP_MARGIN);
-    }
-    if (srcBottom !== null && srcBottom > (srcTop ?? 0) + 4) {
-      pushAnchor(srcBottom - ALIGN_TOP_MARGIN, prevBottom - ALIGN_TOP_MARGIN);
+    pushAnchor(srcB.startLine, prevTop - ALIGN_TOP_MARGIN);
+    if (prevBottom > prevTop + 4) {
+      pushAnchor(srcB.endLine + 1, prevBottom - ALIGN_TOP_MARGIN);
     }
   };
 
-  // Process every section delimited by pinned headings
   for (let s = 0; s <= pinnedHeadingCount; s += 1) {
     const srcStart = s === 0 ? 0 : srcHeadingPositions[s - 1] + 1;
     const srcEnd =
@@ -570,36 +565,38 @@ export function buildHybridSyncAnchors({
     }
   }
 
-  // Pin document scroll limits
   const last = anchors[anchors.length - 1];
-  if (srcMax > last.src + 0.5 || prevMax > last.prev + 0.5) {
-    anchors.push({ src: srcMax, prev: prevMax });
+  if (maxLine + 1 > last.line + 0.01 || prevMax > last.prev + 0.5) {
+    anchors.push({
+      line: Math.max(last.line + 0.01, maxLine + 1),
+      prev: Math.max(last.prev, prevMax),
+    });
   }
 
   return anchors;
 }
 
 /**
- * O(log N) binary search + piecewise linear interpolation over cached anchors.
+ * O(log N) binary search + piecewise linear interpolation over cached
+ * `{ line, prev }` anchors.
  */
 export function mapAnchorScroll(
   value: number,
   anchors: ScrollAnchor[],
-  from: 'src' | 'prev',
-  to: 'src' | 'prev',
+  from: 'line' | 'prev',
+  to: 'line' | 'prev',
 ): number {
-  if (anchors.length <= 1) return 0;
+  if (anchors.length <= 1) return from === 'prev' ? 1 : 0;
+  const first = anchors[0];
   const last = anchors[anchors.length - 1];
-  const maxFrom = last[from];
-  const maxTo = last[to];
-  if (maxFrom <= 0 || maxTo <= 0) return 0;
+  if (value <= first[from]) return first[to];
+  if (value >= last[from]) return last[to];
 
-  const clamped = Math.max(0, Math.min(maxFrom, value));
   let lo = 0;
   let hi = anchors.length - 1;
   while (lo + 1 < hi) {
     const mid = (lo + hi) >> 1;
-    if (anchors[mid][from] <= clamped) {
+    if (anchors[mid][from] <= value) {
       lo = mid;
     } else {
       hi = mid;
@@ -609,8 +606,73 @@ export function mapAnchorScroll(
   const a = anchors[lo];
   const b = anchors[hi];
   const span = b[from] - a[from];
-  const t = span > 0 ? (clamped - a[from]) / span : 0;
+  const t = span > 0 ? (value - a[from]) / span : 0;
   return a[to] + t * (b[to] - a[to]);
+}
+
+export interface CachedHeadingOffset {
+  id: string;
+  top: number;
+}
+
+/**
+ * Resolves and caches every preview heading's document-space Y offset relative
+ * to `previewScrollEl` in a single pass, so scroll-spy performs pure O(log H)
+ * binary search with ZERO DOM queries or getBoundingClientRect() during scroll.
+ */
+export function buildPreviewHeadingOffsets(
+  headings: OutlineHeading[],
+  previewScrollEl: HTMLElement,
+): CachedHeadingOffset[] {
+  if (headings.length === 0) return [];
+  const allEls = previewScrollEl.querySelectorAll<HTMLElement>(
+    PREVIEW_HEADING_SELECTOR,
+  );
+  if (allEls.length === 0) return [];
+
+  const containerRect = previewScrollEl.getBoundingClientRect();
+  const baseOffset = previewScrollEl.scrollTop - containerRect.top;
+  const offsets: CachedHeadingOffset[] = [];
+
+  for (let i = 0; i < headings.length; i += 1) {
+    const h = headings[i];
+    const byId = document.getElementById(h.id);
+    const el =
+      byId && previewScrollEl.contains(byId) ? byId : (allEls[i] ?? null);
+    if (!el) continue;
+    offsets.push({
+      id: h.id,
+      top: el.getBoundingClientRect().top + baseOffset,
+    });
+  }
+
+  return offsets;
+}
+
+/**
+ * O(log H) binary search over cached heading offsets (zero DOM access).
+ */
+export function findActiveHeadingIdByOffset(
+  offsets: CachedHeadingOffset[],
+  scrollTop: number,
+  activationMargin = 44,
+): string | null {
+  if (offsets.length === 0) return null;
+  if (scrollTop <= 4) return offsets[0].id;
+  const threshold = scrollTop + activationMargin;
+  let lo = 0;
+  let hi = offsets.length - 1;
+  let result = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid].top <= threshold) {
+      result = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return offsets[result].id;
 }
 
 export function resolvePreviewHeadingElement(

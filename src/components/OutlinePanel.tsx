@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -9,21 +10,21 @@ import {
 import { Outline, type OutlineItem } from '@astryxdesign/core/Outline';
 import { StackItem, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
+import { useEditorStore } from '../store/useEditorStore';
 import type { OutlineHeading } from '../types/editor';
 
 interface OutlinePanelProps {
   documentTitle: string;
   headings: OutlineHeading[];
-  activeId?: string;
   onSelectHeading: (heading: OutlineHeading, index: number) => void;
 }
 
-export function OutlinePanel({
+export const OutlinePanel = memo(function OutlinePanel({
   documentTitle,
   headings,
-  activeId,
   onSelectHeading,
 }: OutlinePanelProps) {
+  const activeId = useEditorStore((s) => s.activeHeadingId);
   const outlineScrollRef = useRef<HTMLElement | null>(null);
   const outlineNavRef = useRef<HTMLElement | null>(null);
 
@@ -144,6 +145,8 @@ export function OutlinePanel({
         ref={outlineScrollRef}
         size="fill"
         isScrollable
+        role="region"
+        aria-label="文档大纲列表"
         className="mdkit-outline-scroll">
         {outlineItems.length === 0 ? (
           <Text type="supporting" color="secondary">
@@ -164,4 +167,4 @@ export function OutlinePanel({
       </StackItem>
     </VStack>
   );
-}
+});
