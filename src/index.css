@@ -1,0 +1,254 @@
+/* md-kit styles: 3-layer shell geometry + Milkdown Crepe / KaTeX / Mermaid / CodeMirror bridge */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--color-background-body);
+  color: var(--color-text-primary);
+}
+
+/* ============================================================================
+ * Layer 0 & Layer 1: Shell structure
+ *   - Base canvas: var(--color-background-body)
+ *   - Top title bar
+ *   - Middle row: 8px outer margin, 8px vertical gap from top/bottom bars,
+ *                 8px resizable gap between Left Sidebar and Main Content
+ *   - Bottom status bar
+ * ============================================================================ */
+
+.mdkit-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--color-background-body);
+  color: var(--color-text-primary);
+}
+
+.mdkit-shell[data-resizing='true'] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.mdkit-topbar {
+  flex-shrink: 0;
+  background-color: color-mix(
+    in srgb,
+    var(--color-background-surface) 45%,
+    var(--color-background-body) 55%
+  );
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--color-border-gray) 45%, transparent);
+}
+
+.mdkit-workspace-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.mdkit-surface-panel {
+  height: 100%;
+  min-height: 0;
+  background-color: var(--color-background-surface);
+  border-radius: var(--radius-page);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.mdkit-sidebar-panel {
+  flex-shrink: 0;
+}
+
+.mdkit-main-panel {
+  flex: 1;
+  min-width: 0;
+}
+
+.mdkit-main-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 8px interactive resize sash between Left Sidebar and Main Content */
+.mdkit-resize-sash {
+  width: 8px;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.mdkit-resize-sash[data-disabled='true'] {
+  cursor: default;
+  pointer-events: none;
+}
+
+.mdkit-resize-sash-line {
+  width: 2px;
+  height: 100%;
+  border-radius: 9999px;
+  opacity: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    var(--color-accent) 50%,
+    transparent 100%
+  );
+  transition: opacity 160ms ease, transform 160ms ease;
+  transform: scaleY(0.85);
+}
+
+.mdkit-resize-sash:hover .mdkit-resize-sash-line,
+.mdkit-resize-sash[data-dragging='true'] .mdkit-resize-sash-line {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* Bottom status bar anchored at the bottom of the main content area */
+.mdkit-statusbar {
+  flex-shrink: 0;
+  height: 30px;
+  padding-inline: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--color-border-subtle, rgba(128, 128, 128, 0.16));
+  background-color: var(--color-background-surface);
+  color: var(--color-text-secondary);
+  user-select: none;
+}
+
+/* Tab inline close icon button inside Astryx Tab endContent */
+.mdkit-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-inner, 4px);
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.mdkit-tab-close:hover {
+  opacity: 1;
+  background-color: var(--color-overlay-hover);
+}
+
+/* ============================================================================
+ * Milkdown Crepe integration with Astryx Neutral tokens
+ * ============================================================================ */
+
+.mdkit-milkdown-host {
+  width: 100%;
+  min-height: 60vh;
+}
+
+.mdkit-milkdown-host .milkdown {
+  --crepe-color-background: var(--color-background-surface);
+  --crepe-color-on-background: var(--color-text-primary);
+  --crepe-color-surface: var(--color-background-muted);
+  --crepe-color-surface-low: var(--color-background-card);
+  --crepe-color-on-surface: var(--color-text-primary);
+  --crepe-color-on-surface-variant: var(--color-text-secondary);
+  --crepe-color-outline: var(--color-border-subtle, rgba(128, 128, 128, 0.35));
+  --crepe-color-primary: var(--color-accent);
+  --crepe-color-secondary: var(--color-accent-muted);
+  --crepe-color-on-secondary: var(--color-text-primary);
+  --crepe-color-inverse: var(--color-text-primary);
+  --crepe-color-on-inverse: var(--color-background-surface);
+  --crepe-color-inline-code: var(--color-text-primary);
+  --crepe-color-error: var(--color-status-error, #d93025);
+  --crepe-color-hover: var(--color-overlay-hover);
+  --crepe-color-selected: var(--color-overlay-pressed);
+  --crepe-color-inline-area: var(--color-background-muted);
+
+  --crepe-base-font-size: var(--mdkit-editor-font-size, 15px);
+  --crepe-font-default: var(--font-family-body, system-ui, -apple-system, sans-serif);
+  --crepe-font-title: var(--font-family-heading, system-ui, -apple-system, sans-serif);
+  --crepe-font-code: var(--font-family-code, ui-monospace, Consolas, monospace);
+
+  background: transparent;
+  color: var(--color-text-primary);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror {
+  padding: 8px 40px 96px 40px;
+  font-size: var(--mdkit-editor-font-size, 15px);
+  line-height: var(--mdkit-editor-line-height, 1.75);
+  outline: none;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror h1,
+.mdkit-milkdown-host .milkdown .ProseMirror h2,
+.mdkit-milkdown-host .milkdown .ProseMirror h3,
+.mdkit-milkdown-host .milkdown .ProseMirror h4,
+.mdkit-milkdown-host .milkdown .ProseMirror h5,
+.mdkit-milkdown-host .milkdown .ProseMirror h6 {
+  scroll-margin-top: 24px;
+}
+
+/* CodeMirror source mode host */
+.mdkit-source-host {
+  width: 100%;
+  min-height: calc(100dvh - 180px);
+  border: 1px solid var(--color-border-subtle, rgba(128, 128, 128, 0.2));
+  border-radius: var(--radius-container, 8px);
+  background-color: var(--color-background-surface);
+  overflow: hidden;
+}
+
+/* Mermaid diagram preview inside Milkdown code blocks */
+.mdkit-mermaid-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  overflow-x: auto;
+}
+
+.mdkit-mermaid-preview svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mdkit-mermaid-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.mdkit-mermaid-error {
+  padding: 12px 16px;
+  border-radius: var(--radius-inner, 6px);
+  background: rgba(217, 48, 37, 0.08);
+  color: var(--color-status-error, #d93025);
+  font-size: 13px;
+}
+
+.mdkit-mermaid-error pre {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+}

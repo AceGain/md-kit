@@ -1,0 +1,228 @@
+import { useEffect, useMemo } from 'react';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Section } from '@astryxdesign/core/Section';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { VStack, HStack } from '@astryxdesign/core/Stack';
+import { Text } from '@astryxdesign/core/Text';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Divider } from '@astryxdesign/core/Divider';
+import { CommandPalette } from '@astryxdesign/core/CommandPalette';
+import { createStaticSource } from '@astryxdesign/core/Typeahead';
+import { useToast } from '@astryxdesign/core/Toast';
+import {
+  MagnifyingGlassIcon,
+  DocumentTextIcon,
+} from '@heroicons/react/24/outline';
+import { useEditorStore } from '../store/useEditorStore';
+
+interface SearchDialogProps {
+  isDark: boolean;
+}
+
+export function SearchDialog({ isDark }: SearchDialogProps) {
+  const showToast = useToast();
+
+  const isSearchOpen = useEditorStore((s) => s.isSearchOpen);
+  const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
+  const searchQuery = useEditorStore((s) => s.searchQuery);
+  const searchHits = useEditorStore((s) => s.searchHits);
+  const isSearching = useEditorStore((s) => s.isSearching);
+  const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
+  const runWorkspaceSearch = useEditorStore((s) => s.runWorkspaceSearch);
+
+  const isCommandPaletteOpen = useEditorStore((s) => s.isCommandPaletteOpen);
+  const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
+
+  const tabs = useEditorStore((s) => s.tabs);
+  const recentFiles = useEditorStore((s) => s.recentFiles);
+  const viewMode = useEditorStore((s) => s.viewMode);
+  const settings = useEditorStore((s) => s.settings);
+
+  const createNewTab = useEditorStore((s) => s.createNewTab);
+  const selectTab = useEditorStore((s) => s.selectTab);
+  const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
+  const openFileByPath = useEditorStore((s) => s.openFileByPath);
+  const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
+  const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
+  const setViewMode = useEditorStore((s) => s.setViewMode);
+  const setActiveView = useEditorStore((s) => s.setActiveView);
+  const updateSettings = useEditorStore((s) => s.updateSettings);
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const timer = setTimeout(() => {
+      void runWorkspaceSearch(searchQuery);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [searchQuery, isSearchOpen, runWorkspaceSearch]);
+
+  const commandItems = useMemo(() => {
+    const baseCommands = [
+      { id: 'cmd:new', label: '新建 Markdown 文档 (Ctrl+N)', auxiliaryData: { group: '命令' } },
+      { id: 'cmd:open-file', label: '打开本地文件… (Ctrl+O)', auxiliaryData: { group: '命令' } },
+      { id: 'cmd:open-folder', label: '打开工作区文件夹… (Ctrl+Shift+O)', auxiliaryData: { group: '命令' } },
+      { id: 'cmd:save', label: '保存当前文档 (Ctrl+S)', auxiliaryData: { group: '命令' } },
+      { id: 'cmd:save-as', label: '另存为… (Ctrl+Shift+S)', auxiliaryData: { group: '命令' } },
+      { id: 'cmd:search', label: '在工作区中全文搜索 (Ctrl+Shift+F)', auxiliaryData: { group: '命令' } },
+      {
+        id: 'cmd:toggle-mode',
+        label: viewMode === 'wysiwyg' ? '切换为源码模式 (Ctrl+/)' : '切换为所见即所得模式 (Ctrl+/)',
+        auxiliaryData: { group: '视图' },
+      },
+      {
+        id: 'cmd:toggle-outline',
+        label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
+        auxiliaryData: { group: '视图' },
+      },
+      {
+        id: 'cmd:toggle-frontmatter',
+        label: settings.showFrontmatter ? '隐藏 YAML Frontmatter 面板' : '显示 YAML Frontmatter 面板',
+        auxiliaryData: { group: '视图' },
+      },
+      {
+        id: 'cmd:toggle-theme',
+        label: isDark ? '切换为浅色主题' : '切换为深色主题',
+        auxiliaryData: { group: '视图' },
+      },
+      { id: 'cmd:settings', label: '打开偏好设置 (Ctrl+,)', auxiliaryData: { group: '系统' } },
+    ];
+
+    const openTabItems = tabs.map((tab) => ({
+      id: `tab:${tab.id}`,
+      label: `切换到标签：${tab.title}`,
+      auxiliaryData: { group: '已打开标签' },
+    }));
+
+    const recentItems = recentFiles.map((file) => ({
+      id: `recent:${file.path}`,
+      label: `打开最近文档：${file.name}`,
+      auxiliaryData: { group: '最近打开' },
+    }));
+
+    return [...baseCommands, ...openTabItems, ...recentItems];
+  }, [tabs, recentFiles, viewMode, settings.showOutline, settings.showFrontmatter, isDark]);
+
+  const searchSource = useMemo(
+    () => createStaticSource(commandItems),
+    [commandItems],
+  );
+
+  const handleCommandSelect = (id: string) => {
+    setCommandPaletteOpen(false);
+    if (id === 'cmd:new') createNewTab();
+    else if (id === 'cmd:open-file') void openFileViaDialog();
+    else if (id === 'cmd:open-folder') void openWorkspaceFolder();
+    else if (id === 'cmd:save') void saveActiveFile(false);
+    else if (id === 'cmd:save-as') void saveActiveFile(true);
+    else if (id === 'cmd:search') setSearchOpen(true);
+    else if (id === 'cmd:toggle-mode')
+      setViewMode(viewMode === 'wysiwyg' ? 'source' : 'wysiwyg');
+    else if (id === 'cmd:toggle-outline')
+      updateSettings({ showOutline: !settings.showOutline });
+    else if (id === 'cmd:toggle-frontmatter')
+      updateSettings({ showFrontmatter: !settings.showFrontmatter });
+    else if (id === 'cmd:toggle-theme')
+      updateSettings({ colorMode: isDark ? 'light' : 'dark' });
+    else if (id === 'cmd:settings') setActiveView('settings');
+    else if (id.startsWith('tab:')) selectTab(id.slice(4));
+    else if (id.startsWith('recent:')) {
+      void openFileByPath(id.slice(7)).catch((err) =>
+        showToast({
+          body: `打开失败：${err instanceof Error ? err.message : String(err)}`,
+          type: 'error',
+        }),
+      );
+    }
+  };
+
+  const handleHitClick = async (hitPath: string) => {
+    const existingTab = tabs.find((t) => t.id === hitPath || t.filePath === hitPath);
+    if (existingTab) {
+      selectTab(existingTab.id);
+      setSearchOpen(false);
+      return;
+    }
+    try {
+      await openFileByPath(hitPath);
+      setSearchOpen(false);
+    } catch (err) {
+      showToast({
+        body: `打开搜索结果失败：${err instanceof Error ? err.message : String(err)}`,
+        type: 'error',
+      });
+    }
+  };
+
+  return (
+    <>
+      <Dialog isOpen={isSearchOpen} onOpenChange={setSearchOpen} width={640}>
+        <DialogHeader
+          title={workspaceRoot ? '工作区全文搜索' : '搜索已打开文档'}
+          onOpenChange={setSearchOpen}
+        />
+        <Section padding={4} variant="transparent">
+          <VStack gap={3}>
+            <TextInput
+              label="搜索关键字"
+              isLabelHidden
+              width="100%"
+              startIcon={MagnifyingGlassIcon}
+              placeholder="输入关键字搜索 Markdown 内容…"
+              value={searchQuery}
+              onChange={(val) => void runWorkspaceSearch(val)}
+            />
+            <HStack hAlign="between" vAlign="center">
+              <Text type="supporting" color="secondary">
+                {workspaceRoot
+                  ? `范围：${workspaceRoot}`
+                  : '提示：打开本地文件夹可对整个目录执行 Rust 全文检索'}
+              </Text>
+              {searchQuery.trim() && (
+                <Badge
+                  label={isSearching ? '搜索中…' : `${searchHits.length} 条结果`}
+                  variant="neutral"
+                />
+              )}
+            </HStack>
+            <Divider />
+            <VStack style={{ maxHeight: 360, overflowY: 'auto' }}>
+              {!searchQuery.trim() ? (
+                <Text type="supporting" color="secondary">
+                  输入关键词开始检索标题、正文或代码块内容。
+                </Text>
+              ) : searchHits.length === 0 && !isSearching ? (
+                <Text type="supporting" color="secondary">
+                  未找到包含 “{searchQuery}” 的内容。
+                </Text>
+              ) : (
+                <List density="compact">
+                  {searchHits.map((hit, i) => (
+                    <ListItem
+                      key={`${hit.path}-${hit.line}-${i}`}
+                      label={hit.name}
+                      description={`第 ${hit.line} 行 · ${hit.snippet}`}
+                      startContent={<Icon icon={DocumentTextIcon} size="sm" />}
+                      onClick={() => void handleHitClick(hit.path)}
+                    />
+                  ))}
+                </List>
+              )}
+            </VStack>
+          </VStack>
+        </Section>
+      </Dialog>
+
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        searchSource={searchSource}
+        label="命令面板与文档快速跳转"
+        emptySearchText="没有匹配的命令或文档"
+        emptyBootstrapText="输入命令或文件名"
+        onValueChange={handleCommandSelect}
+      />
+    </>
+  );
+}
