@@ -407,6 +407,16 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const handleMilkdownBodyChange = useCallback(
     (nextBody: string) => {
       if (!activeTab) return;
+      if (viewMode === 'split') {
+        splitSyncDriverRef.current = 'preview';
+        if (splitSyncTimerRef.current !== null) {
+          window.clearTimeout(splitSyncTimerRef.current);
+        }
+        splitSyncTimerRef.current = window.setTimeout(() => {
+          splitSyncDriverRef.current = null;
+          splitSyncTimerRef.current = null;
+        }, 240);
+      }
       const current = parseFrontmatter(activeTab.content);
       const nextRaw = composeRawMarkdown(
         current.hasFrontmatter ? current.rawYaml : null,
@@ -414,7 +424,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       );
       updateActiveContent(nextRaw, false);
     },
-    [activeTab, updateActiveContent],
+    [activeTab, viewMode, updateActiveContent],
   );
 
   const handleFrontmatterChange = useCallback(
@@ -640,6 +650,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             value={activeTab.content}
                             docKey={`${activeTab.id}:${activeTab.revision}:split-source`}
                             isDark={isDark}
+                            scrollContainer={splitSourceScrollEl}
                             onChange={(val) => updateActiveContent(val, false)}
                             onCursorChange={setCursorInfo}
                           />

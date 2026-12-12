@@ -34,9 +34,39 @@ interface SourceEditorProps {
   value: string;
   docKey: string;
   isDark: boolean;
+  scrollContainer?: HTMLElement | null;
   onChange: (nextValue: string) => void;
   onHeadingsChange?: (headings: OutlineHeading[]) => void;
   onCursorChange?: (info: CursorInfo) => void;
+}
+
+function computeMinimalDiff(
+  prev: string,
+  next: string,
+): { from: number; to: number; insert: string } | null {
+  if (prev === next) return null;
+  const prevLen = prev.length;
+  const nextLen = next.length;
+  const minLen = Math.min(prevLen, nextLen);
+
+  let prefix = 0;
+  while (prefix < minLen && prev.charCodeAt(prefix) === next.charCodeAt(prefix)) {
+    prefix += 1;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    prev.charCodeAt(prevLen - 1 - suffix) === next.charCodeAt(nextLen - 1 - suffix)
+  ) {
+    suffix += 1;
+  }
+
+  return {
+    from: prefix,
+    to: prevLen - suffix,
+    insert: next.slice(prefix, nextLen - suffix),
+  };
 }
 
 const baseEditorTheme = EditorView.theme({
@@ -69,6 +99,7 @@ export function SourceEditor({
   value,
   docKey,
   isDark,
+  scrollContainer,
   onChange,
   onHeadingsChange,
   onCursorChange,
@@ -76,27 +107,39 @@ export function SourceEditor({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const isSyncingExternalRef = useRef(false);
+  const scrollContainerRef = useRef<HTMLElement | null>(scrollContainer ?? null);
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const onCursorChangeRef = useRef(onCursorChange);
   const initialValueRef = useRef(value);
 
+  scrollContainerRef.current = scrollContainer ?? null;
   onChangeRef.current = onChange;
   onHeadingsChangeRef.current = onHeadingsChange;
   onCursorChangeRef.current = onCursorChange;
   initialValueRef.current = value;
 
   useImperativeHandle(ref, () => ({
-    getLineOffsetTop(lineNumber: number, scrollContainer: HTMLElement) {
+    getLineOffsetTop(lineNumber: number, targetScrollEl: HTMLElement) {
       const view = viewRef.current;
       if (!view) return null;
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
       const lineInfo = view.state.doc.line(clampedLine);
+      const containerRect = targetScrollEl.getBoundingClientRect();
+
+      // Prefer exact DOM coordinates when the line is currently rendered in the viewport
+      const coords = view.coordsAtPos(lineInfo.from);
+      if (coords) {
+        return Math.max(
+          0,
+          coords.top - containerRect.top + targetScrollEl.scrollTop,
+        );
+      }
+
       const block = view.lineBlockAt(lineInfo.from);
-      const containerRect = scrollContainer.getBoundingClientRect();
       const contentRect = view.contentDOM.getBoundingClientRect();
       const contentOffsetInScroll =
-        contentRect.top - containerRect.top + scrollContainer.scrollTop;
+        contentRect.top - containerRect.top + targetScrollEl.scrollTop;
       return Math.max(0, contentOffsetInScroll + block.top);
     },
     scrollToLine(
@@ -108,18 +151,51 @@ export function SourceEditor({
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
       const lineInfo = view.state.doc.line(clampedLine);
       const shouldFocus = options?.focus ?? true;
-      const scrollContainer = options?.scrollContainer ?? null;
+      const targetScrollEl = options?.scrollContainer ?? scrollContainerRef.current;
 
-      if (scrollContainer) {
-        const block = view.lineBlockAt(lineInfo.from);
-        const containerRect = scrollContainer.getBoundingClientRect();
-        const contentRect = view.contentDOM.getBoundingClientRect();
-        const nextTop =
-          contentRect.top - containerRect.top + scrollContainer.scrollTop + block.top - 24;
-        scrollContainer.scrollTo({
-          top: Math.max(0, nextTop),
-          behavior: 'smooth',
+      if (targetScrollEl) {
+        const alignToLine = (behavior: ScrollBehavior) => {
+          const currentView = viewRef.current;
+          if (!currentView) return;
+          const clamped = Math.max(
+            1,
+            Math.min(currentView.state.doc.lines, lineNumber),
+          );
+          const info = currentView.state.doc.line(clamped);
+          const containerRect = targetScrollEl.getBoundingClientRect();
+          const coords = currentView.coordsAtPos(info.from);
+          let targetTop: number;
+          if (coords) {
+            targetTop =
+              coords.top - containerRect.top + targetScrollEl.scrollTop - 24;
+          } else {
+            const block = currentView.lineBlockAt(info.from);
+            const contentRect = currentView.contentDOM.getBoundingClientRect();
+            targetTop =
+              contentRect.top -
+              containerRect.top +
+              targetScrollEl.scrollTop +
+              block.top -
+              24;
+          }
+          targetScrollEl.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior,
+          });
+        };
+
+        // Pass 1: jump near the target line so CodeMirror renders and measures
+        // actual wrapped line heights around it.
+        alignToLine('auto');
+        // Pass 2 & 3: refine with exact DOM coordsAtPos once CodeMirror measures
+        // wrapped lines in the newly visible viewport.
+        requestAnimationFrame(() => {
+          alignToLine('auto');
+          requestAnimationFrame(() => {
+            alignToLine('auto');
+          });
         });
+
         if (shouldFocus) {
           view.dispatch({ selection: { anchor: lineInfo.from } });
           view.focus();
@@ -166,7 +242,10 @@ export function SourceEditor({
             onChangeRef.current(text);
             onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(text));
           }
-          if (update.selectionSet || update.docChanged) {
+          if (
+            !isSyncingExternalRef.current &&
+            (update.selectionSet || update.docChanged)
+          ) {
             const sel = update.state.selection.main;
             const lineObj = update.state.doc.lineAt(sel.head);
             const selectedChars = update.state.selection.ranges.reduce(
@@ -195,19 +274,60 @@ export function SourceEditor({
     };
   }, [docKey, isDark]);
 
-  // Sync external edits (e.g. from the preview pane in split mode) without remounting
+  // Sync external edits (e.g. from the preview pane in split mode) using a minimal
+  // diff patch so CodeMirror keeps measured line heights, selection, and scroll anchor.
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (current === value) return;
+    const diff = computeMinimalDiff(current, value);
+    if (!diff) return;
+
+    const scroller = scrollContainerRef.current;
+    // Anchor to the line currently at the top of the viewport before applying the diff
+    let anchorLineNum: number | null = null;
+    let anchorLineOffsetInViewport = 0;
+    if (scroller) {
+      const scrollerRect = scroller.getBoundingClientRect();
+      const probePos = view.posAtCoords({
+        x: scrollerRect.left + 48,
+        y: scrollerRect.top + 28,
+      });
+      if (probePos !== null) {
+        const lineInfo = view.state.doc.lineAt(probePos);
+        const coords = view.coordsAtPos(lineInfo.from);
+        if (coords) {
+          anchorLineNum = lineInfo.number;
+          anchorLineOffsetInViewport = coords.top - scrollerRect.top;
+        }
+      }
+    }
+
     isSyncingExternalRef.current = true;
     try {
       view.dispatch({
-        changes: { from: 0, to: current.length, insert: value },
+        changes: diff,
       });
     } finally {
       isSyncingExternalRef.current = false;
+    }
+
+    if (scroller && anchorLineNum !== null) {
+      const targetLine = anchorLineNum;
+      const targetOffset = anchorLineOffsetInViewport;
+      requestAnimationFrame(() => {
+        const currentView = viewRef.current;
+        if (!currentView) return;
+        const clamped = Math.max(1, Math.min(currentView.state.doc.lines, targetLine));
+        const info = currentView.state.doc.line(clamped);
+        const coords = currentView.coordsAtPos(info.from);
+        if (!coords) return;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const delta = coords.top - scrollerRect.top - targetOffset;
+        if (Math.abs(delta) > 1) {
+          scroller.scrollTop += delta;
+        }
+      });
     }
   }, [value]);
 
