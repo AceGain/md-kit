@@ -250,6 +250,9 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    let _ = window.set_icon(icon);
+                }
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
