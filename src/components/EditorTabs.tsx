@@ -3,6 +3,7 @@ import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { HStack, StackItem } from '@astryxdesign/core/Stack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import {
   DocumentTextIcon,
@@ -15,7 +16,7 @@ export function EditorTabs() {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const selectTab = useEditorStore((s) => s.selectTab);
-  const closeTab = useEditorStore((s) => s.closeTab);
+  const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
   const createNewTab = useEditorStore((s) => s.createNewTab);
 
   if (tabs.length === 0) {
@@ -45,24 +46,26 @@ export function EditorTabs() {
                   endContent={
                     <HStack gap={1} vAlign="center">
                       {isDirty && <StatusDot variant="accent" label="未保存" />}
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`关闭 ${tab.title}`}
-                        className="mdkit-tab-close"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeTab(tab.id);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
+                      <Tooltip content="关闭标签页 (Ctrl+W)" placement="below">
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`关闭 ${tab.title}`}
+                          className="mdkit-tab-close"
+                          onClick={(e) => {
                             e.stopPropagation();
-                            closeTab(tab.id);
-                          }
-                        }}>
-                        <Icon icon={XMarkIcon} size="xsm" />
-                      </span>
+                            requestCloseTab(tab.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              requestCloseTab(tab.id);
+                            }
+                          }}>
+                          <Icon icon={XMarkIcon} size="xsm" />
+                        </span>
+                      </Tooltip>
                     </HStack>
                   }
                 />

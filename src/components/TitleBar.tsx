@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -13,15 +13,14 @@ import {
   CodeBracketIcon,
   EyeIcon,
   ViewColumnsIcon,
-  ListBulletIcon,
   SunIcon,
   MoonIcon,
+  ComputerDesktopIcon,
   MinusIcon,
   StopIcon,
   Square2StackIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { PanelLeft } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
 import type { EditorViewMode } from '../types/editor';
 import {
@@ -37,11 +36,67 @@ import {
 const NON_DRAG_SELECTOR =
   'button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="menu"], [contenteditable="true"], [data-no-drag="true"]';
 
-interface TitleBarProps {
-  isDark: boolean;
+function PanelToggleIcon({
+  side,
+  isOpen,
+}: {
+  side: 'left' | 'right';
+  isOpen: boolean;
+}) {
+  const clipId = useId();
+  const dividerX = side === 'left' ? 5.75 : 10.25;
+  const clipX = side === 'left' ? 1.75 : 10.25;
+  const clipWidth = 4;
+
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      style={{ display: 'block' }}>
+      {isOpen && (
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={clipX} y="2.25" width={clipWidth} height="11.5" rx="1.25" />
+          </clipPath>
+        </defs>
+      )}
+      {isOpen && (
+        <g
+          clipPath={`url(#${clipId})`}
+          stroke="currentColor"
+          strokeWidth="1.15"
+          strokeLinecap="round">
+          <line x1={clipX - 1} y1="1.5" x2={clipX + clipWidth + 1} y2="4.5" />
+          <line x1={clipX - 1} y1="4.5" x2={clipX + clipWidth + 1} y2="7.5" />
+          <line x1={clipX - 1} y1="7.5" x2={clipX + clipWidth + 1} y2="10.5" />
+          <line x1={clipX - 1} y1="10.5" x2={clipX + clipWidth + 1} y2="13.5" />
+        </g>
+      )}
+      <rect
+        x="1.75"
+        y="2.25"
+        width="12.5"
+        height="11.5"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+      <line
+        x1={dividerX}
+        y1="2.25"
+        x2={dividerX}
+        y2="13.75"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+    </svg>
+  );
 }
 
-export function TitleBar({ isDark }: TitleBarProps) {
+export function TitleBar() {
   const showToast = useToast();
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
@@ -53,7 +108,7 @@ export function TitleBar({ isDark }: TitleBarProps) {
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
-  const closeTab = useEditorStore((s) => s.closeTab);
+  const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
   const setViewMode = useEditorStore((s) => s.setViewMode);
   const setActiveView = useEditorStore((s) => s.setActiveView);
   const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
@@ -121,10 +176,6 @@ export function TitleBar({ isDark }: TitleBarProps) {
     }
   };
 
-  const handleToggleTheme = () => {
-    updateSettings({ colorMode: isDark ? 'light' : 'dark' });
-  };
-
   const menus: {
     label: string;
     groups: { label: string; shortcut?: string; onClick: () => void }[][];
@@ -146,7 +197,7 @@ export function TitleBar({ isDark }: TitleBarProps) {
             label: '关闭当前标签',
             shortcut: 'Ctrl+W',
             onClick: () => {
-              if (activeTabId) closeTab(activeTabId);
+              if (activeTabId) requestCloseTab(activeTabId);
             },
           },
         ],
@@ -195,8 +246,16 @@ export function TitleBar({ isDark }: TitleBarProps) {
         ],
         [
           {
-            label: isDark ? '切换为浅色主题' : '切换为深色主题',
-            onClick: handleToggleTheme,
+            label: '跟随系统主题',
+            onClick: () => updateSettings({ colorMode: 'system' }),
+          },
+          {
+            label: '浅色主题',
+            onClick: () => updateSettings({ colorMode: 'light' }),
+          },
+          {
+            label: '深色主题',
+            onClick: () => updateSettings({ colorMode: 'dark' }),
           },
         ],
       ],
@@ -255,39 +314,42 @@ export function TitleBar({ isDark }: TitleBarProps) {
             draggable={false}
           />
           <HStack gap={1} vAlign="center">
-            {menus.map((menu) => (
-              <DropdownMenu
-                key={menu.label}
-                button={{ label: menu.label, variant: 'ghost', size: 'sm' }}
-                hasChevron={false}
-                menuWidth={240}>
-                {menu.groups.map((group, gi) => (
-                  <Fragment key={gi}>
-                    {gi > 0 && <Divider />}
-                    {group.map((item) => (
-                      <DropdownMenuItem
-                        key={item.label}
-                        label={item.label}
-                        onClick={item.onClick}
-                        endContent={
-                          item.shortcut ? <Kbd keys={item.shortcut} /> : undefined
-                        }
-                      />
-                    ))}
-                  </Fragment>
-                ))}
-              </DropdownMenu>
-            ))}
+            <HStack gap={1} vAlign="center" className="mdkit-titlebar-menus">
+              {menus.map((menu) => (
+                <DropdownMenu
+                  key={menu.label}
+                  button={{ label: menu.label, variant: 'ghost', size: 'sm' }}
+                  hasChevron={false}
+                  menuWidth={240}>
+                  {menu.groups.map((group, gi) => (
+                    <Fragment key={gi}>
+                      {gi > 0 && <Divider />}
+                      {group.map((item) => (
+                        <DropdownMenuItem
+                          key={item.label}
+                          label={item.label}
+                          onClick={item.onClick}
+                          endContent={
+                            item.shortcut ? <Kbd keys={item.shortcut} /> : undefined
+                          }
+                        />
+                      ))}
+                    </Fragment>
+                  ))}
+                </DropdownMenu>
+              ))}
+            </HStack>
             <IconButton
               size="sm"
-              variant={isSidebarCollapsed ? 'ghost' : 'secondary'}
-              label={isSidebarCollapsed ? '展开左侧菜单栏' : '收起左侧菜单栏'}
-              tooltip={isSidebarCollapsed ? '展开左侧菜单栏' : '收起左侧菜单栏'}
+              variant="ghost"
+              label={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
+              tooltip={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
               aria-pressed={!isSidebarCollapsed}
-              icon={<PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />}
+              icon={<PanelToggleIcon side="left" isOpen={!isSidebarCollapsed} />}
               onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
             />
             <Button
+              className="mdkit-titlebar-search"
               label="命令 / 搜索"
               variant="ghost"
               size="sm"
@@ -300,43 +362,108 @@ export function TitleBar({ isDark }: TitleBarProps) {
       }
       endContent={
         <HStack gap={1.5} vAlign="center">
-          <HStack gap={0.5} vAlign="center" role="group" aria-label="编辑视图模式">
+          <HStack
+            gap={0}
+            vAlign="center"
+            role="group"
+            aria-label="编辑视图模式"
+            className="mdkit-view-mode-group">
             {(
               [
-                { value: 'wysiwyg', label: '预览', icon: EyeIcon },
-                { value: 'split', label: '分屏', icon: ViewColumnsIcon },
-                { value: 'source', label: '源码', icon: CodeBracketIcon },
-              ] as { value: EditorViewMode; label: string; icon: typeof EyeIcon }[]
-            ).map((mode) => (
-              <Button
-                key={mode.value}
-                label={mode.label}
-                variant={viewMode === mode.value ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={viewMode === mode.value}
-                icon={<Icon icon={mode.icon} size="xsm" />}
-                onClick={() => setViewMode(mode.value)}
-              />
-            ))}
+                {
+                  value: 'wysiwyg',
+                  label: '预览',
+                  tooltip: '所见即所得预览',
+                  icon: EyeIcon,
+                },
+                {
+                  value: 'split',
+                  label: '分屏',
+                  tooltip: '分屏同时预览',
+                  icon: ViewColumnsIcon,
+                },
+                {
+                  value: 'source',
+                  label: '源码',
+                  tooltip: '纯源码模式',
+                  icon: CodeBracketIcon,
+                },
+              ] as {
+                value: EditorViewMode;
+                label: string;
+                tooltip: string;
+                icon: typeof EyeIcon;
+              }[]
+            ).map((mode) => {
+              const isActive = viewMode === mode.value;
+              return (
+                <Button
+                  key={mode.value}
+                  className={
+                    isActive
+                      ? 'mdkit-view-mode-btn is-active'
+                      : 'mdkit-view-mode-btn'
+                  }
+                  label={mode.label}
+                  tooltip={mode.tooltip}
+                  variant={isActive ? 'secondary' : 'ghost'}
+                  size="sm"
+                  aria-pressed={isActive}
+                  icon={<Icon icon={mode.icon} size="xsm" />}
+                  onClick={() => setViewMode(mode.value)}
+                />
+              );
+            })}
           </HStack>
           <IconButton
-            label={settings.showOutline ? '隐藏大纲' : '显示大纲'}
+            label={settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲'}
             tooltip={settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲'}
-            variant={settings.showOutline ? 'secondary' : 'ghost'}
+            variant="ghost"
             size="sm"
             aria-pressed={settings.showOutline}
-            icon={<Icon icon={ListBulletIcon} size="sm" />}
+            icon={<PanelToggleIcon side="right" isOpen={settings.showOutline} />}
             onClick={() =>
               updateSettings({ showOutline: !settings.showOutline })
             }
           />
           <IconButton
-            label={isDark ? '切换浅色模式' : '切换深色模式'}
-            tooltip={isDark ? '切换浅色模式' : '切换深色模式'}
+            label={
+              settings.colorMode === 'system'
+                ? '主题模式：跟随系统，点击切换浅色'
+                : settings.colorMode === 'light'
+                  ? '主题模式：浅色，点击切换深色'
+                  : '主题模式：深色，点击跟随系统'
+            }
+            tooltip={
+              settings.colorMode === 'system'
+                ? '主题：跟随系统（点击切换浅色）'
+                : settings.colorMode === 'light'
+                  ? '主题：浅色（点击切换深色）'
+                  : '主题：深色（点击跟随系统）'
+            }
             variant="ghost"
             size="sm"
-            icon={<Icon icon={isDark ? SunIcon : MoonIcon} size="sm" />}
-            onClick={handleToggleTheme}
+            icon={
+              <Icon
+                icon={
+                  settings.colorMode === 'system'
+                    ? ComputerDesktopIcon
+                    : settings.colorMode === 'light'
+                      ? SunIcon
+                      : MoonIcon
+                }
+                size="sm"
+              />
+            }
+            onClick={() => {
+              const nextMode =
+                settings.colorMode === 'system'
+                  ? 'light'
+                  : settings.colorMode === 'light'
+                    ? 'dark'
+                    : 'system';
+              updateSettings({ colorMode: nextMode });
+            }}
           />
 
           {inTauri && (
