@@ -6,39 +6,86 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Icon } from '@astryxdesign/core/Icon';
 import { FolderIcon } from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
-import { parseFrontmatter } from '../lib/frontmatter';
-import { getFileNameFromPath } from '../lib/tauri';
 
-function countWords(text: string): number {
-  const cjk = (text.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
-  const latin = (
-    text
-      .replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ')
-      .match(/[a-zA-Z0-9_]+/g) || []
-  ).length;
-  return cjk + latin;
+function detectIndentSize(content: string): number {
+  const lines = content.split(/\r?\n/);
+  let hasTwo = false;
+  let hasFour = false;
+  for (const line of lines) {
+    const match = line.match(/^( +)\S/);
+    if (!match) continue;
+    const len = match[1].length;
+    if (len === 2 || len % 4 === 2) {
+      hasTwo = true;
+      break;
+    }
+    if (len >= 4 && len % 4 === 0) {
+      hasFour = true;
+    }
+  }
+  if (hasTwo) return 2;
+  if (hasFour) return 4;
+  return 2;
+}
+
+function detectLanguage(title: string, filePath: string | null): string {
+  const name = (filePath ?? title).toLowerCase();
+  if (name.endsWith('.txt')) return '纯文本';
+  if (name.endsWith('.mdx')) return 'MDX';
+  return 'Markdown';
+}
+
+function detectEolLabel(content: string, filePath: string | null): string {
+  if (content.includes('\r\n')) return 'Windows (CRLF)';
+  if (!filePath && typeof navigator !== 'undefined') {
+    const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`;
+    if (/win/i.test(ua)) return 'Windows (CRLF)';
+  }
+  return 'Unix (LF)';
 }
 
 export function StatusBar() {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
-  const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
+  const workspaces = useEditorStore((s) => s.workspaces);
+  const cursorInfo = useEditorStore((s) => s.cursorInfo);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
     [tabs, activeTabId],
   );
 
-  const stats = useMemo(() => {
-    if (!activeTab) return { words: 0, chars: 0, lines: 0 };
-    const { body } = parseFrontmatter(activeTab.content);
-    const trimmed = body.trim();
+  const docMeta = useMemo(() => {
+    if (!activeTab) {
+      return {
+        totalChars: 0,
+        indentSize: 2,
+        language: 'Markdown',
+        eolLabel: 'Windows (CRLF)',
+      };
+    }
+    const normalized = activeTab.content.replace(/\r\n/g, '\n');
     return {
-      words: trimmed ? countWords(trimmed) : 0,
-      chars: body.length,
-      lines: activeTab.content.split(/\r?\n/).length,
+      totalChars: normalized.length,
+      indentSize: detectIndentSize(activeTab.content),
+      language: detectLanguage(activeTab.title, activeTab.filePath),
+      eolLabel: detectEolLabel(activeTab.content, activeTab.filePath),
     };
-  }, [activeTab?.content]);
+  }, [activeTab?.content, activeTab?.title, activeTab?.filePath]);
+
+  const activeWorkspace = useMemo(() => {
+    if (!activeTab || workspaces.length === 0) return null;
+    if (activeTab.filePath) {
+      const normalizedFile = activeTab.filePath.replace(/\\/g, '/').toLowerCase();
+      const matched = workspaces.find((ws) =>
+        normalizedFile.startsWith(
+          ws.path.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase(),
+        ),
+      );
+      if (matched) return matched;
+    }
+    return workspaces[0];
+  }, [workspaces, activeTab?.filePath]);
 
   if (!activeTab) {
     return null;
@@ -49,12 +96,12 @@ export function StatusBar() {
   return (
     <footer className="mdkit-statusbar" aria-label="底部状态栏">
       <HStack gap={3} vAlign="center" style={{ minWidth: 0 }}>
-        {workspaceRoot && (
+        {activeWorkspace && (
           <>
             <HStack gap={1} vAlign="center">
               <Icon icon={FolderIcon} size="xsm" color="secondary" />
               <Text type="supporting" color="secondary" maxLines={1}>
-                {getFileNameFromPath(workspaceRoot)}
+                {activeWorkspace.name}
               </Text>
             </HStack>
             <Divider orientation="vertical" />
@@ -73,8 +120,24 @@ export function StatusBar() {
       </HStack>
 
       <HStack gap={2} vAlign="center" style={{ flexShrink: 0 }}>
+        <Text type="supporting" color="secondary" hasTabularNumbers>
+          行 {cursorInfo.line} · 列 {cursorInfo.column}
+        </Text>
+        <Divider orientation="vertical" />
+        <Text type="supporting" color="secondary" hasTabularNumbers>
+          已选择 {cursorInfo.selectedChars} 个字符 · 共 {docMeta.totalChars} 个字符
+        </Text>
+        <Divider orientation="vertical" />
+        <Text type="supporting" color="secondary" hasTabularNumbers>
+          缩进 {docMeta.indentSize}
+        </Text>
+        <Divider orientation="vertical" />
         <Text type="supporting" color="secondary">
-          {stats.words} 字 · {stats.chars} 字符 · {stats.lines} 行
+          {docMeta.language}
+        </Text>
+        <Divider orientation="vertical" />
+        <Text type="supporting" color="secondary">
+          {docMeta.eolLabel}
         </Text>
         <Divider orientation="vertical" />
         <Text type="supporting" color="secondary">

@@ -32,7 +32,11 @@ import {
   SIDEBAR_NARROW_MAX_PERCENT,
   useEditorStore,
 } from './store/useEditorStore';
-import { composeRawMarkdown, parseFrontmatter } from './lib/frontmatter';
+import {
+  composeRawMarkdown,
+  extractOutlineFromMarkdown,
+  parseFrontmatter,
+} from './lib/frontmatter';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
@@ -41,6 +45,7 @@ import { MilkdownEditor } from './components/MilkdownEditor';
 import { SourceEditor, type SourceEditorHandle } from './components/SourceEditor';
 import { OutlinePanel } from './components/OutlinePanel';
 import { SearchDialog } from './components/SearchDialog';
+import { ConfirmDialogs } from './components/ConfirmDialogs';
 import { SettingsView } from './components/SettingsView';
 import { StatusBar } from './components/StatusBar';
 import type { ContentWidthPreset } from './types/editor';
@@ -56,6 +61,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const showToast = useToast();
   const [scrollContainerEl, setScrollContainerEl] =
     useState<HTMLDivElement | null>(null);
+  const [splitSourceScrollEl, setSplitSourceScrollEl] =
+    useState<HTMLElement | null>(null);
+  const [splitPreviewScrollEl, setSplitPreviewScrollEl] =
+    useState<HTMLElement | null>(null);
+  const splitSyncDriverRef = useRef<'source' | 'preview' | 'outline' | null>(null);
+  const splitSyncTimerRef = useRef<number | null>(null);
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
@@ -73,20 +84,20 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const activeView = useEditorStore((s) => s.activeView);
   const headings = useEditorStore((s) => s.headings);
   const settings = useEditorStore((s) => s.settings);
-  const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
 
   const createNewTab = useEditorStore((s) => s.createNewTab);
-  const closeTab = useEditorStore((s) => s.closeTab);
+  const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
   const updateActiveContent = useEditorStore((s) => s.updateActiveContent);
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
-  const loadWorkspaceTree = useEditorStore((s) => s.loadWorkspaceTree);
+  const loadAllWorkspaces = useEditorStore((s) => s.loadAllWorkspaces);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
   const setViewMode = useEditorStore((s) => s.setViewMode);
   const setActiveView = useEditorStore((s) => s.setActiveView);
   const setHeadings = useEditorStore((s) => s.setHeadings);
+  const setCursorInfo = useEditorStore((s) => s.setCursorInfo);
   const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
   const setSidebarManualWidth = useEditorStore((s) => s.setSidebarManualWidth);
@@ -102,48 +113,192 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [activeTab?.content],
   );
 
+  const sourceHeadings = useMemo(
+    () => (activeTab ? extractOutlineFromMarkdown(activeTab.content) : []),
+    [activeTab?.content],
+  );
+
+  // Merge source line numbers onto Milkdown headings in split mode so Outline clicks
+  // and scroll sync can align both Source and Preview to the exact same heading.
+  const effectiveHeadings = useMemo(() => {
+    if (viewMode !== 'split') return headings;
+    return headings.map((h, idx) => ({
+      ...h,
+      line: h.line ?? sourceHeadings[idx]?.line,
+    }));
+  }, [viewMode, headings, sourceHeadings]);
+
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
 
-  // Restore last opened workspace folder on startup
+  // Restore persisted workspace folders on startup
   useEffect(() => {
-    if (workspaceRoot) {
-      void loadWorkspaceTree(workspaceRoot);
-    }
-  }, []);
+    void loadAllWorkspaces();
+  }, [loadAllWorkspaces]);
 
-  // Toggle [data-scrolling='true'] on any actively scrolling element so scrollbars
-  // appear light during scroll, stay hidden at rest, and darken on direct hover.
-  useEffect(() => {
-    const timers = new WeakMap<HTMLElement, number>();
-    const onAnyScroll = (event: Event) => {
-      const el = event.target;
-      if (!(el instanceof HTMLElement)) return;
-      el.dataset.scrolling = 'true';
-      const prevTimer = timers.get(el);
-      if (prevTimer !== undefined) {
-        window.clearTimeout(prevTimer);
-      }
-      const nextTimer = window.setTimeout(() => {
-        delete el.dataset.scrolling;
-        timers.delete(el);
-      }, 800);
-      timers.set(el, nextTimer);
-    };
-    document.addEventListener('scroll', onAnyScroll, {
-      capture: true,
-      passive: true,
-    });
-    return () => {
-      document.removeEventListener('scroll', onAnyScroll, true);
-    };
-  }, []);
-
-  // Reset editor scroll position when switching tabs
+  // Reset editor scroll positions when switching tabs
   useEffect(() => {
     if (scrollContainerEl) {
       scrollContainerEl.scrollTop = 0;
     }
-  }, [activeTabId, scrollContainerEl]);
+    if (splitSourceScrollEl) {
+      splitSourceScrollEl.scrollTop = 0;
+    }
+    if (splitPreviewScrollEl) {
+      splitPreviewScrollEl.scrollTop = 0;
+    }
+  }, [activeTabId, scrollContainerEl, splitSourceScrollEl, splitPreviewScrollEl]);
+
+  // Heading-anchored piecewise linear bidirectional scroll sync in split mode
+  useEffect(() => {
+    if (
+      viewMode !== 'split' ||
+      !splitSourceScrollEl ||
+      !splitPreviewScrollEl ||
+      !hasOpenDocument
+    ) {
+      return;
+    }
+
+    const HEADING_SELECTOR =
+      '.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6';
+
+    const buildAnchors = () => {
+      const srcMax = Math.max(
+        0,
+        splitSourceScrollEl.scrollHeight - splitSourceScrollEl.clientHeight,
+      );
+      const prevMax = Math.max(
+        0,
+        splitPreviewScrollEl.scrollHeight - splitPreviewScrollEl.clientHeight,
+      );
+      const anchors: { src: number; prev: number }[] = [{ src: 0, prev: 0 }];
+
+      const prevHeadingEls =
+        splitPreviewScrollEl.querySelectorAll<HTMLElement>(HEADING_SELECTOR);
+      const previewRect = splitPreviewScrollEl.getBoundingClientRect();
+      const count = Math.min(sourceHeadings.length, prevHeadingEls.length);
+
+      for (let i = 0; i < count; i += 1) {
+        const line = sourceHeadings[i]?.line;
+        if (line == null) continue;
+        const srcTop = sourceEditorRef.current?.getLineOffsetTop(
+          line,
+          splitSourceScrollEl,
+        );
+        if (srcTop == null) continue;
+        const el = prevHeadingEls[i];
+        const prevTop =
+          el.getBoundingClientRect().top -
+          previewRect.top +
+          splitPreviewScrollEl.scrollTop;
+        const clampedSrc = Math.max(0, Math.min(srcMax, srcTop - 24));
+        const clampedPrev = Math.max(0, Math.min(prevMax, prevTop - 24));
+        const last = anchors[anchors.length - 1];
+        if (clampedSrc > last.src + 1 && clampedPrev > last.prev + 1) {
+          anchors.push({ src: clampedSrc, prev: clampedPrev });
+        }
+      }
+
+      const last = anchors[anchors.length - 1];
+      if (srcMax > last.src || prevMax > last.prev) {
+        anchors.push({ src: srcMax, prev: prevMax });
+      }
+      return anchors;
+    };
+
+    const mapScroll = (
+      value: number,
+      anchors: { src: number; prev: number }[],
+      from: 'src' | 'prev',
+      to: 'src' | 'prev',
+    ) => {
+      if (anchors.length <= 1) return 0;
+      const maxFrom = anchors[anchors.length - 1][from];
+      const maxTo = anchors[anchors.length - 1][to];
+      if (maxFrom <= 0 || maxTo <= 0) return 0;
+      const clamped = Math.max(0, Math.min(maxFrom, value));
+      for (let i = 0; i < anchors.length - 1; i += 1) {
+        const a = anchors[i];
+        const b = anchors[i + 1];
+        if (clamped >= a[from] && clamped <= b[from]) {
+          const span = b[from] - a[from];
+          const t = span > 0 ? (clamped - a[from]) / span : 0;
+          return a[to] + t * (b[to] - a[to]);
+        }
+      }
+      return maxTo;
+    };
+
+    const scheduleRelease = (delayMs = 100) => {
+      if (splitSyncTimerRef.current !== null) {
+        window.clearTimeout(splitSyncTimerRef.current);
+      }
+      splitSyncTimerRef.current = window.setTimeout(() => {
+        splitSyncDriverRef.current = null;
+        splitSyncTimerRef.current = null;
+      }, delayMs);
+    };
+
+    const onSourceScroll = () => {
+      if (
+        splitSyncDriverRef.current === 'preview' ||
+        splitSyncDriverRef.current === 'outline'
+      ) {
+        return;
+      }
+      splitSyncDriverRef.current = 'source';
+      const anchors = buildAnchors();
+      splitPreviewScrollEl.scrollTop = mapScroll(
+        splitSourceScrollEl.scrollTop,
+        anchors,
+        'src',
+        'prev',
+      );
+      scheduleRelease(100);
+    };
+
+    const onPreviewScroll = () => {
+      if (
+        splitSyncDriverRef.current === 'source' ||
+        splitSyncDriverRef.current === 'outline'
+      ) {
+        return;
+      }
+      splitSyncDriverRef.current = 'preview';
+      const anchors = buildAnchors();
+      splitSourceScrollEl.scrollTop = mapScroll(
+        splitPreviewScrollEl.scrollTop,
+        anchors,
+        'prev',
+        'src',
+      );
+      scheduleRelease(100);
+    };
+
+    splitSourceScrollEl.addEventListener('scroll', onSourceScroll, {
+      passive: true,
+    });
+    splitPreviewScrollEl.addEventListener('scroll', onPreviewScroll, {
+      passive: true,
+    });
+
+    return () => {
+      splitSourceScrollEl.removeEventListener('scroll', onSourceScroll);
+      splitPreviewScrollEl.removeEventListener('scroll', onPreviewScroll);
+      if (splitSyncTimerRef.current !== null) {
+        window.clearTimeout(splitSyncTimerRef.current);
+        splitSyncTimerRef.current = null;
+      }
+      splitSyncDriverRef.current = null;
+    };
+  }, [
+    viewMode,
+    splitSourceScrollEl,
+    splitPreviewScrollEl,
+    hasOpenDocument,
+    sourceHeadings,
+    activeTabId,
+  ]);
 
   // Optional auto-save for tabs bound to a local file path
   useEffect(() => {
@@ -219,7 +374,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     {
       keys: 'ctrl+w',
       onPress: () => {
-        if (activeTabId) closeTab(activeTabId);
+        if (activeTabId) requestCloseTab(activeTabId);
       },
       allowInInputs: true,
     },
@@ -368,7 +523,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       data-resizing={isResizingSidebar ? 'true' : undefined}>
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
-        <TitleBar isDark={isDark} />
+        <TitleBar />
       </header>
 
       {/* Layer 1B: 左侧菜单栏 + 8px 渐变拖拽分割条 + 主内容区域（四周均留 8px 底层页面背景） */}
@@ -421,11 +576,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                 content={
                   <LayoutContent
                     ref={setScrollContainerEl}
-                    className="mdkit-editor-scroll"
+                    className={
+                      viewMode === 'split' && hasOpenDocument
+                        ? 'mdkit-split-container'
+                        : 'mdkit-editor-scroll'
+                    }
                     role="region"
                     label="Markdown 编辑区"
-                    padding={4}
-                    isScrollable>
+                    padding={viewMode === 'split' && hasOpenDocument ? 0 : 4}
+                    isScrollable={!(viewMode === 'split' && hasOpenDocument)}>
                     {!activeTab || !parsedDoc ? (
                       <Center height="100%">
                         <VStack gap={4} style={{ alignItems: 'center' }}>
@@ -453,13 +612,95 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             />
                             <Button
                               label="打开文件夹"
-                              variant="ghost"
+                              variant="secondary"
                               icon={<Icon icon={FolderOpenIcon} size="xsm" />}
                               onClick={() => void openWorkspaceFolder()}
                             />
                           </HStack>
                         </VStack>
                       </Center>
+                    ) : viewMode === 'split' ? (
+                      <HStack
+                        gap={0}
+                        vAlign="stretch"
+                        className="mdkit-split-stage"
+                        style={{
+                          ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
+                          ['--mdkit-editor-line-height' as string]: String(
+                            settings.lineHeight,
+                          ),
+                        }}>
+                        <StackItem
+                          ref={setSplitSourceScrollEl}
+                          size="fill"
+                          isScrollable
+                          className="mdkit-split-pane mdkit-split-source-scroll">
+                          <SourceEditor
+                            ref={sourceEditorRef}
+                            value={activeTab.content}
+                            docKey={`${activeTab.id}:${activeTab.revision}:split-source`}
+                            isDark={isDark}
+                            onChange={(val) => updateActiveContent(val, false)}
+                            onCursorChange={setCursorInfo}
+                          />
+                        </StackItem>
+                        <StackItem
+                          ref={setSplitPreviewScrollEl}
+                          size="fill"
+                          isScrollable
+                          className={
+                            settings.showOutline
+                              ? 'mdkit-split-pane mdkit-split-preview-scroll has-outline'
+                              : 'mdkit-split-pane mdkit-split-preview-scroll'
+                          }>
+                          <HStack gap={4} vAlign="start" className="mdkit-doc-stage">
+                            <StackItem size="fill" style={{ minWidth: 0 }}>
+                              <VStack gap={4}>
+                                {settings.showFrontmatter && (
+                                  <FrontmatterBar
+                                    markdown={activeTab.content}
+                                    onChange={handleFrontmatterChange}
+                                  />
+                                )}
+                                <MilkdownEditor
+                                  key={`${activeTab.id}:${activeTab.revision}:split-preview`}
+                                  bodyMarkdown={parsedDoc.body}
+                                  filePath={activeTab.filePath}
+                                  docKey={`${activeTab.id}:${activeTab.revision}:split-preview`}
+                                  isDark={isDark}
+                                  spellCheck={settings.spellCheck}
+                                  onChange={handleMilkdownBodyChange}
+                                  onHeadingsChange={setHeadings}
+                                  onCursorChange={setCursorInfo}
+                                />
+                              </VStack>
+                            </StackItem>
+                            {settings.showOutline && (
+                              <OutlinePanel
+                                documentTitle={activeTab.title}
+                                headings={effectiveHeadings}
+                                scrollContainer={splitPreviewScrollEl}
+                                activeTabId={activeTabId}
+                                isSourceMode={false}
+                                onSplitHeadingClick={(line) => {
+                                  splitSyncDriverRef.current = 'outline';
+                                  if (splitSyncTimerRef.current !== null) {
+                                    window.clearTimeout(splitSyncTimerRef.current);
+                                  }
+                                  sourceEditorRef.current?.scrollToLine(line, {
+                                    focus: false,
+                                    scrollContainer: splitSourceScrollEl,
+                                  });
+                                  splitSyncTimerRef.current = window.setTimeout(() => {
+                                    splitSyncDriverRef.current = null;
+                                    splitSyncTimerRef.current = null;
+                                  }, 720);
+                                }}
+                              />
+                            )}
+                          </HStack>
+                        </StackItem>
+                      </HStack>
                     ) : (
                       <HStack gap={4} vAlign="start" className="mdkit-doc-stage">
                         <StackItem size="fill">
@@ -481,49 +722,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                                   spellCheck={settings.spellCheck}
                                   onChange={handleMilkdownBodyChange}
                                   onHeadingsChange={setHeadings}
+                                  onCursorChange={setCursorInfo}
                                 />
                               </>
-                            ) : viewMode === 'split' ? (
-                              <HStack
-                                gap={4}
-                                vAlign="stretch"
-                                className="mdkit-split-stage">
-                                <StackItem
-                                  size="fill"
-                                  className="mdkit-split-pane">
-                                  <SourceEditor
-                                    ref={sourceEditorRef}
-                                    value={activeTab.content}
-                                    docKey={`${activeTab.id}:${activeTab.revision}:split-source`}
-                                    isDark={isDark}
-                                    onChange={(val) =>
-                                      updateActiveContent(val, false)
-                                    }
-                                  />
-                                </StackItem>
-                                <StackItem
-                                  size="fill"
-                                  className="mdkit-split-pane mdkit-split-preview">
-                                  <VStack gap={4}>
-                                    {settings.showFrontmatter && (
-                                      <FrontmatterBar
-                                        markdown={activeTab.content}
-                                        onChange={handleFrontmatterChange}
-                                      />
-                                    )}
-                                    <MilkdownEditor
-                                      key={`${activeTab.id}:${activeTab.revision}:split-preview`}
-                                      bodyMarkdown={parsedDoc.body}
-                                      filePath={activeTab.filePath}
-                                      docKey={`${activeTab.id}:${activeTab.revision}:split-preview`}
-                                      isDark={isDark}
-                                      spellCheck={settings.spellCheck}
-                                      onChange={handleMilkdownBodyChange}
-                                      onHeadingsChange={setHeadings}
-                                    />
-                                  </VStack>
-                                </StackItem>
-                              </HStack>
                             ) : (
                               <SourceEditor
                                 ref={sourceEditorRef}
@@ -532,6 +733,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                                 isDark={isDark}
                                 onChange={(val) => updateActiveContent(val, false)}
                                 onHeadingsChange={setHeadings}
+                                onCursorChange={setCursorInfo}
                               />
                             )}
                           </VStack>
@@ -539,7 +741,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
                         {settings.showOutline && (
                           <OutlinePanel
-                            headings={headings}
+                            documentTitle={activeTab.title}
+                            headings={effectiveHeadings}
                             scrollContainer={scrollContainerEl}
                             activeTabId={activeTabId}
                             isSourceMode={viewMode === 'source'}
@@ -561,6 +764,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
       {/* Layer 2: 上层浮层与临时反馈 (Dialog / CommandPalette / Toast) */}
       <SearchDialog isDark={isDark} />
+      <ConfirmDialogs />
     </div>
   );
 }

@@ -14,11 +14,13 @@ import { Text } from '@astryxdesign/core/Text';
 import type { OutlineHeading } from '../types/editor';
 
 interface OutlinePanelProps {
+  documentTitle: string;
   headings: OutlineHeading[];
   scrollContainer: HTMLElement | null;
   activeTabId: string | null;
   isSourceMode: boolean;
   onSourceHeadingClick?: (line: number) => void;
+  onSplitHeadingClick?: (line: number) => void;
 }
 
 const HEADING_SELECTOR =
@@ -38,11 +40,13 @@ function resolveHeadingElement(
 }
 
 export function OutlinePanel({
+  documentTitle,
   headings,
   scrollContainer,
   activeTabId,
   isSourceMode,
   onSourceHeadingClick,
+  onSplitHeadingClick,
 }: OutlinePanelProps) {
   const [activeId, setActiveId] = useState<string>('');
   const [maxHeight, setMaxHeight] = useState<number | null>(null);
@@ -239,6 +243,10 @@ export function OutlinePanel({
         return;
       }
 
+      if (heading.line != null) {
+        onSplitHeadingClick?.(heading.line);
+      }
+
       if (!scrollContainer) return;
       const targetEl = resolveHeadingElement(heading, idx, scrollContainer);
       if (!targetEl) return;
@@ -254,7 +262,7 @@ export function OutlinePanel({
         behavior: 'smooth',
       });
     },
-    [headings, isSourceMode, onSourceHeadingClick, scrollContainer],
+    [headings, isSourceMode, onSourceHeadingClick, onSplitHeadingClick, scrollContainer],
   );
 
   const handleOutlineClickCapture = useCallback(
@@ -308,8 +316,8 @@ export function OutlinePanel({
       gap={2}
       className="mdkit-sticky-outline"
       style={stickyStyle}>
-      <Text type="supporting" weight="semibold" color="secondary">
-        大纲 ({headings.length})
+      <Text type="supporting" weight="semibold" color="secondary" maxLines={1}>
+        {documentTitle}
       </Text>
       <StackItem
         ref={outlineScrollRef}

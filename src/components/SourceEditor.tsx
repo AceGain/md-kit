@@ -16,10 +16,17 @@ import {
 } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { extractOutlineFromMarkdown } from '../lib/frontmatter';
-import type { OutlineHeading } from '../types/editor';
+import type { CursorInfo, OutlineHeading } from '../types/editor';
 
 export interface SourceEditorHandle {
-  scrollToLine: (line: number) => void;
+  scrollToLine: (
+    line: number,
+    options?: { focus?: boolean; scrollContainer?: HTMLElement | null },
+  ) => void;
+  getLineOffsetTop: (
+    line: number,
+    scrollContainer: HTMLElement,
+  ) => number | null;
 }
 
 interface SourceEditorProps {
@@ -29,6 +36,7 @@ interface SourceEditorProps {
   isDark: boolean;
   onChange: (nextValue: string) => void;
   onHeadingsChange?: (headings: OutlineHeading[]) => void;
+  onCursorChange?: (info: CursorInfo) => void;
 }
 
 const baseEditorTheme = EditorView.theme({
@@ -63,29 +71,69 @@ export function SourceEditor({
   isDark,
   onChange,
   onHeadingsChange,
+  onCursorChange,
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const isSyncingExternalRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
+  const onCursorChangeRef = useRef(onCursorChange);
   const initialValueRef = useRef(value);
 
   onChangeRef.current = onChange;
   onHeadingsChangeRef.current = onHeadingsChange;
+  onCursorChangeRef.current = onCursorChange;
   initialValueRef.current = value;
 
   useImperativeHandle(ref, () => ({
-    scrollToLine(lineNumber: number) {
+    getLineOffsetTop(lineNumber: number, scrollContainer: HTMLElement) {
+      const view = viewRef.current;
+      if (!view) return null;
+      const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
+      const lineInfo = view.state.doc.line(clampedLine);
+      const block = view.lineBlockAt(lineInfo.from);
+      const containerRect = scrollContainer.getBoundingClientRect();
+      const contentRect = view.contentDOM.getBoundingClientRect();
+      const contentOffsetInScroll =
+        contentRect.top - containerRect.top + scrollContainer.scrollTop;
+      return Math.max(0, contentOffsetInScroll + block.top);
+    },
+    scrollToLine(
+      lineNumber: number,
+      options?: { focus?: boolean; scrollContainer?: HTMLElement | null },
+    ) {
       const view = viewRef.current;
       if (!view) return;
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
       const lineInfo = view.state.doc.line(clampedLine);
+      const shouldFocus = options?.focus ?? true;
+      const scrollContainer = options?.scrollContainer ?? null;
+
+      if (scrollContainer) {
+        const block = view.lineBlockAt(lineInfo.from);
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const contentRect = view.contentDOM.getBoundingClientRect();
+        const nextTop =
+          contentRect.top - containerRect.top + scrollContainer.scrollTop + block.top - 24;
+        scrollContainer.scrollTo({
+          top: Math.max(0, nextTop),
+          behavior: 'smooth',
+        });
+        if (shouldFocus) {
+          view.dispatch({ selection: { anchor: lineInfo.from } });
+          view.focus();
+        }
+        return;
+      }
+
       view.dispatch({
         selection: { anchor: lineInfo.from },
         effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 24 }),
       });
-      view.focus();
+      if (shouldFocus) {
+        view.focus();
+      }
     },
   }));
 
@@ -117,6 +165,19 @@ export function SourceEditor({
             const text = update.state.doc.toString();
             onChangeRef.current(text);
             onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(text));
+          }
+          if (update.selectionSet || update.docChanged) {
+            const sel = update.state.selection.main;
+            const lineObj = update.state.doc.lineAt(sel.head);
+            const selectedChars = update.state.selection.ranges.reduce(
+              (sum, r) => sum + Math.abs(r.to - r.from),
+              0,
+            );
+            onCursorChangeRef.current?.({
+              line: lineObj.number,
+              column: sel.head - lineObj.from + 1,
+              selectedChars,
+            });
           }
         }),
       ],

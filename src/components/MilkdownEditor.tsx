@@ -10,7 +10,62 @@ import {
   resolveImageUrl,
   saveUploadedImage,
 } from '../lib/tauri';
-import type { OutlineHeading } from '../types/editor';
+import type { CursorInfo, OutlineHeading } from '../types/editor';
+
+const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, pre, tr, blockquote';
+
+function computeProseMirrorCursor(proseEl: HTMLElement): CursorInfo | null {
+  const sel = window.getSelection();
+  if (!sel || !sel.focusNode || !proseEl.contains(sel.focusNode)) {
+    return null;
+  }
+  const selectedChars = sel.toString().length;
+  const focusEl =
+    sel.focusNode.nodeType === Node.ELEMENT_NODE
+      ? (sel.focusNode as HTMLElement)
+      : sel.focusNode.parentElement;
+  const focusBlock = focusEl?.closest<HTMLElement>(BLOCK_SELECTOR) ?? null;
+
+  let line = 1;
+  let column = 1;
+
+  if (focusBlock && proseEl.contains(focusBlock)) {
+    const leafBlocks = Array.from(
+      proseEl.querySelectorAll<HTMLElement>(BLOCK_SELECTOR),
+    ).filter((b) => !b.querySelector(BLOCK_SELECTOR));
+    const idx = leafBlocks.indexOf(focusBlock);
+    if (idx >= 0) {
+      line = idx + 1;
+    }
+    try {
+      const range = document.createRange();
+      range.setStart(focusBlock, 0);
+      range.setEnd(sel.focusNode, sel.focusOffset);
+      const parts = range.toString().split('\n');
+      line += parts.length - 1;
+      column = parts[parts.length - 1].length + 1;
+    } catch {
+      column = 1;
+    }
+  } else {
+    try {
+      const range = document.createRange();
+      range.setStart(proseEl, 0);
+      range.setEnd(sel.focusNode, sel.focusOffset);
+      const parts = range.toString().split('\n');
+      line = parts.length;
+      column = parts[parts.length - 1].length + 1;
+    } catch {
+      // fallback
+    }
+  }
+
+  return {
+    line: Math.max(1, line),
+    column: Math.max(1, column),
+    selectedChars,
+  };
+}
 
 interface MilkdownEditorProps {
   /** Body markdown (without YAML frontmatter) */
@@ -23,6 +78,7 @@ interface MilkdownEditorProps {
   spellCheck: boolean;
   onChange: (nextBodyMarkdown: string) => void;
   onHeadingsChange: (headings: OutlineHeading[]) => void;
+  onCursorChange?: (info: CursorInfo) => void;
 }
 
 export function MilkdownEditor({
@@ -33,6 +89,7 @@ export function MilkdownEditor({
   spellCheck,
   onChange,
   onHeadingsChange,
+  onCursorChange,
 }: MilkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const crepeRef = useRef<Crepe | null>(null);
@@ -41,6 +98,7 @@ export function MilkdownEditor({
   const isDarkRef = useRef(isDark);
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
+  const onCursorChangeRef = useRef(onCursorChange);
   const initialBodyRef = useRef(bodyMarkdown);
   const lastEmittedBodyRef = useRef(bodyMarkdown);
   const isSyncingExternalRef = useRef(false);
@@ -50,6 +108,7 @@ export function MilkdownEditor({
   isDarkRef.current = isDark;
   onChangeRef.current = onChange;
   onHeadingsChangeRef.current = onHeadingsChange;
+  onCursorChangeRef.current = onCursorChange;
   initialBodyRef.current = bodyMarkdown;
 
   const syncDomHeadings = () => {
@@ -210,12 +269,27 @@ export function MilkdownEditor({
       }
     };
 
+    const syncCursor = () => {
+      const proseEl = root.querySelector<HTMLElement>('.ProseMirror');
+      if (!proseEl) return;
+      const info = computeProseMirrorCursor(proseEl);
+      if (info) {
+        onCursorChangeRef.current?.(info);
+      }
+    };
+
     root.addEventListener('click', handleLinkClick);
+    root.addEventListener('keyup', syncCursor);
+    root.addEventListener('mouseup', syncCursor);
+    document.addEventListener('selectionchange', syncCursor);
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(frameId);
       root.removeEventListener('click', handleLinkClick);
+      root.removeEventListener('keyup', syncCursor);
+      root.removeEventListener('mouseup', syncCursor);
+      document.removeEventListener('selectionchange', syncCursor);
       crepeRef.current = null;
       void crepe.destroy();
     };
