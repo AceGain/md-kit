@@ -41,6 +41,7 @@ export function MilkdownEditor({
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const initialBodyRef = useRef(bodyMarkdown);
+  const lastHeadingsSigRef = useRef('');
 
   filePathRef.current = filePath;
   isDarkRef.current = isDark;
@@ -55,18 +56,29 @@ export function MilkdownEditor({
       '.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6',
     );
     const extracted: OutlineHeading[] = [];
+    const usedIds = new Set<string>();
     elements.forEach((el, idx) => {
-      const id = `md-heading-${idx}`;
-      if (el.id !== id) {
+      const label = (el.textContent || '').trim();
+      if (!label) return;
+      const level = Number(el.tagName.slice(1)) as 1 | 2 | 3 | 4 | 5 | 6;
+      // Prefer Milkdown's schema-managed heading id (from syncHeadingIdPlugin)
+      // so ProseMirror updates never clobber it; fall back only when missing.
+      let id = el.id.trim();
+      if (!id || usedIds.has(id)) {
+        id = `md-heading-${idx}`;
+        while (usedIds.has(id)) {
+          id = `${id}-${idx}`;
+        }
         el.id = id;
       }
-      const level = Number(el.tagName.slice(1)) as 1 | 2 | 3 | 4 | 5 | 6;
-      const label = (el.textContent || '').trim();
-      if (label) {
-        extracted.push({ id, label, level });
-      }
+      usedIds.add(id);
+      extracted.push({ id, label, level });
     });
-    onHeadingsChangeRef.current(extracted);
+    const sig = extracted.map((h) => `${h.id}\u0000${h.level}\u0000${h.label}`).join('\u0001');
+    if (sig !== lastHeadingsSigRef.current) {
+      lastHeadingsSigRef.current = sig;
+      onHeadingsChangeRef.current(extracted);
+    }
   };
 
   useEffect(() => {
@@ -160,6 +172,11 @@ export function MilkdownEditor({
         if (cancelled || nextMarkdown === prevMarkdown) return;
         onChangeRef.current(nextMarkdown);
         scheduleHeadingSync();
+      });
+      listener.updated(() => {
+        if (!cancelled) {
+          scheduleHeadingSync();
+        }
       });
     });
 

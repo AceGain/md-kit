@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { EditorState } from '@codemirror/state';
 import {
   EditorView,
@@ -18,7 +18,12 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { extractOutlineFromMarkdown } from '../lib/frontmatter';
 import type { OutlineHeading } from '../types/editor';
 
+export interface SourceEditorHandle {
+  scrollToLine: (line: number) => void;
+}
+
 interface SourceEditorProps {
+  ref?: Ref<SourceEditorHandle>;
   value: string;
   docKey: string;
   isDark: boolean;
@@ -52,6 +57,7 @@ const baseEditorTheme = EditorView.theme({
 });
 
 export function SourceEditor({
+  ref,
   value,
   docKey,
   isDark,
@@ -59,6 +65,7 @@ export function SourceEditor({
   onHeadingsChange,
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const initialValueRef = useRef(value);
@@ -66,6 +73,20 @@ export function SourceEditor({
   onChangeRef.current = onChange;
   onHeadingsChangeRef.current = onHeadingsChange;
   initialValueRef.current = value;
+
+  useImperativeHandle(ref, () => ({
+    scrollToLine(lineNumber: number) {
+      const view = viewRef.current;
+      if (!view) return;
+      const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
+      const lineInfo = view.state.doc.line(clampedLine);
+      view.dispatch({
+        selection: { anchor: lineInfo.from },
+        effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 24 }),
+      });
+      view.focus();
+    },
+  }));
 
   useEffect(() => {
     const host = hostRef.current;
@@ -104,8 +125,10 @@ export function SourceEditor({
       state,
       parent: host,
     });
+    viewRef.current = view;
 
     return () => {
+      viewRef.current = null;
       view.destroy();
     };
   }, [docKey, isDark]);

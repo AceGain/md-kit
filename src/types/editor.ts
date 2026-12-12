@@ -16,6 +16,8 @@ export interface OutlineHeading {
   id: string;
   label: string;
   level: 1 | 2 | 3 | 4 | 5 | 6;
+  /** 1-based line number in raw markdown (used for source mode navigation) */
+  line?: number;
 }
 
 export interface DocumentTab {

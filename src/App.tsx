@@ -38,7 +38,7 @@ import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { FrontmatterBar } from './components/FrontmatterBar';
 import { MilkdownEditor } from './components/MilkdownEditor';
-import { SourceEditor } from './components/SourceEditor';
+import { SourceEditor, type SourceEditorHandle } from './components/SourceEditor';
 import { OutlinePanel } from './components/OutlinePanel';
 import { SearchDialog } from './components/SearchDialog';
 import { SettingsView } from './components/SettingsView';
@@ -54,7 +54,9 @@ const WIDTH_MAP: Record<ContentWidthPreset, string> = {
 
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const showToast = useToast();
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollContainerEl, setScrollContainerEl] =
+    useState<HTMLDivElement | null>(null);
+  const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
 
@@ -106,6 +108,13 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       void loadWorkspaceTree(workspaceRoot);
     }
   }, []);
+
+  // Reset editor scroll position when switching tabs
+  useEffect(() => {
+    if (scrollContainerEl) {
+      scrollContainerEl.scrollTop = 0;
+    }
+  }, [activeTabId, scrollContainerEl]);
 
   // Optional auto-save for tabs bound to a local file path
   useEffect(() => {
@@ -377,14 +386,18 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                   settings.showOutline && activeTab ? (
                     <OutlinePanel
                       headings={headings}
-                      scrollContainerRef={scrollContainerRef}
+                      scrollContainer={scrollContainerEl}
+                      activeTabId={activeTabId}
                       isSourceMode={viewMode === 'source'}
+                      onSourceHeadingClick={(line) =>
+                        sourceEditorRef.current?.scrollToLine(line)
+                      }
                     />
                   ) : undefined
                 }
                 content={
                   <LayoutContent
-                    ref={scrollContainerRef}
+                    ref={setScrollContainerEl}
                     role="region"
                     label="Markdown 编辑区"
                     padding={6}
@@ -434,6 +447,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                               />
                             )}
                             <MilkdownEditor
+                              key={`${activeTab.id}:${activeTab.revision}`}
                               bodyMarkdown={parsedDoc.body}
                               filePath={activeTab.filePath}
                               docKey={`${activeTab.id}:${activeTab.revision}`}
@@ -445,6 +459,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           </>
                         ) : (
                           <SourceEditor
+                            ref={sourceEditorRef}
                             value={activeTab.content}
                             docKey={`${activeTab.id}:${activeTab.revision}:source`}
                             isDark={isDark}

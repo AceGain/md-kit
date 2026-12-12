@@ -97,14 +97,19 @@ export function composeRawMarkdown(rawYaml: string | null, body: string): string
 }
 
 export function extractOutlineFromMarkdown(markdown: string): OutlineHeading[] {
-  const { body } = parseFrontmatter(markdown);
-  const lines = body.split(/\r?\n/);
+  const { body, hasFrontmatter } = parseFrontmatter(markdown);
+  const rawLines = markdown.split(/\r?\n/);
+  const bodyLines = body.split(/\r?\n/);
+  const lineOffset = hasFrontmatter
+    ? Math.max(0, rawLines.length - bodyLines.length)
+    : 0;
   const headings: OutlineHeading[] = [];
   let inFence = false;
   let fenceChar = '';
   let idx = 0;
 
-  for (const line of lines) {
+  for (let i = 0; i < bodyLines.length; i += 1) {
+    const line = bodyLines[i];
     const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
     if (fenceMatch) {
       const marker = fenceMatch[1][0];
@@ -132,6 +137,7 @@ export function extractOutlineFromMarkdown(markdown: string): OutlineHeading[] {
           id: `md-heading-${idx}`,
           label: rawText,
           level,
+          line: lineOffset + i + 1,
         });
         idx += 1;
       }
