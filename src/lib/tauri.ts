@@ -1,0 +1,175 @@
+import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import type { FileNode, SearchHit } from '../types/editor';
+
+export function isTauriRuntime(): boolean {
+  try {
+    return isTauri();
+  } catch {
+    return false;
+  }
+}
+
+export async function openMarkdownFileDialog(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const selected = await open({
+    multiple: false,
+    filters: [
+      {
+        name: 'Markdown',
+        extensions: ['md', 'markdown', 'mdx', 'mdown', 'mkd', 'txt'],
+      },
+    ],
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function openFolderDialog(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const selected = await open({
+    directory: true,
+    multiple: false,
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function saveMarkdownFileDialog(
+  defaultName = 'Untitled.md',
+): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const target = await save({
+    defaultPath: defaultName,
+    filters: [
+      {
+        name: 'Markdown',
+        extensions: ['md', 'markdown', 'txt'],
+      },
+    ],
+  });
+  return target ?? null;
+}
+
+export async function readDirTree(root: string): Promise<FileNode[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<FileNode[]>('read_dir_tree', { root });
+}
+
+export async function readTextFile(path: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('Not running inside Tauri desktop runtime');
+  }
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeTextFile(path: string, content: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>('write_text_file', { path, content });
+}
+
+export async function searchWorkspaceFiles(
+  root: string,
+  query: string,
+): Promise<SearchHit[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<SearchHit[]>('search_workspace', { root, query });
+}
+
+export async function resolveImageUrl(
+  docPath: string | null,
+  src: string,
+): Promise<string> {
+  const trimmed = src.trim();
+  if (!trimmed) return '';
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('asset:') ||
+    trimmed.startsWith('http://asset.localhost') ||
+    trimmed.startsWith('https://asset.localhost')
+  ) {
+    return trimmed;
+  }
+  if (!isTauriRuntime()) {
+    return trimmed;
+  }
+  try {
+    const absPath = await invoke<string>('resolve_asset_path', {
+      docPath,
+      src: trimmed,
+    });
+    if (!absPath) return trimmed;
+    return convertFileSrc(absPath);
+  } catch {
+    return trimmed;
+  }
+}
+
+export async function saveUploadedImage(
+  docPath: string | null,
+  file: File,
+): Promise<string> {
+  const ext = file.name.includes('.')
+    ? file.name.slice(file.name.lastIndexOf('.'))
+    : '.png';
+  const baseName = file.name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 32);
+  const uniqueName = `${baseName || 'image'}-${Date.now()}${ext}`;
+
+  if (!isTauriRuntime()) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const buffer = await file.arrayBuffer();
+  const bytes = Array.from(new Uint8Array(buffer));
+  return invoke<string>('save_image_asset', {
+    docPath,
+    filename: uniqueName,
+    bytes,
+  });
+}
+
+export async function openExternalLink(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await openUrl(url);
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+export async function windowMinimize(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await getCurrentWindow().minimize();
+}
+
+export async function windowToggleMaximize(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const win = getCurrentWindow();
+  await win.toggleMaximize();
+  return win.isMaximized();
+}
+
+export async function windowClose(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await getCurrentWindow().close();
+}
+
+export async function windowStartDragging(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await getCurrentWindow().startDragging();
+}
+
+export function getFileNameFromPath(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, '/');
+  const idx = normalized.lastIndexOf('/');
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}

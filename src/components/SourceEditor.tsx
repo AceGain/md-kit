@@ -1,0 +1,114 @@
+import { useEffect, useRef } from 'react';
+import { EditorState } from '@codemirror/state';
+import {
+  EditorView,
+  highlightActiveLine,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import { markdown } from '@codemirror/lang-markdown';
+import { languages } from '@codemirror/language-data';
+import {
+  defaultHighlightStyle,
+  syntaxHighlighting,
+} from '@codemirror/language';
+import { oneDark } from '@codemirror/theme-one-dark';
+import { extractOutlineFromMarkdown } from '../lib/frontmatter';
+import type { OutlineHeading } from '../types/editor';
+
+interface SourceEditorProps {
+  value: string;
+  docKey: string;
+  isDark: boolean;
+  onChange: (nextValue: string) => void;
+  onHeadingsChange: (headings: OutlineHeading[]) => void;
+}
+
+const baseEditorTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    fontSize: 'var(--mdkit-editor-font-size, 14px)',
+    backgroundColor: 'transparent',
+  },
+  '.cm-scroller': {
+    fontFamily:
+      'ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace',
+    lineHeight: 'var(--mdkit-editor-line-height, 1.75)',
+  },
+  '.cm-content': {
+    paddingBlock: '16px',
+    paddingInline: '8px',
+  },
+  '.cm-gutters': {
+    backgroundColor: 'transparent',
+    borderRight: '1px solid var(--color-border-subtle, rgba(128,128,128,0.2))',
+    color: 'var(--color-text-secondary)',
+  },
+  '&.cm-focused': {
+    outline: 'none',
+  },
+});
+
+export function SourceEditor({
+  value,
+  docKey,
+  isDark,
+  onChange,
+  onHeadingsChange,
+}: SourceEditorProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const onChangeRef = useRef(onChange);
+  const onHeadingsChangeRef = useRef(onHeadingsChange);
+  const initialValueRef = useRef(value);
+
+  onChangeRef.current = onChange;
+  onHeadingsChangeRef.current = onHeadingsChange;
+  initialValueRef.current = value;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    onHeadingsChangeRef.current(extractOutlineFromMarkdown(initialValueRef.current));
+
+    const state = EditorState.create({
+      doc: initialValueRef.current,
+      extensions: [
+        lineNumbers(),
+        highlightActiveLine(),
+        highlightSelectionMatches(),
+        history(),
+        EditorView.lineWrapping,
+        markdown({ codeLanguages: languages }),
+        isDark ? oneDark : syntaxHighlighting(defaultHighlightStyle),
+        baseEditorTheme,
+        keymap.of([
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+          indentWithTab,
+        ]),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            const text = update.state.doc.toString();
+            onChangeRef.current(text);
+            onHeadingsChangeRef.current(extractOutlineFromMarkdown(text));
+          }
+        }),
+      ],
+    });
+
+    const view = new EditorView({
+      state,
+      parent: host,
+    });
+
+    return () => {
+      view.destroy();
+    };
+  }, [docKey, isDark]);
+
+  return <div ref={hostRef} className="mdkit-source-host" />;
+}
