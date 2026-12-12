@@ -3,8 +3,13 @@ import { HStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Divider } from '@astryxdesign/core/Divider';
+import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
-import { FolderIcon } from '@heroicons/react/24/outline';
+import {
+  FolderIcon,
+  LinkIcon,
+  LinkSlashIcon,
+} from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
 
 function detectIndentSize(content: string): number {
@@ -49,6 +54,9 @@ export function StatusBar() {
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const workspaces = useEditorStore((s) => s.workspaces);
   const cursorInfo = useEditorStore((s) => s.cursorInfo);
+  const viewMode = useEditorStore((s) => s.viewMode);
+  const splitScrollSync = useEditorStore((s) => s.settings.splitScrollSync);
+  const updateSettings = useEditorStore((s) => s.updateSettings);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
@@ -120,6 +128,36 @@ export function StatusBar() {
       </HStack>
 
       <HStack gap={2} vAlign="center" style={{ flexShrink: 0 }}>
+        {viewMode === 'split' && (
+          <>
+            <Button
+              className={
+                splitScrollSync
+                  ? 'mdkit-statusbar-toggle is-active'
+                  : 'mdkit-statusbar-toggle'
+              }
+              label={splitScrollSync ? '同步滚动' : '独立滚动'}
+              tooltip={
+                splitScrollSync
+                  ? '当前已开启分屏同步滚动，点击切换为独立滚动'
+                  : '当前为双栏独立滚动，点击开启分屏同步滚动'
+              }
+              variant="ghost"
+              size="sm"
+              aria-pressed={splitScrollSync}
+              icon={
+                <Icon
+                  icon={splitScrollSync ? LinkIcon : LinkSlashIcon}
+                  size="xsm"
+                />
+              }
+              onClick={() =>
+                updateSettings({ splitScrollSync: !splitScrollSync })
+              }
+            />
+            <Divider orientation="vertical" />
+          </>
+        )}
         <Text type="supporting" color="secondary" hasTabularNumbers>
           行 {cursorInfo.line} · 列 {cursorInfo.column}
         </Text>

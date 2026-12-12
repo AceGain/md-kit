@@ -39,18 +39,24 @@ body,
 *:hover::-webkit-scrollbar-thumb,
 .mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb,
 .mdkit-editor-scroll:hover::-webkit-scrollbar-thumb,
-.mdkit-split-source-scroll:hover::-webkit-scrollbar-thumb,
-.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb,
+.mdkit-source-host .cm-scroller:hover::-webkit-scrollbar-thumb,
+.mdkit-split-stage:hover .cm-scroller::-webkit-scrollbar-thumb,
+.mdkit-split-stage:hover .mdkit-split-preview-scroll::-webkit-scrollbar-thumb,
+.mdkit-split-stage[data-scrolling='true'] .cm-scroller::-webkit-scrollbar-thumb,
+.mdkit-split-stage[data-scrolling='true'] .mdkit-split-preview-scroll::-webkit-scrollbar-thumb,
 .mdkit-outline-scroll:hover::-webkit-scrollbar-thumb {
   border: 6px solid transparent;
-  background-color: color-mix(in srgb, var(--color-text-secondary) 32%, transparent);
+  background-color: color-mix(in srgb, var(--color-text-secondary) 36%, transparent);
 }
 
 *:hover::-webkit-scrollbar-thumb:hover,
 .mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb:hover,
 .mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:hover,
-.mdkit-split-source-scroll:hover::-webkit-scrollbar-thumb:hover,
-.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb:hover,
+.mdkit-source-host .cm-scroller:hover::-webkit-scrollbar-thumb:hover,
+.mdkit-split-stage:hover .cm-scroller::-webkit-scrollbar-thumb:hover,
+.mdkit-split-stage:hover .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:hover,
+.mdkit-split-stage[data-scrolling='true'] .cm-scroller::-webkit-scrollbar-thumb:hover,
+.mdkit-split-stage[data-scrolling='true'] .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:hover,
 .mdkit-outline-scroll:hover::-webkit-scrollbar-thumb:hover {
   border: 4px solid transparent;
   background-color: color-mix(in srgb, var(--color-text-primary) 64%, transparent);
@@ -59,8 +65,11 @@ body,
 *:hover::-webkit-scrollbar-thumb:active,
 .mdkit-sidebar-panel:hover ::-webkit-scrollbar-thumb:active,
 .mdkit-editor-scroll:hover::-webkit-scrollbar-thumb:active,
-.mdkit-split-source-scroll:hover::-webkit-scrollbar-thumb:active,
-.mdkit-split-preview-scroll:hover::-webkit-scrollbar-thumb:active,
+.mdkit-source-host .cm-scroller:hover::-webkit-scrollbar-thumb:active,
+.mdkit-split-stage:hover .cm-scroller::-webkit-scrollbar-thumb:active,
+.mdkit-split-stage:hover .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:active,
+.mdkit-split-stage[data-scrolling='true'] .cm-scroller::-webkit-scrollbar-thumb:active,
+.mdkit-split-stage[data-scrolling='true'] .mdkit-split-preview-scroll::-webkit-scrollbar-thumb:active,
 .mdkit-outline-scroll:hover::-webkit-scrollbar-thumb:active {
   border: 4px solid transparent;
   background-color: color-mix(in srgb, var(--color-text-primary) 82%, transparent);
@@ -407,24 +416,18 @@ body,
   overflow: hidden;
 }
 
-/* Unified editor + sticky right outline scroll canvas */
+/* Editor scroll canvas & independent right-side document outline panel */
 .mdkit-editor-scroll {
   scrollbar-gutter: stable;
 }
 
-.mdkit-doc-stage {
-  width: 100%;
-  min-height: 100%;
+.mdkit-outline-panel {
+  background-color: var(--color-background-surface);
 }
 
-.mdkit-sticky-outline {
-  position: sticky;
-  top: var(--spacing-2);
-  width: clamp(192px, 20%, 384px);
-  min-width: 192px;
-  max-width: 384px;
-  flex-shrink: 0;
-  max-height: calc(100dvh - 148px);
+.mdkit-outline-inner {
+  height: 100%;
+  min-height: 0;
 }
 
 .mdkit-outline-scroll::-webkit-scrollbar {
@@ -432,8 +435,8 @@ body,
   height: 14px;
 }
 
-/* Simultaneous source + live preview split mode:
- * Independent scrollable panes with heading-anchored bidirectional scroll sync */
+/* Fixed-height editor stage (used by split mode & single source mode where
+ * CodeMirror's .cm-scroller owns native scrolling & scrollPastEnd) */
 .mdkit-split-container {
   height: 100%;
   min-height: 0;
@@ -448,27 +451,63 @@ body,
 }
 
 .mdkit-split-pane {
-  flex: 1 1 0%;
-  width: 0;
   min-width: 0;
   height: 100%;
-  padding: var(--spacing-4);
   box-sizing: border-box;
-  scrollbar-gutter: stable;
 }
 
-.mdkit-split-source-scroll .mdkit-source-host {
-  border: none;
-  border-radius: 0;
-  min-height: 100%;
+.mdkit-split-source-pane {
+  overflow: hidden;
+  padding: 0;
 }
 
 .mdkit-split-preview-scroll {
-  border-inline-start: 1px solid var(--color-border);
+  padding: var(--spacing-4);
+  scrollbar-gutter: stable;
 }
 
-.mdkit-split-preview-scroll.has-outline {
-  flex: 1 1 240px;
+.mdkit-split-preview-inner {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Interactive center divider sash between left Source and right Preview */
+.mdkit-split-sash {
+  width: 8px;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.mdkit-split-sash-line {
+  width: 1px;
+  height: 100%;
+  background-color: var(--color-border);
+  transition:
+    width 140ms ease,
+    background-color 140ms ease;
+}
+
+.mdkit-split-sash:hover .mdkit-split-sash-line {
+  width: 2px;
+  background-color: color-mix(in srgb, var(--color-info) 65%, transparent);
+}
+
+.mdkit-split-sash:active .mdkit-split-sash-line,
+.mdkit-split-sash[data-dragging='true'] .mdkit-split-sash-line {
+  width: 2px;
+  background-color: var(--color-info);
+}
+
+.mdkit-source-single-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
 /* 8px interactive resize sash between Left Sidebar and Main Content:
@@ -543,6 +582,19 @@ body,
   flex-shrink: 0;
 }
 
+.mdkit-statusbar .mdkit-statusbar-toggle {
+  height: 22px;
+  min-height: auto;
+  padding-inline: var(--spacing-1-5, 6px);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+}
+
+.mdkit-statusbar .mdkit-statusbar-toggle.is-active {
+  color: var(--color-text-info);
+}
+
 /* Editor tabs: 4px vertical / 8px horizontal padding per tab */
 .mdkit-editor-tabs .mdkit-editor-tab {
   padding-block: var(--spacing-1);
@@ -584,14 +636,14 @@ body,
   --crepe-color-surface-low: var(--color-background-card);
   --crepe-color-on-surface: var(--color-text-primary);
   --crepe-color-on-surface-variant: var(--color-text-secondary);
-  --crepe-color-outline: var(--color-border-subtle, rgba(128, 128, 128, 0.35));
+  --crepe-color-outline: var(--color-border-emphasized);
   --crepe-color-primary: var(--color-accent);
   --crepe-color-secondary: var(--color-accent-muted);
   --crepe-color-on-secondary: var(--color-text-primary);
   --crepe-color-inverse: var(--color-text-primary);
   --crepe-color-on-inverse: var(--color-background-surface);
   --crepe-color-inline-code: var(--color-text-primary);
-  --crepe-color-error: var(--color-status-error, #d93025);
+  --crepe-color-error: var(--color-error);
   --crepe-color-hover: var(--color-overlay-hover);
   --crepe-color-selected: var(--color-overlay-pressed);
   --crepe-color-inline-area: var(--color-background-muted);
@@ -606,10 +658,38 @@ body,
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror {
-  padding: 8px 8px 96px 68px;
+  padding: 8px 8px 45vh 68px;
   font-size: var(--mdkit-editor-font-size, 15px);
   line-height: var(--mdkit-editor-line-height, 1.75);
+  caret-color: var(--color-info);
   outline: none;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror ::selection {
+  background-color: var(--color-info-muted);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror-focused {
+  --prosemirror-virtual-cursor-color: var(--color-info);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror .prosemirror-virtual-cursor {
+  border-left-width: 2px;
+  border-radius: 1px;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror-gapcursor:after {
+  border-top: 2px solid var(--color-info);
+}
+
+.mdkit-milkdown-host .cm-content {
+  caret-color: var(--color-info);
+}
+
+.mdkit-milkdown-host .cm-cursor,
+.mdkit-milkdown-host .cm-dropCursor {
+  border-left-width: 2px;
+  border-left-color: var(--color-info);
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror h1,
@@ -619,16 +699,52 @@ body,
 .mdkit-milkdown-host .milkdown .ProseMirror h5,
 .mdkit-milkdown-host .milkdown .ProseMirror h6 {
   scroll-margin-top: 24px;
+  border-radius: var(--radius-inner);
+}
+
+/* Visual arrival pulse when jumping from Outline */
+@keyframes mdkit-jump-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--color-info) 24%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.mdkit-heading-jump-flash {
+  animation: mdkit-jump-flash 680ms ease-out;
+}
+
+.cm-mdkit-jump-flash {
+  animation: mdkit-jump-flash 680ms ease-out;
 }
 
 /* CodeMirror source mode host */
 .mdkit-source-host {
   width: 100%;
-  min-height: calc(100dvh - 180px);
-  border: 1px solid var(--color-border-subtle, rgba(128, 128, 128, 0.2));
-  border-radius: var(--radius-container, 8px);
+  height: 100%;
+  min-height: 0;
   background-color: var(--color-background-surface);
   overflow: hidden;
+}
+
+.mdkit-source-host[data-centered='true'] .cm-scroller {
+  justify-content: center;
+}
+
+.mdkit-source-host[data-centered='true'] .cm-content {
+  flex: 0 1 var(--mdkit-source-max-width, 860px);
+  width: 100%;
+  max-width: var(--mdkit-source-max-width, 860px);
+}
+
+.mdkit-source-host[data-line-numbers='false'] .cm-gutters {
+  display: none;
+}
+
+.mdkit-source-host[data-line-numbers='false'] .cm-content {
+  padding-inline: var(--spacing-6);
 }
 
 /* Mermaid diagram preview inside Milkdown code blocks */

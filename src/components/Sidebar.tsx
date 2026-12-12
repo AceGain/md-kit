@@ -62,7 +62,7 @@ const SETTINGS_NAV_ITEMS: {
     key: 'editor',
     label: '编辑器体验',
     icon: PencilSquareIcon,
-    keywords: '编辑器 字号 行高 拼写检查 milkdown katex mermaid gfm 代码',
+    keywords: '编辑器 字号 行高 行号 源码 同步滚动 分屏 光标 拼写检查 milkdown katex mermaid gfm 代码',
   },
   {
     key: 'workspace',

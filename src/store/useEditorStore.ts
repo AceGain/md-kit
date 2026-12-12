@@ -38,6 +38,7 @@ const STORAGE_WORKSPACE_KEY = 'mdkit.workspace.v1';
 const STORAGE_WORKSPACES_KEY = 'mdkit.workspaces.v1';
 const STORAGE_WORKSPACE_SORT_KEY = 'mdkit.workspaceSort.v1';
 const STORAGE_SIDEBAR_MANUAL_WIDTH_KEY = 'mdkit.sidebarManualWidth.v1';
+const STORAGE_SPLIT_RATIO_KEY = 'mdkit.splitRatio.v1';
 
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_FIXED_DEFAULT_WIDTH = 260;
@@ -46,6 +47,23 @@ export const SIDEBAR_MAX_WIDTH = 512;
 export const SIDEBAR_AUTO_RATIO_PERCENT = 20;
 export const SIDEBAR_NARROW_MAX_PERCENT = 32;
 export const MAIN_PANEL_MIN_WIDTH = 520;
+export const SPLIT_RATIO_MIN = 0.25;
+export const SPLIT_RATIO_MAX = 0.75;
+export const SPLIT_RATIO_DEFAULT = 0.5;
+
+function loadStoredSplitRatio(): number {
+  try {
+    const stored = localStorage.getItem(STORAGE_SPLIT_RATIO_KEY);
+    if (stored === null) return SPLIT_RATIO_DEFAULT;
+    const raw = Number(stored);
+    if (Number.isFinite(raw) && raw >= SPLIT_RATIO_MIN && raw <= SPLIT_RATIO_MAX) {
+      return raw;
+    }
+    return SPLIT_RATIO_DEFAULT;
+  } catch {
+    return SPLIT_RATIO_DEFAULT;
+  }
+}
 
 function loadStoredSidebarManualWidth(): number | null {
   try {
@@ -74,6 +92,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   showTreeGuides: false,
   showFrontmatter: true,
   showOutline: true,
+  showSourceLineNumbers: true,
+  splitScrollSync: true,
   autoSave: false,
   spellCheck: false,
   defaultAssetsDir: './assets',
@@ -238,6 +258,7 @@ interface EditorStore {
   isCommandPaletteOpen: boolean;
   isSidebarCollapsed: boolean;
   sidebarManualWidth: number | null;
+  splitRatio: number;
   pendingCloseTabId: string | null;
   pendingRemoveWorkspacePath: string | null;
   pendingCreateEntry: {
@@ -327,6 +348,8 @@ interface EditorStore {
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSidebarManualWidth: (width: number) => void;
   resetSidebarWidth: () => void;
+  setSplitRatio: (ratio: number) => void;
+  resetSplitRatio: () => void;
   clearRecentFiles: () => void;
   setRecentSortOrder: (order: RecentSortOrder) => void;
   setWorkspaceSortOrder: (order: WorkspaceSortOrder) => void;
@@ -368,6 +391,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   isCommandPaletteOpen: false,
   isSidebarCollapsed: false,
   sidebarManualWidth: loadStoredSidebarManualWidth(),
+  splitRatio: loadStoredSplitRatio(),
   pendingCloseTabId: null,
   pendingRemoveWorkspacePath: null,
   pendingCreateEntry: null,
@@ -870,6 +894,26 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
     set({ sidebarManualWidth: null });
   },
+  setSplitRatio: (ratio) => {
+    const clamped = Math.max(
+      SPLIT_RATIO_MIN,
+      Math.min(SPLIT_RATIO_MAX, Math.round(ratio * 1000) / 1000),
+    );
+    try {
+      localStorage.setItem(STORAGE_SPLIT_RATIO_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+    set({ splitRatio: clamped });
+  },
+  resetSplitRatio: () => {
+    try {
+      localStorage.removeItem(STORAGE_SPLIT_RATIO_KEY);
+    } catch {
+      // ignore
+    }
+    set({ splitRatio: SPLIT_RATIO_DEFAULT });
+  },
 
   clearRecentFiles: () => {
     try {
@@ -960,9 +1004,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         JSON.stringify(DEFAULT_SETTINGS),
       );
       localStorage.removeItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY);
+      localStorage.removeItem(STORAGE_SPLIT_RATIO_KEY);
     } catch {
       // ignore
     }
-    set({ settings: DEFAULT_SETTINGS, sidebarManualWidth: null });
+    set({
+      settings: DEFAULT_SETTINGS,
+      sidebarManualWidth: null,
+      splitRatio: SPLIT_RATIO_DEFAULT,
+    });
   },
 }));

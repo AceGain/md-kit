@@ -79,6 +79,7 @@ interface MilkdownEditorProps {
   onChange: (nextBodyMarkdown: string) => void;
   onHeadingsChange: (headings: OutlineHeading[]) => void;
   onCursorChange?: (info: CursorInfo) => void;
+  onLayoutUpdated?: () => void;
 }
 
 export function MilkdownEditor({
@@ -90,6 +91,7 @@ export function MilkdownEditor({
   onChange,
   onHeadingsChange,
   onCursorChange,
+  onLayoutUpdated,
 }: MilkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const crepeRef = useRef<Crepe | null>(null);
@@ -99,6 +101,7 @@ export function MilkdownEditor({
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const onCursorChangeRef = useRef(onCursorChange);
+  const onLayoutUpdatedRef = useRef(onLayoutUpdated);
   const initialBodyRef = useRef(bodyMarkdown);
   const lastEmittedBodyRef = useRef(bodyMarkdown);
   const isSyncingExternalRef = useRef(false);
@@ -109,6 +112,7 @@ export function MilkdownEditor({
   onChangeRef.current = onChange;
   onHeadingsChangeRef.current = onHeadingsChange;
   onCursorChangeRef.current = onCursorChange;
+  onLayoutUpdatedRef.current = onLayoutUpdated;
   initialBodyRef.current = bodyMarkdown;
 
   const syncDomHeadings = () => {
@@ -208,6 +212,11 @@ export function MilkdownEditor({
                 (html) => {
                   if (!cancelled) {
                     applyPreview(html);
+                    requestAnimationFrame(() => {
+                      if (!cancelled) {
+                        onLayoutUpdatedRef.current?.();
+                      }
+                    });
                   }
                 },
               );
@@ -256,6 +265,11 @@ export function MilkdownEditor({
         proseEl.spellcheck = spellCheck;
       }
       scheduleHeadingSync();
+      requestAnimationFrame(() => {
+        if (!cancelled) {
+          onLayoutUpdatedRef.current?.();
+        }
+      });
     });
 
     const handleLinkClick = (event: MouseEvent) => {
@@ -318,6 +332,7 @@ export function MilkdownEditor({
         crepe.editor.action(replaceAll(bodyMarkdown));
         requestAnimationFrame(() => {
           syncDomHeadings();
+          onLayoutUpdatedRef.current?.();
         });
       } catch {
         // ignore transient sync error while editor initializes

@@ -92,6 +92,16 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
         auxiliaryData: { group: '视图' },
       },
       {
+        id: 'cmd:toggle-line-numbers',
+        label: settings.showSourceLineNumbers ? '隐藏源码行号' : '显示源码行号',
+        auxiliaryData: { group: '视图' },
+      },
+      {
+        id: 'cmd:toggle-split-sync',
+        label: settings.splitScrollSync ? '关闭分屏同步滚动' : '开启分屏同步滚动',
+        auxiliaryData: { group: '视图' },
+      },
+      {
         id: 'cmd:toggle-theme',
         label: isDark ? '切换为浅色主题' : '切换为深色主题',
         auxiliaryData: { group: '视图' },
@@ -112,7 +122,16 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
     }));
 
     return [...baseCommands, ...openTabItems, ...recentItems];
-  }, [tabs, recentFiles, viewMode, settings.showOutline, settings.showFrontmatter, isDark]);
+  }, [
+    tabs,
+    recentFiles,
+    viewMode,
+    settings.showOutline,
+    settings.showFrontmatter,
+    settings.showSourceLineNumbers,
+    settings.splitScrollSync,
+    isDark,
+  ]);
 
   const searchSource = useMemo(
     () => createStaticSource(commandItems),
@@ -134,6 +153,10 @@ export function SearchDialog({ isDark }: SearchDialogProps) {
       updateSettings({ showOutline: !settings.showOutline });
     else if (id === 'cmd:toggle-frontmatter')
       updateSettings({ showFrontmatter: !settings.showFrontmatter });
+    else if (id === 'cmd:toggle-line-numbers')
+      updateSettings({ showSourceLineNumbers: !settings.showSourceLineNumbers });
+    else if (id === 'cmd:toggle-split-sync')
+      updateSettings({ splitScrollSync: !settings.splitScrollSync });
     else if (id === 'cmd:toggle-theme')
       updateSettings({ colorMode: isDark ? 'light' : 'dark' });
     else if (id === 'cmd:settings') setActiveView('settings');

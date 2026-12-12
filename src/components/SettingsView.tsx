@@ -238,6 +238,34 @@ export function SettingsView() {
 
                 <VStack style={rowPadding}>
                   <Switch
+                    label="源码模式显示行号"
+                    description="在源码编辑器与分屏左栏显示行号栏，切换时保留当前撤销栈与光标位置"
+                    value={settings.showSourceLineNumbers}
+                    onChange={(val) =>
+                      updateSettings({ showSourceLineNumbers: val })
+                    }
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="分屏同步滚动"
+                    description="在分屏模式下按块级源码行映射自动对齐左右视图（也可在底部状态栏随时开关）"
+                    value={settings.splitScrollSync}
+                    onChange={(val) =>
+                      updateSettings({ splitScrollSync: val })
+                    }
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
                     label="启用拼写检查"
                     description="在所见即所得编辑器中开启浏览器原生拼写提示"
                     value={settings.spellCheck}

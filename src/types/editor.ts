@@ -67,6 +67,8 @@ export interface AppSettings {
   showTreeGuides: boolean;
   showFrontmatter: boolean;
   showOutline: boolean;
+  showSourceLineNumbers: boolean;
+  splitScrollSync: boolean;
   autoSave: boolean;
   spellCheck: boolean;
   defaultAssetsDir: string;

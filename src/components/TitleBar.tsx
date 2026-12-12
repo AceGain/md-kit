@@ -231,6 +231,18 @@ export function TitleBar() {
             onClick: () =>
               updateSettings({ showFrontmatter: !settings.showFrontmatter }),
           },
+          {
+            label: settings.showSourceLineNumbers ? '隐藏源码行号' : '显示源码行号',
+            onClick: () =>
+              updateSettings({
+                showSourceLineNumbers: !settings.showSourceLineNumbers,
+              }),
+          },
+          {
+            label: settings.splitScrollSync ? '关闭分屏同步滚动' : '开启分屏同步滚动',
+            onClick: () =>
+              updateSettings({ splitScrollSync: !settings.splitScrollSync }),
+          },
         ],
         [
           {

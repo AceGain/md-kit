@@ -1,12 +1,27 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
-import { EditorState } from '@codemirror/state';
 import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
   EditorView,
+  drawSelection,
   highlightActiveLine,
+  highlightActiveLineGutter,
   keymap,
   lineNumbers,
+  scrollPastEnd,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
@@ -14,19 +29,18 @@ import {
   defaultHighlightStyle,
   syntaxHighlighting,
 } from '@codemirror/language';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { extractOutlineFromMarkdown } from '../lib/frontmatter';
 import type { CursorInfo, OutlineHeading } from '../types/editor';
 
 export interface SourceEditorHandle {
-  scrollToLine: (
-    line: number,
-    options?: { focus?: boolean; scrollContainer?: HTMLElement | null },
-  ) => void;
-  getLineOffsetTop: (
-    line: number,
-    scrollContainer: HTMLElement,
-  ) => number | null;
+  getScrollElement: () => HTMLElement | null;
+  getLineOffsetTop: (line: number) => number | null;
+  getLineOffsetBottom: (line: number) => number | null;
+  refineLineScrollTop: (line: number, marginTop?: number) => number | null;
+  getTopVisibleLine: (offsetPx?: number) => number | null;
+  flashLine: (line: number) => void;
+  focusLine: (line: number) => void;
 }
 
 interface SourceEditorProps {
@@ -34,11 +48,40 @@ interface SourceEditorProps {
   value: string;
   docKey: string;
   isDark: boolean;
-  scrollContainer?: HTMLElement | null;
+  showLineNumbers: boolean;
+  isCenteredLayout?: boolean;
   onChange: (nextValue: string) => void;
   onHeadingsChange?: (headings: OutlineHeading[]) => void;
   onCursorChange?: (info: CursorInfo) => void;
+  onScrollElementReady?: (el: HTMLElement | null) => void;
+  onGeometryChange?: () => void;
 }
+
+const setFlashLineEffect = StateEffect.define<number | null>();
+
+const flashLineField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decorations, tr) {
+    let next = decorations.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(setFlashLineEffect)) {
+        if (effect.value === null) {
+          next = Decoration.none;
+        } else {
+          const clamped = Math.max(1, Math.min(tr.state.doc.lines, effect.value));
+          const line = tr.state.doc.line(clamped);
+          next = Decoration.set([
+            Decoration.line({ class: 'cm-mdkit-jump-flash' }).range(line.from),
+          ]);
+        }
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 function computeMinimalDiff(
   prev: string,
@@ -72,144 +115,209 @@ function computeMinimalDiff(
 const baseEditorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: 'var(--mdkit-editor-font-size, 14px)',
+    fontSize: 'var(--mdkit-editor-font-size, 15px)',
     backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
   },
   '.cm-scroller': {
+    overflow: 'auto',
     fontFamily:
-      'ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace',
+      'var(--font-family-code, ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace)',
     lineHeight: 'var(--mdkit-editor-line-height, 1.75)',
+    scrollbarGutter: 'stable',
   },
   '.cm-content': {
-    paddingBlock: '16px',
-    paddingInline: '8px',
+    paddingBlock: '20px',
+    paddingInline: '16px',
+    caretColor: 'var(--color-info)',
+  },
+  '.cm-line': {
+    paddingInline: '2px',
+  },
+  '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'var(--color-info)',
+    borderRadius: '1px',
+    marginLeft: '-1px',
+  },
+  '&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor .cm-selectionBackground, .cm-content ::selection':
+    {
+      backgroundColor: 'var(--color-info-muted)',
+    },
+  '.cm-activeLine': {
+    backgroundColor: 'color-mix(in srgb, var(--color-info) 6%, transparent)',
+  },
+  '.cm-selectionMatch': {
+    backgroundColor: 'color-mix(in srgb, var(--color-info) 16%, transparent)',
+    borderRadius: '2px',
   },
   '.cm-gutters': {
     backgroundColor: 'transparent',
-    borderRight: '1px solid var(--color-border-subtle, rgba(128,128,128,0.2))',
+    borderRight: '1px solid var(--color-border)',
     color: 'var(--color-text-secondary)',
+    userSelect: 'none',
+  },
+  '.cm-lineNumbers .cm-gutterElement': {
+    padding: '0 10px 0 12px',
+    minWidth: '38px',
+  },
+  '.cm-activeLineGutter': {
+    backgroundColor: 'color-mix(in srgb, var(--color-info) 10%, transparent)',
+    color: 'var(--color-text-primary)',
+    fontWeight: '600',
+  },
+  '.cm-panels': {
+    backgroundColor: 'var(--color-background-muted)',
+    color: 'var(--color-text-primary)',
+    borderColor: 'var(--color-border)',
+  },
+  '.cm-tooltip': {
+    backgroundColor: 'var(--color-background-popover)',
+    border: '1px solid var(--color-border)',
+    color: 'var(--color-text-primary)',
   },
   '&.cm-focused': {
     outline: 'none',
   },
 });
 
+const lightSurfaceTheme = EditorView.theme({}, { dark: false });
+const darkSurfaceTheme = EditorView.theme(
+  {
+    '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
+      borderLeftWidth: '2px',
+      borderLeftStyle: 'solid',
+      borderLeftColor: 'var(--color-info)',
+    },
+    '&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
+      {
+        backgroundColor: 'var(--color-info-muted)',
+      },
+    '.cm-activeLine': {
+      backgroundColor: 'color-mix(in srgb, var(--color-info) 9%, transparent)',
+    },
+    '.cm-activeLineGutter': {
+      backgroundColor: 'color-mix(in srgb, var(--color-info) 14%, transparent)',
+    },
+  },
+  { dark: true },
+);
+
+function buildLineNumbersExtension(show: boolean) {
+  return show ? [lineNumbers(), highlightActiveLineGutter()] : [];
+}
+
+function buildThemeExtension(isDark: boolean) {
+  return isDark
+    ? [darkSurfaceTheme, syntaxHighlighting(oneDarkHighlightStyle)]
+    : [lightSurfaceTheme, syntaxHighlighting(defaultHighlightStyle)];
+}
+
 export function SourceEditor({
   ref,
   value,
   docKey,
   isDark,
-  scrollContainer,
+  showLineNumbers,
+  isCenteredLayout = false,
   onChange,
   onHeadingsChange,
   onCursorChange,
+  onScrollElementReady,
+  onGeometryChange,
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const lineNumbersCompartmentRef = useRef<Compartment>(new Compartment());
+  const themeCompartmentRef = useRef<Compartment>(new Compartment());
+  const flashTimerRef = useRef<number | null>(null);
   const isSyncingExternalRef = useRef(false);
-  const scrollContainerRef = useRef<HTMLElement | null>(scrollContainer ?? null);
+
   const onChangeRef = useRef(onChange);
   const onHeadingsChangeRef = useRef(onHeadingsChange);
   const onCursorChangeRef = useRef(onCursorChange);
+  const onScrollElementReadyRef = useRef(onScrollElementReady);
+  const onGeometryChangeRef = useRef(onGeometryChange);
   const initialValueRef = useRef(value);
+  const initialIsDarkRef = useRef(isDark);
+  const initialShowLineNumbersRef = useRef(showLineNumbers);
 
-  scrollContainerRef.current = scrollContainer ?? null;
   onChangeRef.current = onChange;
   onHeadingsChangeRef.current = onHeadingsChange;
   onCursorChangeRef.current = onCursorChange;
+  onScrollElementReadyRef.current = onScrollElementReady;
+  onGeometryChangeRef.current = onGeometryChange;
   initialValueRef.current = value;
+  initialIsDarkRef.current = isDark;
+  initialShowLineNumbersRef.current = showLineNumbers;
 
   useImperativeHandle(ref, () => ({
-    getLineOffsetTop(lineNumber: number, targetScrollEl: HTMLElement) {
+    getScrollElement() {
+      return viewRef.current?.scrollDOM ?? null;
+    },
+    getLineOffsetTop(lineNumber: number) {
       const view = viewRef.current;
       if (!view) return null;
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
       const lineInfo = view.state.doc.line(clampedLine);
-      const containerRect = targetScrollEl.getBoundingClientRect();
-
-      // Prefer exact DOM coordinates when the line is currently rendered in the viewport
+      const block = view.lineBlockAt(lineInfo.from);
+      return Math.max(0, block.top + view.documentPadding.top);
+    },
+    getLineOffsetBottom(lineNumber: number) {
+      const view = viewRef.current;
+      if (!view) return null;
+      const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
+      const lineInfo = view.state.doc.line(clampedLine);
+      const block = view.lineBlockAt(lineInfo.from);
+      return Math.max(0, block.bottom + view.documentPadding.top);
+    },
+    refineLineScrollTop(lineNumber: number, marginTop = 24) {
+      const view = viewRef.current;
+      if (!view) return null;
+      const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
+      const lineInfo = view.state.doc.line(clampedLine);
+      const scroller = view.scrollDOM;
       const coords = view.coordsAtPos(lineInfo.from);
       if (coords) {
+        const scrollerRect = scroller.getBoundingClientRect();
         return Math.max(
           0,
-          coords.top - containerRect.top + targetScrollEl.scrollTop,
+          coords.top - scrollerRect.top + scroller.scrollTop - marginTop,
         );
       }
-
       const block = view.lineBlockAt(lineInfo.from);
-      const contentRect = view.contentDOM.getBoundingClientRect();
-      const contentOffsetInScroll =
-        contentRect.top - containerRect.top + targetScrollEl.scrollTop;
-      return Math.max(0, contentOffsetInScroll + block.top);
+      return Math.max(0, block.top + view.documentPadding.top - marginTop);
     },
-    scrollToLine(
-      lineNumber: number,
-      options?: { focus?: boolean; scrollContainer?: HTMLElement | null },
-    ) {
+    getTopVisibleLine(offsetPx = 28) {
+      const view = viewRef.current;
+      if (!view) return null;
+      const height = Math.max(
+        0,
+        view.scrollDOM.scrollTop + offsetPx - view.documentPadding.top,
+      );
+      const block = view.lineBlockAtHeight(height);
+      return view.state.doc.lineAt(block.from).number;
+    },
+    flashLine(lineNumber: number) {
+      const view = viewRef.current;
+      if (!view) return;
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+      view.dispatch({ effects: setFlashLineEffect.of(lineNumber) });
+      flashTimerRef.current = window.setTimeout(() => {
+        flashTimerRef.current = null;
+        viewRef.current?.dispatch({ effects: setFlashLineEffect.of(null) });
+      }, 680);
+    },
+    focusLine(lineNumber: number) {
       const view = viewRef.current;
       if (!view) return;
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
       const lineInfo = view.state.doc.line(clampedLine);
-      const shouldFocus = options?.focus ?? true;
-      const targetScrollEl = options?.scrollContainer ?? scrollContainerRef.current;
-
-      if (targetScrollEl) {
-        const alignToLine = (behavior: ScrollBehavior) => {
-          const currentView = viewRef.current;
-          if (!currentView) return;
-          const clamped = Math.max(
-            1,
-            Math.min(currentView.state.doc.lines, lineNumber),
-          );
-          const info = currentView.state.doc.line(clamped);
-          const containerRect = targetScrollEl.getBoundingClientRect();
-          const coords = currentView.coordsAtPos(info.from);
-          let targetTop: number;
-          if (coords) {
-            targetTop =
-              coords.top - containerRect.top + targetScrollEl.scrollTop - 24;
-          } else {
-            const block = currentView.lineBlockAt(info.from);
-            const contentRect = currentView.contentDOM.getBoundingClientRect();
-            targetTop =
-              contentRect.top -
-              containerRect.top +
-              targetScrollEl.scrollTop +
-              block.top -
-              24;
-          }
-          targetScrollEl.scrollTo({
-            top: Math.max(0, targetTop),
-            behavior,
-          });
-        };
-
-        // Pass 1: jump near the target line so CodeMirror renders and measures
-        // actual wrapped line heights around it.
-        alignToLine('auto');
-        // Pass 2 & 3: refine with exact DOM coordsAtPos once CodeMirror measures
-        // wrapped lines in the newly visible viewport.
-        requestAnimationFrame(() => {
-          alignToLine('auto');
-          requestAnimationFrame(() => {
-            alignToLine('auto');
-          });
-        });
-
-        if (shouldFocus) {
-          view.dispatch({ selection: { anchor: lineInfo.from } });
-          view.focus();
-        }
-        return;
-      }
-
-      view.dispatch({
-        selection: { anchor: lineInfo.from },
-        effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 24 }),
-      });
-      if (shouldFocus) {
-        view.focus();
-      }
+      view.dispatch({ selection: { anchor: lineInfo.from } });
+      view.contentDOM.focus({ preventScroll: true });
     },
   }));
 
@@ -217,19 +325,29 @@ export function SourceEditor({
     const host = hostRef.current;
     if (!host) return;
 
+    const lineNumbersCompartment = new Compartment();
+    const themeCompartment = new Compartment();
+    lineNumbersCompartmentRef.current = lineNumbersCompartment;
+    themeCompartmentRef.current = themeCompartment;
+
     onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(initialValueRef.current));
 
     const state = EditorState.create({
       doc: initialValueRef.current,
       extensions: [
-        lineNumbers(),
+        lineNumbersCompartment.of(
+          buildLineNumbersExtension(initialShowLineNumbersRef.current),
+        ),
+        drawSelection({ cursorBlinkRate: 1100 }),
         highlightActiveLine(),
         highlightSelectionMatches(),
+        scrollPastEnd(),
         history(),
         EditorView.lineWrapping,
         markdown({ codeLanguages: languages }),
-        isDark ? oneDark : syntaxHighlighting(defaultHighlightStyle),
+        themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
         baseEditorTheme,
+        flashLineField,
         keymap.of([
           ...defaultKeymap,
           ...historyKeymap,
@@ -241,6 +359,9 @@ export function SourceEditor({
             const text = update.state.doc.toString();
             onChangeRef.current(text);
             onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(text));
+          }
+          if (update.geometryChanged) {
+            onGeometryChangeRef.current?.();
           }
           if (
             !isSyncingExternalRef.current &&
@@ -267,12 +388,38 @@ export function SourceEditor({
       parent: host,
     });
     viewRef.current = view;
+    onScrollElementReadyRef.current?.(view.scrollDOM);
 
     return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+      onScrollElementReadyRef.current?.(null);
       viewRef.current = null;
       view.destroy();
     };
-  }, [docKey, isDark]);
+  }, [docKey]);
+
+  // Hot-toggle line numbers without destroying EditorView (preserves undo stack & scroll)
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: lineNumbersCompartmentRef.current.reconfigure(
+        buildLineNumbersExtension(showLineNumbers),
+      ),
+    });
+  }, [showLineNumbers]);
+
+  // Hot-switch light/dark syntax theme without destroying EditorView
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: themeCompartmentRef.current.reconfigure(buildThemeExtension(isDark)),
+    });
+  }, [isDark]);
 
   // Sync external edits (e.g. from the preview pane in split mode) using a minimal
   // diff patch so CodeMirror keeps measured line heights, selection, and scroll anchor.
@@ -283,23 +430,20 @@ export function SourceEditor({
     const diff = computeMinimalDiff(current, value);
     if (!diff) return;
 
-    const scroller = scrollContainerRef.current;
-    // Anchor to the line currently at the top of the viewport before applying the diff
+    const scroller = view.scrollDOM;
     let anchorLineNum: number | null = null;
     let anchorLineOffsetInViewport = 0;
-    if (scroller) {
-      const scrollerRect = scroller.getBoundingClientRect();
-      const probePos = view.posAtCoords({
-        x: scrollerRect.left + 48,
-        y: scrollerRect.top + 28,
-      });
-      if (probePos !== null) {
-        const lineInfo = view.state.doc.lineAt(probePos);
-        const coords = view.coordsAtPos(lineInfo.from);
-        if (coords) {
-          anchorLineNum = lineInfo.number;
-          anchorLineOffsetInViewport = coords.top - scrollerRect.top;
-        }
+    const scrollerRect = scroller.getBoundingClientRect();
+    const probePos = view.posAtCoords({
+      x: scrollerRect.left + 48,
+      y: scrollerRect.top + 28,
+    });
+    if (probePos !== null) {
+      const lineInfo = view.state.doc.lineAt(probePos);
+      const coords = view.coordsAtPos(lineInfo.from);
+      if (coords) {
+        anchorLineNum = lineInfo.number;
+        anchorLineOffsetInViewport = coords.top - scrollerRect.top;
       }
     }
 
@@ -312,7 +456,7 @@ export function SourceEditor({
       isSyncingExternalRef.current = false;
     }
 
-    if (scroller && anchorLineNum !== null) {
+    if (anchorLineNum !== null) {
       const targetLine = anchorLineNum;
       const targetOffset = anchorLineOffsetInViewport;
       requestAnimationFrame(() => {
@@ -322,14 +466,21 @@ export function SourceEditor({
         const info = currentView.state.doc.line(clamped);
         const coords = currentView.coordsAtPos(info.from);
         if (!coords) return;
-        const scrollerRect = scroller.getBoundingClientRect();
-        const delta = coords.top - scrollerRect.top - targetOffset;
+        const nextRect = currentView.scrollDOM.getBoundingClientRect();
+        const delta = coords.top - nextRect.top - targetOffset;
         if (Math.abs(delta) > 1) {
-          scroller.scrollTop += delta;
+          currentView.scrollDOM.scrollTop += delta;
         }
       });
     }
   }, [value]);
 
-  return <div ref={hostRef} className="mdkit-source-host" />;
+  return (
+    <div
+      ref={hostRef}
+      className="mdkit-source-host"
+      data-line-numbers={showLineNumbers ? 'true' : 'false'}
+      data-centered={isCenteredLayout ? 'true' : 'false'}
+    />
+  );
 }
