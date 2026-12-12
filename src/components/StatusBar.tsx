@@ -3,14 +3,8 @@ import { HStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
-import {
-  FolderIcon,
-  CodeBracketIcon,
-  EyeIcon,
-  ListBulletIcon,
-} from '@heroicons/react/24/outline';
+import { FolderIcon } from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
 import { parseFrontmatter } from '../lib/frontmatter';
 import { getFileNameFromPath } from '../lib/tauri';
@@ -28,12 +22,7 @@ function countWords(text: string): number {
 export function StatusBar() {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
-  const viewMode = useEditorStore((s) => s.viewMode);
-  const headings = useEditorStore((s) => s.headings);
   const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
-  const settings = useEditorStore((s) => s.settings);
-  const setViewMode = useEditorStore((s) => s.setViewMode);
-  const updateSettings = useEditorStore((s) => s.updateSettings);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
@@ -93,31 +82,6 @@ export function StatusBar() {
             <Text type="supporting" color="secondary">
               {stats.words} 字 · {stats.chars} 字符 · {stats.lines} 行
             </Text>
-            <Divider orientation="vertical" />
-            <Button
-              label={`大纲 ${headings.length}`}
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={ListBulletIcon} size="xsm" />}
-              onClick={() =>
-                updateSettings({ showOutline: !settings.showOutline })
-              }
-            />
-            <Divider orientation="vertical" />
-            <Button
-              label={viewMode === 'wysiwyg' ? '所见即所得' : '源码模式'}
-              variant="ghost"
-              size="sm"
-              icon={
-                <Icon
-                  icon={viewMode === 'wysiwyg' ? EyeIcon : CodeBracketIcon}
-                  size="xsm"
-                />
-              }
-              onClick={() =>
-                setViewMode(viewMode === 'wysiwyg' ? 'source' : 'wysiwyg')
-              }
-            />
             <Divider orientation="vertical" />
           </>
         )}
