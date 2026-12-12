@@ -42,7 +42,8 @@ const SETTINGS_NAV_ITEMS: {
     key: 'appearance',
     label: '外观与主题',
     icon: SwatchIcon,
-    keywords: '外观 主题 配色 深色 浅色 画布 宽度 大纲 toc frontmatter yaml',
+    keywords:
+      '外观 主题 配色 深色 浅色 画布 宽度 侧边栏 菜单栏 自动调整 大纲 toc frontmatter yaml',
   },
   {
     key: 'editor',
@@ -75,8 +76,6 @@ export function Sidebar() {
   const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
   const fileTree = useEditorStore((s) => s.fileTree);
   const recentFiles = useEditorStore((s) => s.recentFiles);
-  const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
-  const sidebarWidth = useEditorStore((s) => s.sidebarWidth);
 
   const createNewTab = useEditorStore((s) => s.createNewTab);
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
@@ -92,7 +91,6 @@ export function Sidebar() {
     (s) => s.setSettingsSearchQuery,
   );
   const resetSettings = useEditorStore((s) => s.resetSettings);
-  const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
 
   const activeFilePath = useMemo(
     () => tabs.find((t) => t.id === activeTabId)?.filePath ?? null,
@@ -179,14 +177,9 @@ export function Sidebar() {
     <SideNav
       className="mdkit-sidenav-inner"
       style={{
-        width: isSidebarCollapsed ? 48 : sidebarWidth,
+        width: '100%',
         height: '100%',
         backgroundColor: 'transparent',
-      }}
-      collapsible={{
-        isCollapsed: isSidebarCollapsed,
-        onCollapsedChange: setSidebarCollapsed,
-        hasButton: false,
       }}
       header={
         isSettings ? (
@@ -199,36 +192,28 @@ export function Sidebar() {
       }
       topContent={
         isSettings ? (
-          isSidebarCollapsed ? (
-            <SideNavItem
-              label="搜索设置"
-              icon={MagnifyingGlassIcon}
-              onClick={() => setSidebarCollapsed(false)}
-            />
-          ) : (
-            <TextInput
-              label="搜索设置"
-              isLabelHidden
-              size="sm"
-              width="100%"
-              hasClear
-              startIcon={MagnifyingGlassIcon}
-              placeholder="搜索设置…"
-              value={settingsSearchQuery}
-              onChange={(val) => {
-                setSettingsSearchQuery(val);
-                const q = val.trim().toLowerCase();
-                if (q) {
-                  const first = SETTINGS_NAV_ITEMS.find(
-                    (item) =>
-                      item.label.toLowerCase().includes(q) ||
-                      item.keywords.toLowerCase().includes(q),
-                  );
-                  if (first) setActiveSettingsSection(first.key);
-                }
-              }}
-            />
-          )
+          <TextInput
+            label="搜索设置"
+            isLabelHidden
+            size="sm"
+            width="100%"
+            hasClear
+            startIcon={MagnifyingGlassIcon}
+            placeholder="搜索设置…"
+            value={settingsSearchQuery}
+            onChange={(val) => {
+              setSettingsSearchQuery(val);
+              const q = val.trim().toLowerCase();
+              if (q) {
+                const first = SETTINGS_NAV_ITEMS.find(
+                  (item) =>
+                    item.label.toLowerCase().includes(q) ||
+                    item.keywords.toLowerCase().includes(q),
+                );
+                if (first) setActiveSettingsSection(first.key);
+              }
+            }}
+          />
         ) : undefined
       }
       footer={
@@ -263,13 +248,11 @@ export function Sidebar() {
           isHeaderHidden
           style={{ paddingBlock: 'var(--spacing-2)' }}>
           {filteredSettings.length === 0 ? (
-            !isSidebarCollapsed && (
-              <VStack padding={2}>
-                <Text type="supporting" color="secondary">
-                  未找到匹配的设置项
-                </Text>
-              </VStack>
-            )
+            <VStack padding={2}>
+              <Text type="supporting" color="secondary">
+                未找到匹配的设置项
+              </Text>
+            </VStack>
           ) : (
             filteredSettings.map((item) => (
               <SideNavItem

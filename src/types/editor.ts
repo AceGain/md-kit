@@ -47,6 +47,7 @@ export interface AppSettings {
   fontSize: number;
   lineHeight: number;
   contentWidth: ContentWidthPreset;
+  autoResizeSidebar: boolean;
   showFrontmatter: boolean;
   showOutline: boolean;
   autoSave: boolean;

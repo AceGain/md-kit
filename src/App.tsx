@@ -22,7 +22,16 @@ import {
   DocumentTextIcon,
 } from '@heroicons/react/24/outline';
 import { neutralTheme } from './themes/neutral/neutralTheme';
-import { useEditorStore } from './store/useEditorStore';
+import {
+  MAIN_PANEL_MIN_WIDTH,
+  SIDEBAR_AUTO_MAX_WIDTH,
+  SIDEBAR_AUTO_RATIO_PERCENT,
+  SIDEBAR_FIXED_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_NARROW_MAX_PERCENT,
+  useEditorStore,
+} from './store/useEditorStore';
 import { composeRawMarkdown, parseFrontmatter } from './lib/frontmatter';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -43,17 +52,18 @@ const WIDTH_MAP: Record<ContentWidthPreset, string> = {
   full: '100%',
 };
 
-const COLLAPSED_SIDEBAR_WIDTH = 48;
-const DEFAULT_SIDEBAR_WIDTH = 260;
-
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const showToast = useToast();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const sidebarAsideRef = useRef<HTMLElement | null>(null);
 
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
-  const dragStartRef = useRef<{ startX: number; startWidth: number } | null>(
-    null,
-  );
+  const dragStartRef = useRef<{
+    startX: number;
+    startWidth: number;
+    contentWidth: number;
+  } | null>(null);
 
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
@@ -63,7 +73,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const settings = useEditorStore((s) => s.settings);
   const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
-  const sidebarWidth = useEditorStore((s) => s.sidebarWidth);
+  const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
 
   const createNewTab = useEditorStore((s) => s.createNewTab);
   const closeTab = useEditorStore((s) => s.closeTab);
@@ -77,7 +87,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const setHeadings = useEditorStore((s) => s.setHeadings);
   const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
-  const setSidebarWidth = useEditorStore((s) => s.setSidebarWidth);
+  const setSidebarManualWidth = useEditorStore((s) => s.setSidebarManualWidth);
+  const resetSidebarWidth = useEditorStore((s) => s.resetSidebarWidth);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
@@ -216,19 +227,48 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   // Drag handlers for the 8px gap between Left Sidebar and Main Content
   const handleSashPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (isSidebarCollapsed || e.button !== 0) return;
+    const rowEl = workspaceRowRef.current;
+    const asideEl = sidebarAsideRef.current;
+    if (!rowEl || !asideEl) return;
+
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+
+    const rowStyle = window.getComputedStyle(rowEl);
+    const padX =
+      parseFloat(rowStyle.paddingLeft || '0') +
+      parseFloat(rowStyle.paddingRight || '0');
+    const contentWidth = Math.max(1, rowEl.clientWidth - padX);
+
     dragStartRef.current = {
       startX: e.clientX,
-      startWidth: sidebarWidth,
+      startWidth: asideEl.getBoundingClientRect().width,
+      contentWidth,
     };
     setIsResizingSidebar(true);
   };
 
   const handleSashPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragStartRef.current) return;
-    const deltaX = e.clientX - dragStartRef.current.startX;
-    setSidebarWidth(dragStartRef.current.startWidth + deltaX);
+    const { startX, startWidth, contentWidth } = dragStartRef.current;
+    const maxAllowed = settings.autoResizeSidebar
+      ? Math.max(
+          SIDEBAR_MIN_WIDTH,
+          Math.min(
+            SIDEBAR_MAX_WIDTH,
+            contentWidth * (SIDEBAR_NARROW_MAX_PERCENT / 100),
+            contentWidth - MAIN_PANEL_MIN_WIDTH,
+          ),
+        )
+      : Math.max(
+          SIDEBAR_MIN_WIDTH,
+          Math.min(SIDEBAR_MAX_WIDTH, contentWidth - 240),
+        );
+    const nextWidth = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(maxAllowed, startWidth + (e.clientX - startX)),
+    );
+    setSidebarManualWidth(nextWidth);
   };
 
   const handleSashPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -241,8 +281,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   };
 
   const handleSashDoubleClick = () => {
-    if (!isSidebarCollapsed) {
-      setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    if (isSidebarCollapsed) return;
+    if (settings.autoResizeSidebar) {
+      resetSidebarWidth();
+    } else {
+      setSidebarManualWidth(SIDEBAR_FIXED_DEFAULT_WIDTH);
     }
   };
 
@@ -254,9 +297,25 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
   };
 
-  const effectiveSidebarWidth = isSidebarCollapsed
-    ? COLLAPSED_SIDEBAR_WIDTH
-    : sidebarWidth;
+  const narrowYieldCeiling = `max(${SIDEBAR_MIN_WIDTH}px, min(${SIDEBAR_NARROW_MAX_PERCENT}%, calc(100% - ${MAIN_PANEL_MIN_WIDTH}px)))`;
+  const fixedSidebarWidth = sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH;
+  const sidebarPanelStyle: CSSProperties = settings.autoResizeSidebar
+    ? sidebarManualWidth === null
+      ? {
+          width: `${SIDEBAR_AUTO_RATIO_PERCENT}%`,
+          minWidth: SIDEBAR_MIN_WIDTH,
+          maxWidth: `min(${SIDEBAR_AUTO_MAX_WIDTH}px, ${narrowYieldCeiling})`,
+        }
+      : {
+          width: sidebarManualWidth,
+          minWidth: SIDEBAR_MIN_WIDTH,
+          maxWidth: `min(${SIDEBAR_MAX_WIDTH}px, ${narrowYieldCeiling})`,
+        }
+    : {
+        width: fixedSidebarWidth,
+        minWidth: SIDEBAR_MIN_WIDTH,
+        maxWidth: SIDEBAR_MAX_WIDTH,
+      };
 
   return (
     <div
@@ -268,21 +327,33 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       </header>
 
       {/* Layer 1B: 左侧菜单栏 + 8px 渐变拖拽分割条 + 主内容区域（四周均留 8px 底层页面背景） */}
-      <div className="mdkit-workspace-row">
+      <div ref={workspaceRowRef} className="mdkit-workspace-row">
         <aside
+          ref={sidebarAsideRef}
+          hidden={isSidebarCollapsed}
           className="mdkit-surface-panel mdkit-sidebar-panel"
-          style={{ width: effectiveSidebarWidth }}
+          style={sidebarPanelStyle}
           aria-label="左侧菜单栏">
           <Sidebar />
         </aside>
 
         <div
+          hidden={isSidebarCollapsed}
           role="separator"
           aria-orientation="vertical"
           aria-label="调节左侧菜单栏宽度"
-          aria-valuenow={effectiveSidebarWidth}
-          aria-valuemin={180}
-          aria-valuemax={440}
+          aria-valuenow={
+            settings.autoResizeSidebar
+              ? (sidebarManualWidth ?? undefined)
+              : fixedSidebarWidth
+          }
+          aria-valuemin={SIDEBAR_MIN_WIDTH}
+          aria-valuemax={SIDEBAR_MAX_WIDTH}
+          aria-valuetext={
+            settings.autoResizeSidebar && sidebarManualWidth === null
+              ? '自动'
+              : `${fixedSidebarWidth}px`
+          }
           className="mdkit-resize-sash"
           data-dragging={isResizingSidebar ? 'true' : undefined}
           data-disabled={isSidebarCollapsed ? 'true' : undefined}

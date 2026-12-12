@@ -24,17 +24,31 @@ import type {
 const STORAGE_SETTINGS_KEY = 'mdkit.settings.v1';
 const STORAGE_RECENT_KEY = 'mdkit.recent.v1';
 const STORAGE_WORKSPACE_KEY = 'mdkit.workspace.v1';
-const STORAGE_SIDEBAR_WIDTH_KEY = 'mdkit.sidebarWidth.v1';
+const STORAGE_SIDEBAR_MANUAL_WIDTH_KEY = 'mdkit.sidebarManualWidth.v1';
 
-const DEFAULT_SIDEBAR_WIDTH = 260;
+export const SIDEBAR_MIN_WIDTH = 180;
+export const SIDEBAR_FIXED_DEFAULT_WIDTH = 260;
+export const SIDEBAR_AUTO_MAX_WIDTH = 384;
+export const SIDEBAR_MAX_WIDTH = 512;
+export const SIDEBAR_AUTO_RATIO_PERCENT = 20;
+export const SIDEBAR_NARROW_MAX_PERCENT = 32;
+export const MAIN_PANEL_MIN_WIDTH = 520;
 
-function loadStoredSidebarWidth(): number {
+function loadStoredSidebarManualWidth(): number | null {
   try {
-    const raw = Number(localStorage.getItem(STORAGE_SIDEBAR_WIDTH_KEY));
-    if (Number.isFinite(raw) && raw >= 180 && raw <= 440) return raw;
-    return DEFAULT_SIDEBAR_WIDTH;
+    const stored = localStorage.getItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY);
+    if (stored === null) return null;
+    const raw = Number(stored);
+    if (
+      Number.isFinite(raw) &&
+      raw >= SIDEBAR_MIN_WIDTH &&
+      raw <= SIDEBAR_MAX_WIDTH
+    ) {
+      return Math.round(raw);
+    }
+    return null;
   } catch {
-    return DEFAULT_SIDEBAR_WIDTH;
+    return null;
   }
 }
 
@@ -43,6 +57,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 15,
   lineHeight: 1.75,
   contentWidth: 'standard',
+  autoResizeSidebar: true,
   showFrontmatter: true,
   showOutline: true,
   autoSave: false,
@@ -111,7 +126,7 @@ interface EditorStore {
   isSearchOpen: boolean;
   isCommandPaletteOpen: boolean;
   isSidebarCollapsed: boolean;
-  sidebarWidth: number;
+  sidebarManualWidth: number | null;
   settings: AppSettings;
 
   // Tab & document actions
@@ -131,7 +146,8 @@ interface EditorStore {
   setSearchOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
-  setSidebarWidth: (width: number) => void;
+  setSidebarManualWidth: (width: number) => void;
+  resetSidebarWidth: () => void;
   clearRecentFiles: () => void;
 
   // View & outline
@@ -167,7 +183,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   isSearchOpen: false,
   isCommandPaletteOpen: false,
   isSidebarCollapsed: false,
-  sidebarWidth: loadStoredSidebarWidth(),
+  sidebarManualWidth: loadStoredSidebarManualWidth(),
   settings: loadStoredSettings(),
 
   createNewTab: () => {
@@ -391,14 +407,25 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setSearchOpen: (open) => set({ isSearchOpen: open }),
   setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
   setSidebarCollapsed: (collapsed) => set({ isSidebarCollapsed: collapsed }),
-  setSidebarWidth: (width) => {
-    const clamped = Math.max(180, Math.min(440, Math.round(width)));
+  setSidebarManualWidth: (width) => {
+    const clamped = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(SIDEBAR_MAX_WIDTH, Math.round(width)),
+    );
     try {
-      localStorage.setItem(STORAGE_SIDEBAR_WIDTH_KEY, String(clamped));
+      localStorage.setItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY, String(clamped));
     } catch {
       // ignore
     }
-    set({ sidebarWidth: clamped });
+    set({ sidebarManualWidth: clamped });
+  },
+  resetSidebarWidth: () => {
+    try {
+      localStorage.removeItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY);
+    } catch {
+      // ignore
+    }
+    set({ sidebarManualWidth: null });
   },
 
   clearRecentFiles: () => {
@@ -444,6 +471,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       } catch {
         // ignore
       }
+      if (patch.autoResizeSidebar === true) {
+        try {
+          localStorage.removeItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY);
+        } catch {
+          // ignore
+        }
+        return { settings: next, sidebarManualWidth: null };
+      }
       return { settings: next };
     });
   },
@@ -454,9 +489,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         STORAGE_SETTINGS_KEY,
         JSON.stringify(DEFAULT_SETTINGS),
       );
+      localStorage.removeItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY);
     } catch {
       // ignore
     }
-    set({ settings: DEFAULT_SETTINGS });
+    set({ settings: DEFAULT_SETTINGS, sidebarManualWidth: null });
   },
 }));

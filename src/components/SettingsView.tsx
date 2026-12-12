@@ -15,7 +15,10 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { useToast } from '@astryxdesign/core/Toast';
-import { useEditorStore } from '../store/useEditorStore';
+import {
+  SIDEBAR_FIXED_DEFAULT_WIDTH,
+  useEditorStore,
+} from '../store/useEditorStore';
 import type { ColorMode, ContentWidthPreset } from '../types/editor';
 
 const COLOR_MODE_OPTIONS: { label: string; value: ColorMode }[] = [
@@ -66,6 +69,7 @@ export function SettingsView() {
 
   const activeNav = useEditorStore((s) => s.activeSettingsSection);
   const settings = useEditorStore((s) => s.settings);
+  const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const workspaceRoot = useEditorStore((s) => s.workspaceRoot);
   const recentFiles = useEditorStore((s) => s.recentFiles);
   const updateSettings = useEditorStore((s) => s.updateSettings);
@@ -122,6 +126,26 @@ export function SettingsView() {
                     options={WIDTH_OPTIONS}
                   />
                 </HStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="自动调整侧边栏宽度"
+                    description={
+                      settings.autoResizeSidebar
+                        ? sidebarManualWidth === null
+                          ? '根据窗口宽度自动伸缩左侧菜单栏，窄屏时自动让位以保障编辑区空间'
+                          : `当前已手动设为 ${sidebarManualWidth}px（窄屏自动让位，双击分割条可恢复完全自动）`
+                        : `已固定为 ${sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH}px，窗口缩放时保持宽度不变`
+                    }
+                    value={settings.autoResizeSidebar}
+                    onChange={(val) =>
+                      updateSettings({ autoResizeSidebar: val })
+                    }
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
                 <Divider />
 
                 <VStack style={rowPadding}>
