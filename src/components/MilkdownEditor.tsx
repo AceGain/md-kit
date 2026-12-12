@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { Crepe } from '@milkdown/crepe';
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
+import { editorViewCtx, parserCtx } from '@milkdown/kit/core';
+import type { Ctx } from '@milkdown/kit/ctx';
+import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model';
 import { replaceAll } from '@milkdown/kit/utils';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -12,14 +15,132 @@ import {
 } from '../lib/tauri';
 import type { CursorInfo, OutlineHeading } from '../types/editor';
 
+export interface MilkdownEditorHandle {
+  flushPendingChange: () => void;
+}
+
+function topLevelBlocksMatch(a: ProseNode, b: ProseNode): boolean {
+  if (a.type !== b.type) return false;
+  if (a.type.name === 'heading') {
+    return a.attrs.level === b.attrs.level && a.content.eq(b.content);
+  }
+  return a.eq(b);
+}
+
+/**
+ * Incrementally patches ONLY the changed top-level ProseMirror blocks instead of
+ * tearing down and re-mounting all embedded CodeMirror code blocks and tables.
+ * Falls back to Milkdown's replaceAll() if incremental patching throws.
+ */
+function patchMilkdownIncremental(markdown: string) {
+  return (ctx: Ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const parser = ctx.get(parserCtx);
+    const newDoc = parser(markdown);
+    if (!newDoc) return;
+
+    const { state } = view;
+    const oldDoc = state.doc;
+    if (oldDoc.eq(newDoc)) return;
+
+    const oldCount = oldDoc.childCount;
+    const newCount = newDoc.childCount;
+
+    let prefix = 0;
+    let oldFrom = 0;
+    while (
+      prefix < oldCount &&
+      prefix < newCount &&
+      topLevelBlocksMatch(oldDoc.child(prefix), newDoc.child(prefix))
+    ) {
+      oldFrom += oldDoc.child(prefix).nodeSize;
+      prefix += 1;
+    }
+
+    let suffix = 0;
+    let oldTo = oldDoc.content.size;
+    while (
+      suffix < oldCount - prefix &&
+      suffix < newCount - prefix &&
+      topLevelBlocksMatch(
+        oldDoc.child(oldCount - 1 - suffix),
+        newDoc.child(newCount - 1 - suffix),
+      )
+    ) {
+      oldTo -= oldDoc.child(oldCount - 1 - suffix).nodeSize;
+      suffix += 1;
+    }
+
+    if (prefix + suffix === oldCount && prefix + suffix === newCount) {
+      return;
+    }
+
+    const changedNodes: ProseNode[] = [];
+    for (let i = prefix; i < newCount - suffix; i += 1) {
+      changedNodes.push(newDoc.child(i));
+    }
+
+    const tr = state.tr.replaceWith(
+      oldFrom,
+      oldTo,
+      Fragment.fromArray(changedNodes),
+    );
+    view.dispatch(tr);
+  };
+}
+
 const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, pre, tr, blockquote';
+const BLOCK_TAGS = new Set([
+  'P',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'LI',
+  'PRE',
+  'TR',
+  'BLOCKQUOTE',
+]);
+
+function countPrecedingLeafBlocks(
+  proseEl: HTMLElement,
+  targetBlock: HTMLElement,
+): number {
+  const walker = document.createTreeWalker(proseEl, NodeFilter.SHOW_ELEMENT);
+  let count = 0;
+  let node = walker.nextNode() as HTMLElement | null;
+  while (node) {
+    if (node === targetBlock) {
+      return count;
+    }
+    if (BLOCK_TAGS.has(node.tagName)) {
+      // Only count leaf block elements (skip containers whose direct/nested child is also a block)
+      let hasChildBlock = false;
+      let child = node.firstElementChild;
+      while (child) {
+        if (BLOCK_TAGS.has(child.tagName)) {
+          hasChildBlock = true;
+          break;
+        }
+        child = child.nextElementSibling;
+      }
+      if (!hasChildBlock) {
+        count += 1;
+      }
+    }
+    node = walker.nextNode() as HTMLElement | null;
+  }
+  return count;
+}
 
 function computeProseMirrorCursor(proseEl: HTMLElement): CursorInfo | null {
   const sel = window.getSelection();
   if (!sel || !sel.focusNode || !proseEl.contains(sel.focusNode)) {
     return null;
   }
-  const selectedChars = sel.toString().length;
+  const selectedChars = sel.isCollapsed ? 0 : sel.toString().length;
   const focusEl =
     sel.focusNode.nodeType === Node.ELEMENT_NODE
       ? (sel.focusNode as HTMLElement)
@@ -30,13 +151,7 @@ function computeProseMirrorCursor(proseEl: HTMLElement): CursorInfo | null {
   let column = 1;
 
   if (focusBlock && proseEl.contains(focusBlock)) {
-    const leafBlocks = Array.from(
-      proseEl.querySelectorAll<HTMLElement>(BLOCK_SELECTOR),
-    ).filter((b) => !b.querySelector(BLOCK_SELECTOR));
-    const idx = leafBlocks.indexOf(focusBlock);
-    if (idx >= 0) {
-      line = idx + 1;
-    }
+    line = countPrecedingLeafBlocks(proseEl, focusBlock) + 1;
     try {
       const range = document.createRange();
       range.setStart(focusBlock, 0);
@@ -68,6 +183,7 @@ function computeProseMirrorCursor(proseEl: HTMLElement): CursorInfo | null {
 }
 
 interface MilkdownEditorProps {
+  ref?: Ref<MilkdownEditorHandle>;
   /** Body markdown (without YAML frontmatter) */
   bodyMarkdown: string;
   /** File path of the active document for resolving relative local images */
@@ -82,7 +198,8 @@ interface MilkdownEditorProps {
   onLayoutUpdated?: () => void;
 }
 
-export function MilkdownEditor({
+export const MilkdownEditor = memo(function MilkdownEditor({
+  ref,
   bodyMarkdown,
   filePath,
   docKey,
@@ -95,6 +212,8 @@ export function MilkdownEditor({
 }: MilkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const crepeRef = useRef<Crepe | null>(null);
+  const emitTimerRef = useRef<number | null>(null);
+  const pendingMarkdownRef = useRef<string | null>(null);
 
   const filePathRef = useRef(filePath);
   const isDarkRef = useRef(isDark);
@@ -114,6 +233,24 @@ export function MilkdownEditor({
   onCursorChangeRef.current = onCursorChange;
   onLayoutUpdatedRef.current = onLayoutUpdated;
   initialBodyRef.current = bodyMarkdown;
+
+  const flushPendingEmit = () => {
+    if (emitTimerRef.current !== null) {
+      window.clearTimeout(emitTimerRef.current);
+      emitTimerRef.current = null;
+    }
+    if (pendingMarkdownRef.current === null) return;
+    const next = pendingMarkdownRef.current;
+    pendingMarkdownRef.current = null;
+    lastEmittedBodyRef.current = next;
+    onChangeRef.current(next);
+  };
+
+  useImperativeHandle(ref, () => ({
+    flushPendingChange() {
+      flushPendingEmit();
+    },
+  }));
 
   const syncDomHeadings = () => {
     const root = containerRef.current;
@@ -243,14 +380,15 @@ export function MilkdownEditor({
         if (cancelled || isSyncingExternalRef.current || nextMarkdown === prevMarkdown) {
           return;
         }
+        pendingMarkdownRef.current = nextMarkdown;
         lastEmittedBodyRef.current = nextMarkdown;
-        onChangeRef.current(nextMarkdown);
-        scheduleHeadingSync();
-      });
-      listener.updated(() => {
-        if (!cancelled) {
-          scheduleHeadingSync();
+        if (emitTimerRef.current !== null) {
+          window.clearTimeout(emitTimerRef.current);
         }
+        emitTimerRef.current = window.setTimeout(() => {
+          flushPendingEmit();
+        }, 140);
+        scheduleHeadingSync();
       });
     });
 
@@ -283,27 +421,37 @@ export function MilkdownEditor({
       }
     };
 
-    const syncCursor = () => {
-      const proseEl = root.querySelector<HTMLElement>('.ProseMirror');
-      if (!proseEl) return;
-      const info = computeProseMirrorCursor(proseEl);
-      if (info) {
-        onCursorChangeRef.current?.(info);
-      }
+    let cursorTimer = 0;
+    const scheduleSyncCursor = () => {
+      if (cursorTimer !== 0) return;
+      cursorTimer = window.setTimeout(() => {
+        cursorTimer = 0;
+        if (cancelled) return;
+        const proseEl = root.querySelector<HTMLElement>('.ProseMirror');
+        if (!proseEl) return;
+        const info = computeProseMirrorCursor(proseEl);
+        if (info) {
+          onCursorChangeRef.current?.(info);
+        }
+      }, 90);
     };
 
     root.addEventListener('click', handleLinkClick);
-    root.addEventListener('keyup', syncCursor);
-    root.addEventListener('mouseup', syncCursor);
-    document.addEventListener('selectionchange', syncCursor);
+    root.addEventListener('focusout', flushPendingEmit);
+    root.addEventListener('keyup', scheduleSyncCursor, { passive: true });
+    root.addEventListener('mouseup', scheduleSyncCursor, { passive: true });
+    document.addEventListener('selectionchange', scheduleSyncCursor);
 
     return () => {
+      flushPendingEmit();
       cancelled = true;
       cancelAnimationFrame(frameId);
+      if (cursorTimer !== 0) window.clearTimeout(cursorTimer);
       root.removeEventListener('click', handleLinkClick);
-      root.removeEventListener('keyup', syncCursor);
-      root.removeEventListener('mouseup', syncCursor);
-      document.removeEventListener('selectionchange', syncCursor);
+      root.removeEventListener('focusout', flushPendingEmit);
+      root.removeEventListener('keyup', scheduleSyncCursor);
+      root.removeEventListener('mouseup', scheduleSyncCursor);
+      document.removeEventListener('selectionchange', scheduleSyncCursor);
       crepeRef.current = null;
       void crepe.destroy();
     };
@@ -320,16 +468,26 @@ export function MilkdownEditor({
     }
   }, [isDark]);
 
-  // Sync external markdown edits (e.g. from source pane in split mode) live
+  // Sync external markdown edits (e.g. from source pane in split mode) incrementally
+  // so unchanged code blocks, tables, and headings stay mounted without 800ms rebuilds.
   useEffect(() => {
-    if (bodyMarkdown === lastEmittedBodyRef.current) return;
+    if (
+      pendingMarkdownRef.current !== null ||
+      bodyMarkdown === lastEmittedBodyRef.current
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       const crepe = crepeRef.current;
       if (!crepe) return;
       isSyncingExternalRef.current = true;
       lastEmittedBodyRef.current = bodyMarkdown;
       try {
-        crepe.editor.action(replaceAll(bodyMarkdown));
+        try {
+          crepe.editor.action(patchMilkdownIncremental(bodyMarkdown));
+        } catch {
+          crepe.editor.action(replaceAll(bodyMarkdown));
+        }
         requestAnimationFrame(() => {
           syncDomHeadings();
           onLayoutUpdatedRef.current?.();
@@ -341,7 +499,7 @@ export function MilkdownEditor({
           isSyncingExternalRef.current = false;
         }, 0);
       }
-    }, 120);
+    }, 180);
     return () => window.clearTimeout(timer);
   }, [bodyMarkdown]);
 
@@ -360,4 +518,4 @@ export function MilkdownEditor({
       data-theme={isDark ? 'dark' : 'light'}
     />
   );
-}
+});
