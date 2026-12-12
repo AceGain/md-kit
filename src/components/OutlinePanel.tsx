@@ -4,14 +4,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { LayoutPanel } from '@astryxdesign/core/Layout';
 import { Outline, type OutlineItem } from '@astryxdesign/core/Outline';
 import { StackItem, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { Divider } from '@astryxdesign/core/Divider';
 import type { OutlineHeading } from '../types/editor';
 
 interface OutlinePanelProps {
@@ -46,6 +45,9 @@ export function OutlinePanel({
   onSourceHeadingClick,
 }: OutlinePanelProps) {
   const [activeId, setActiveId] = useState<string>('');
+  const [maxHeight, setMaxHeight] = useState<number | null>(null);
+  const outlineAsideRef = useRef<HTMLElement | null>(null);
+  const outlineScrollRef = useRef<HTMLElement | null>(null);
   const outlineNavRef = useRef<HTMLElement | null>(null);
   const suppressSpyUntilRef = useRef<number>(0);
 
@@ -92,13 +94,49 @@ export function OutlinePanel({
     });
   }, [headings]);
 
-  // Keep the active outline item visible inside long scrollable outline lists
+  // Keep the active outline item visible inside ONLY the outline's own scroll box
+  // (never call scrollIntoView here, because OutlinePanel sits inside scrollContainer
+  // and scrollIntoView would cancel scrollContainer's smooth scroll on click!)
   useEffect(() => {
     const nav = outlineNavRef.current;
-    if (!nav || !resolvedActiveId) return;
+    const scrollBox = outlineScrollRef.current;
+    if (!nav || !scrollBox || !resolvedActiveId) return;
+    if (scrollBox.scrollHeight <= scrollBox.clientHeight) return;
     const activeLink = nav.querySelector<HTMLElement>('a[aria-current="location"]');
-    activeLink?.scrollIntoView({ block: 'nearest' });
+    if (!activeLink) return;
+
+    const boxRect = scrollBox.getBoundingClientRect();
+    const linkRect = activeLink.getBoundingClientRect();
+    if (linkRect.top < boxRect.top) {
+      scrollBox.scrollTop += linkRect.top - boxRect.top - 8;
+    } else if (linkRect.bottom > boxRect.bottom) {
+      scrollBox.scrollTop += linkRect.bottom - boxRect.bottom + 8;
+    }
   }, [resolvedActiveId]);
+
+  // Sync sticky outline max-height with the live scroll container viewport
+  useEffect(() => {
+    if (!scrollContainer) {
+      setMaxHeight(null);
+      return;
+    }
+
+    const syncHeight = () => {
+      const next = Math.max(160, Math.floor(scrollContainer.clientHeight - 40));
+      setMaxHeight((prev) => (prev === next ? prev : next));
+    };
+
+    syncHeight();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', syncHeight, { passive: true });
+      return () => window.removeEventListener('resize', syncHeight);
+    }
+
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(scrollContainer);
+    return () => observer.disconnect();
+  }, [scrollContainer]);
 
   // Reliable scroll-spy bound directly to the live scroll container
   useEffect(() => {
@@ -146,7 +184,15 @@ export function OutlinePanel({
       }
     };
 
-    const releaseSuppression = () => {
+    const releaseSuppression = (ev?: Event) => {
+      if (
+        ev &&
+        ev.type === 'pointerdown' &&
+        ev.target instanceof Node &&
+        outlineAsideRef.current?.contains(ev.target)
+      ) {
+        return;
+      }
       suppressSpyUntilRef.current = 0;
     };
 
@@ -223,6 +269,7 @@ export function OutlinePanel({
       if (!href || href.length <= 1) return;
 
       event.preventDefault();
+      event.stopPropagation();
       navigateToHeading(href.slice(1));
     },
     [navigateToHeading],
@@ -243,45 +290,49 @@ export function OutlinePanel({
       if (!href || href.length <= 1) return;
 
       event.preventDefault();
+      event.stopPropagation();
       navigateToHeading(href.slice(1));
     },
     [navigateToHeading],
   );
 
+  const stickyStyle: CSSProperties | undefined = maxHeight
+    ? { maxHeight }
+    : undefined;
+
   return (
-    <LayoutPanel
-      hasDivider
-      width={240}
-      label="文档大纲"
-      role="complementary"
-      padding={4}
-      isScrollable={false}>
-      <VStack height="100%" gap={3}>
-        <VStack gap={3}>
-          <Text type="supporting" weight="semibold" color="secondary">
-            大纲 ({headings.length})
+    <VStack
+      ref={outlineAsideRef}
+      as="aside"
+      aria-label="文档大纲"
+      gap={2}
+      className="mdkit-sticky-outline"
+      style={stickyStyle}>
+      <Text type="supporting" weight="semibold" color="secondary">
+        大纲 ({headings.length})
+      </Text>
+      <StackItem
+        ref={outlineScrollRef}
+        size="fill"
+        isScrollable
+        className="mdkit-outline-scroll">
+        {outlineItems.length === 0 ? (
+          <Text type="supporting" color="secondary">
+            当前文档尚无标题，输入 # 标题 即可自动生成大纲。
           </Text>
-          <Divider />
-        </VStack>
-        <StackItem size="fill" isScrollable>
-          {outlineItems.length === 0 ? (
-            <Text type="supporting" color="secondary">
-              当前文档尚无标题，输入 # 标题 即可自动生成大纲。
-            </Text>
-          ) : (
-            <Outline
-              ref={outlineNavRef}
-              label="文档目录大纲"
-              items={outlineItems}
-              activeId={resolvedActiveId}
-              density="compact"
-              hasScrollOnClick={false}
-              onClickCapture={handleOutlineClickCapture}
-              onKeyDownCapture={handleOutlineKeyDownCapture}
-            />
-          )}
-        </StackItem>
-      </VStack>
-    </LayoutPanel>
+        ) : (
+          <Outline
+            ref={outlineNavRef}
+            label="文档目录大纲"
+            items={outlineItems}
+            activeId={resolvedActiveId}
+            density="compact"
+            hasScrollOnClick={false}
+            onClickCapture={handleOutlineClickCapture}
+            onKeyDownCapture={handleOutlineKeyDownCapture}
+          />
+        )}
+      </StackItem>
+    </VStack>
   );
 }

@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { Theme } from '@astryxdesign/core/theme';
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { VStack, HStack } from '@astryxdesign/core/Stack';
+import { VStack, HStack, StackItem } from '@astryxdesign/core/Stack';
 import { Center } from '@astryxdesign/core/Center';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
@@ -102,11 +102,40 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [activeTab?.content],
   );
 
+  const hasOpenDocument = Boolean(activeTab && parsedDoc);
+
   // Restore last opened workspace folder on startup
   useEffect(() => {
     if (workspaceRoot) {
       void loadWorkspaceTree(workspaceRoot);
     }
+  }, []);
+
+  // Toggle [data-scrolling='true'] on any actively scrolling element so scrollbars
+  // appear light during scroll, stay hidden at rest, and darken on direct hover.
+  useEffect(() => {
+    const timers = new WeakMap<HTMLElement, number>();
+    const onAnyScroll = (event: Event) => {
+      const el = event.target;
+      if (!(el instanceof HTMLElement)) return;
+      el.dataset.scrolling = 'true';
+      const prevTimer = timers.get(el);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+      }
+      const nextTimer = window.setTimeout(() => {
+        delete el.dataset.scrolling;
+        timers.delete(el);
+      }, 800);
+      timers.set(el, nextTimer);
+    };
+    document.addEventListener('scroll', onAnyScroll, {
+      capture: true,
+      passive: true,
+    });
+    return () => {
+      document.removeEventListener('scroll', onAnyScroll, true);
+    };
   }, []);
 
   // Reset editor scroll position when switching tabs
@@ -196,8 +225,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     },
     {
       keys: 'ctrl+/',
-      onPress: () =>
-        setViewMode(viewMode === 'wysiwyg' ? 'source' : 'wysiwyg'),
+      onPress: () => {
+        const nextMode =
+          viewMode === 'wysiwyg'
+            ? 'split'
+            : viewMode === 'split'
+              ? 'source'
+              : 'wysiwyg';
+        setViewMode(nextMode);
+      },
       allowInInputs: true,
     },
     {
@@ -299,7 +335,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   };
 
   const editorCanvasStyle: CSSProperties = {
-    maxWidth: WIDTH_MAP[settings.contentWidth],
+    maxWidth: viewMode === 'split' ? '100%' : WIDTH_MAP[settings.contentWidth],
     width: '100%',
     marginInline: 'auto',
     ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
@@ -381,26 +417,14 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             ) : (
               <Layout
                 height="fill"
-                header={<EditorTabs />}
-                end={
-                  settings.showOutline && activeTab ? (
-                    <OutlinePanel
-                      headings={headings}
-                      scrollContainer={scrollContainerEl}
-                      activeTabId={activeTabId}
-                      isSourceMode={viewMode === 'source'}
-                      onSourceHeadingClick={(line) =>
-                        sourceEditorRef.current?.scrollToLine(line)
-                      }
-                    />
-                  ) : undefined
-                }
+                header={hasOpenDocument ? <EditorTabs /> : undefined}
                 content={
                   <LayoutContent
                     ref={setScrollContainerEl}
+                    className="mdkit-editor-scroll"
                     role="region"
                     label="Markdown 编辑区"
-                    padding={6}
+                    padding={4}
                     isScrollable>
                     {!activeTab || !parsedDoc ? (
                       <Center height="100%">
@@ -437,44 +461,101 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         </VStack>
                       </Center>
                     ) : (
-                      <VStack gap={4} style={editorCanvasStyle}>
-                        {viewMode === 'wysiwyg' ? (
-                          <>
-                            {settings.showFrontmatter && (
-                              <FrontmatterBar
-                                markdown={activeTab.content}
-                                onChange={handleFrontmatterChange}
+                      <HStack gap={4} vAlign="start" className="mdkit-doc-stage">
+                        <StackItem size="fill">
+                          <VStack gap={4} style={editorCanvasStyle}>
+                            {viewMode === 'wysiwyg' ? (
+                              <>
+                                {settings.showFrontmatter && (
+                                  <FrontmatterBar
+                                    markdown={activeTab.content}
+                                    onChange={handleFrontmatterChange}
+                                  />
+                                )}
+                                <MilkdownEditor
+                                  key={`${activeTab.id}:${activeTab.revision}`}
+                                  bodyMarkdown={parsedDoc.body}
+                                  filePath={activeTab.filePath}
+                                  docKey={`${activeTab.id}:${activeTab.revision}`}
+                                  isDark={isDark}
+                                  spellCheck={settings.spellCheck}
+                                  onChange={handleMilkdownBodyChange}
+                                  onHeadingsChange={setHeadings}
+                                />
+                              </>
+                            ) : viewMode === 'split' ? (
+                              <HStack
+                                gap={4}
+                                vAlign="stretch"
+                                className="mdkit-split-stage">
+                                <StackItem
+                                  size="fill"
+                                  className="mdkit-split-pane">
+                                  <SourceEditor
+                                    ref={sourceEditorRef}
+                                    value={activeTab.content}
+                                    docKey={`${activeTab.id}:${activeTab.revision}:split-source`}
+                                    isDark={isDark}
+                                    onChange={(val) =>
+                                      updateActiveContent(val, false)
+                                    }
+                                  />
+                                </StackItem>
+                                <StackItem
+                                  size="fill"
+                                  className="mdkit-split-pane mdkit-split-preview">
+                                  <VStack gap={4}>
+                                    {settings.showFrontmatter && (
+                                      <FrontmatterBar
+                                        markdown={activeTab.content}
+                                        onChange={handleFrontmatterChange}
+                                      />
+                                    )}
+                                    <MilkdownEditor
+                                      key={`${activeTab.id}:${activeTab.revision}:split-preview`}
+                                      bodyMarkdown={parsedDoc.body}
+                                      filePath={activeTab.filePath}
+                                      docKey={`${activeTab.id}:${activeTab.revision}:split-preview`}
+                                      isDark={isDark}
+                                      spellCheck={settings.spellCheck}
+                                      onChange={handleMilkdownBodyChange}
+                                      onHeadingsChange={setHeadings}
+                                    />
+                                  </VStack>
+                                </StackItem>
+                              </HStack>
+                            ) : (
+                              <SourceEditor
+                                ref={sourceEditorRef}
+                                value={activeTab.content}
+                                docKey={`${activeTab.id}:${activeTab.revision}:source`}
+                                isDark={isDark}
+                                onChange={(val) => updateActiveContent(val, false)}
+                                onHeadingsChange={setHeadings}
                               />
                             )}
-                            <MilkdownEditor
-                              key={`${activeTab.id}:${activeTab.revision}`}
-                              bodyMarkdown={parsedDoc.body}
-                              filePath={activeTab.filePath}
-                              docKey={`${activeTab.id}:${activeTab.revision}`}
-                              isDark={isDark}
-                              spellCheck={settings.spellCheck}
-                              onChange={handleMilkdownBodyChange}
-                              onHeadingsChange={setHeadings}
-                            />
-                          </>
-                        ) : (
-                          <SourceEditor
-                            ref={sourceEditorRef}
-                            value={activeTab.content}
-                            docKey={`${activeTab.id}:${activeTab.revision}:source`}
-                            isDark={isDark}
-                            onChange={(val) => updateActiveContent(val, false)}
-                            onHeadingsChange={setHeadings}
+                          </VStack>
+                        </StackItem>
+
+                        {settings.showOutline && (
+                          <OutlinePanel
+                            headings={headings}
+                            scrollContainer={scrollContainerEl}
+                            activeTabId={activeTabId}
+                            isSourceMode={viewMode === 'source'}
+                            onSourceHeadingClick={(line) =>
+                              sourceEditorRef.current?.scrollToLine(line)
+                            }
                           />
                         )}
-                      </VStack>
+                      </HStack>
                     )}
                   </LayoutContent>
                 }
               />
             )}
           </div>
-          <StatusBar />
+          {activeView === 'editor' && hasOpenDocument && <StatusBar />}
         </main>
       </div>
 
