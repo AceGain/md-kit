@@ -10,6 +10,7 @@ import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/pre
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
+import { configureTableAlignment } from '../lib/tableAlignment';
 import { renderMermaidDiagram } from '../lib/mermaidRenderer';
 import {
   openExternalLink,
@@ -254,6 +255,8 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
       },
     },
   });
+
+  crepe.editor.config(configureTableAlignment);
 
   function serializeEdit(before: ProseNode) {
     return crepe.editor.action((ctx) => {

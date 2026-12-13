@@ -1,0 +1,40 @@
+import { editorStateOptionsCtx } from '@milkdown/kit/core';
+import type { Ctx } from '@milkdown/kit/ctx';
+import { keepTableAlignPlugin } from '@milkdown/kit/preset/gfm';
+import { Plugin, type Transaction } from '@milkdown/kit/prose/state';
+import { ReplaceStep } from '@milkdown/kit/prose/transform';
+
+// A closed text replacement inside one textblock cannot change any column
+// attributes. Use each step's own input document, including during undo.
+function textOnly(tr: Transaction) {
+  return tr.steps.every((step, i) => {
+    if (!(step instanceof ReplaceStep)) return false;
+    const { slice, from, to } = step;
+    if (slice.openStart || slice.openEnd || slice.content.childCount > 1 ||
+        (slice.size && !slice.content.firstChild?.isText)) return false;
+    const start = tr.docs[i].resolve(from);
+    return start.parent.isTextblock && to <= start.end();
+  });
+}
+
+export function configureTableAlignment(ctx: Ctx) {
+  ctx.update(editorStateOptionsCtx, previous => options => {
+    const state = previous(options);
+    const key = keepTableAlignPlugin.key();
+    if (!key || !state.plugins) return state;
+    const plugins = state.plugins.map(plugin => {
+      const append = plugin.spec.appendTransaction;
+      if (plugin.spec.key !== key || !append) return plugin;
+      // Preserve plugin order, key and native repair behavior for structural
+      // changes. Never mutate the shared Milkdown plugin or other sessions.
+      return new Plugin({
+        ...plugin.spec,
+        appendTransaction(transactions, before, after) {
+          if (before.doc === after.doc || transactions.every(textOnly)) return null;
+          return append.call(this, transactions, before, after);
+        },
+      });
+    });
+    return { ...state, plugins };
+  });
+}
