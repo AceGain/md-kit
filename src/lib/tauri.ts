@@ -227,6 +227,19 @@ export async function windowToggleMaximize(): Promise<boolean> {
   return win.isMaximized();
 }
 
+export function guardWindowClose(request: () => void) {
+  if (!isTauriRuntime()) return;
+  const subscription = getCurrentWindow().onCloseRequested((event) => {
+    event.preventDefault();
+    request();
+  });
+  return () => { void subscription.then((unlisten) => unlisten()); };
+}
+
+export async function destroyWindow() {
+  if (isTauriRuntime()) await getCurrentWindow().destroy();
+}
+
 export async function windowClose(): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWindow().close();

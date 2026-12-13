@@ -11,8 +11,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
-import { useEditorStore } from '../store/useEditorStore';
-import { getFileNameFromPath, isTauriRuntime } from '../lib/tauri';
+import { dirtyTabs, finishWrites, useEditorStore } from '../store/useEditorStore';
+import { destroyWindow, getFileNameFromPath, guardWindowClose, isTauriRuntime } from '../lib/tauri';
 
 function normalizePath(p: string): string {
   return p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
@@ -29,9 +29,11 @@ export function ConfirmDialogs() {
   const [isRenaming, setIsRenaming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const tabs = useEditorStore((s) => s.tabs);
+  const [exiting, setExiting] = useState(false);
+  const pendingCloseTab = useEditorStore((s) =>
+    s.pendingCloseTabId ? s.tabs.find((t) => t.id === s.pendingCloseTabId) : undefined,
+  );
   const workspaces = useEditorStore((s) => s.workspaces);
-  const pendingCloseTabId = useEditorStore((s) => s.pendingCloseTabId);
   const pendingRemoveWorkspacePath = useEditorStore(
     (s) => s.pendingRemoveWorkspacePath,
   );
@@ -73,13 +75,34 @@ export function ConfirmDialogs() {
     setIsDeleting(false);
   }, [pendingDeleteEntry]);
 
-  const pendingCloseTab = useMemo(
-    () =>
-      pendingCloseTabId
-        ? (tabs.find((t) => t.id === pendingCloseTabId) ?? null)
-        : null,
-    [tabs, pendingCloseTabId],
-  );
+  useEffect(() => guardWindowClose(() => {
+    // Includes both the title bar and native close requests (Alt+F4).
+    dirtyTabs();
+    setExiting(true);
+  }), []);
+
+  const exitTabs = useEditorStore((s) => exiting ? s.tabs : null);
+  const unsaved = exitTabs?.filter((tab) => tab.content !== tab.savedContent) ?? [];
+
+  useEffect(() => {
+    if (!exiting || unsaved.length || isSaving) return;
+    let cancelled = false;
+    void finishWrites().then(() => {
+      if (!cancelled && !dirtyTabs().length) {
+        setExiting(false);
+        return destroyWindow();
+      }
+    }).catch((err) => {
+      setExiting(false);
+      showToast({ type: 'error', body: String(err) });
+    });
+    return () => { cancelled = true; };
+  }, [exiting, unsaved.length, isSaving, showToast, exitTabs]);
+
+  const cancel = () => {
+    setExiting(false);
+    cancelCloseTab();
+  };
 
   const pendingWorkspace = useMemo(() => {
     if (!pendingRemoveWorkspacePath) return null;
@@ -88,13 +111,25 @@ export function ConfirmDialogs() {
   }, [workspaces, pendingRemoveWorkspacePath]);
 
   const handleSaveAndClose = async () => {
-    if (!pendingCloseTab || isSaving) return;
+    if ((!exiting && !pendingCloseTab) || isSaving) return;
     setIsSaving(true);
     try {
+      if (exiting) {
+        for (const tab of dirtyTabs()) {
+          if (!await saveTabById(tab.id)) {
+            setExiting(false);
+            return;
+          }
+        }
+        await finishWrites();
+        if (dirtyTabs().length) setExiting(false);
+        return;
+      }
+      if (!pendingCloseTab) return;
       const saved = await saveTabById(pendingCloseTab.id, false);
       if (saved) {
         showToast({ body: `已保存到 ${saved}`, uniqueID: 'save-and-close' });
-        closeTab(pendingCloseTab.id);
+        useEditorStore.getState().requestCloseTab(pendingCloseTab.id);
       } else if (!isTauriRuntime()) {
         showToast({
           body: '浏览器预览模式无法写入磁盘，请通过桌面端保存或选择「不保存」关闭',
@@ -102,6 +137,7 @@ export function ConfirmDialogs() {
         });
       }
     } catch (err) {
+      setExiting(false);
       showToast({
         body: `保存失败：${err instanceof Error ? err.message : String(err)}`,
         type: 'error',
@@ -196,10 +232,10 @@ export function ConfirmDialogs() {
   return (
     <>
       <Dialog
-        isOpen={Boolean(pendingCloseTab)}
+        isOpen={exiting ? unsaved.length > 0 : Boolean(pendingCloseTab)}
         onOpenChange={(open) => {
           if (!open && !isSaving) {
-            cancelCloseTab();
+            cancel();
           }
         }}
         width={440}
@@ -207,10 +243,10 @@ export function ConfirmDialogs() {
         <Layout
           header={
             <DialogHeader
-              title="是否保存对文档的更改？"
+              title={exiting ? '退出前保存所有更改？' : '是否保存对文档的更改？'}
               onOpenChange={(open) => {
                 if (!open && !isSaving) {
-                  cancelCloseTab();
+                  cancel();
                 }
               }}
             />
@@ -218,7 +254,8 @@ export function ConfirmDialogs() {
           content={
             <LayoutContent>
               <Text type="body">
-                文档「{pendingCloseTab?.title ?? ''}」有尚未保存的更改。如果直接关闭，这些更改将会丢失。
+                文档「{exiting ? unsaved.map((tab) => tab.title).join('、') : pendingCloseTab?.title}」
+                有尚未保存的更改。如果直接关闭，这些更改将会丢失。
               </Text>
             </LayoutContent>
           }
@@ -230,7 +267,10 @@ export function ConfirmDialogs() {
                   variant="destructive"
                   isDisabled={isSaving}
                   onClick={() => {
-                    if (pendingCloseTab) {
+                    if (exiting) {
+                      setExiting(false);
+                      void destroyWindow().catch((err) => showToast({ type: 'error', body: String(err) }));
+                    } else if (pendingCloseTab) {
                       closeTab(pendingCloseTab.id);
                     }
                   }}
@@ -240,10 +280,10 @@ export function ConfirmDialogs() {
                     label="取消"
                     variant="secondary"
                     isDisabled={isSaving}
-                    onClick={cancelCloseTab}
+                    onClick={cancel}
                   />
                   <Button
-                    label="保存并关闭"
+                    label={exiting ? '全部保存并退出' : '保存并关闭'}
                     variant="primary"
                     isLoading={isSaving}
                     onClick={() => void handleSaveAndClose()}
