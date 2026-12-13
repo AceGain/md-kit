@@ -111,18 +111,6 @@ export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unk
   return '---\n' + yaml + '\n---\n' + (parsed.hasFrontmatter ? '' : '\n') + parsed.body;
 }
 
-export function composeRawMarkdown(rawYaml: string | null, body: string): string {
-  if (rawYaml === null) {
-    return body;
-  }
-  const trimmedYaml = rawYaml.trim();
-  const cleanBody = body.replace(/^\r?\n/, '');
-  if (!trimmedYaml) {
-    return `---\n---\n\n${cleanBody}`;
-  }
-  return `---\n${trimmedYaml}\n---\n\n${cleanBody}`;
-}
-
 export function extractOutlineFromParsed(
   parsed: ParsedFrontmatter,
   markdown: string,

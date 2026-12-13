@@ -40,7 +40,9 @@ export interface DocumentTab {
   content: string;
   /** Last saved raw markdown for dirty checking */
   savedContent: string;
-  /** Incremented whenever external content load / mode switch requires editor re-sync */
+  /** Editors work in LF. Restore the original separator on disk. */
+  eol: '\n' | '\r\n';
+  /** Monotonic content version, independent of the active view. */
   revision: number;
   updatedAt: number;
 }

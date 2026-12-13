@@ -1,9 +1,10 @@
-import { memo, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { memo, useEffect, useLayoutEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import {
   Compartment,
   EditorState,
   StateEffect,
   StateField,
+  Transaction,
 } from '@codemirror/state';
 import {
   Decoration,
@@ -20,6 +21,7 @@ import {
   defaultKeymap,
   history,
   historyKeymap,
+  historyField,
   indentWithTab,
 } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
@@ -30,8 +32,21 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
-import { extractOutlineFromMarkdown } from '../lib/frontmatter';
-import type { CursorInfo, OutlineHeading } from '../types/editor';
+import { registerEditor, useEditorStore } from '../store/useEditorStore';
+import type { CursorInfo } from '../types/editor';
+
+const historyFields = { history: historyField };
+const sessions = new Map<string, {
+  state: ReturnType<EditorState['toJSON']>;
+  scroll: StateEffect<unknown>;
+}>();
+
+useEditorStore.subscribe(({ tabs }, prev) => {
+  if (tabs.length >= prev.tabs.length) return;
+  for (const id of sessions.keys()) {
+    if (!tabs.some((tab) => tab.id === id)) sessions.delete(id);
+  }
+});
 
 export interface SourceEditorHandle {
   getScrollElement: () => HTMLElement | null;
@@ -47,7 +62,6 @@ export interface SourceEditorHandle {
   getTopVisibleLine: (offsetPx?: number) => number | null;
   flashLine: (line: number) => void;
   focusLine: (line: number) => void;
-  flushPendingChange: () => void;
 }
 
 interface SourceEditorProps {
@@ -58,7 +72,6 @@ interface SourceEditorProps {
   showLineNumbers: boolean;
   isCenteredLayout?: boolean;
   onChange: (nextValue: string) => void;
-  onHeadingsChange?: (headings: OutlineHeading[]) => void;
   onCursorChange?: (info: CursorInfo) => void;
   onScrollElementReady?: (el: HTMLElement | null) => void;
 }
@@ -121,7 +134,7 @@ function computeMinimalDiff(
 const baseEditorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: 'var(--mdkit-editor-font-size, 15px)',
+    fontSize: 'var(--mdkit-editor-font-size)',
     backgroundColor: 'transparent',
     color: 'var(--color-text-primary)',
   },
@@ -133,19 +146,19 @@ const baseEditorTheme = EditorView.theme({
     scrollbarGutter: 'stable',
   },
   '.cm-content': {
-    paddingBlock: '20px',
-    paddingInline: '16px',
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: 'var(--spacing-4)',
     caretColor: 'var(--color-info)',
   },
   '.cm-line': {
-    paddingInline: '2px',
+    paddingInline: 'var(--spacing-0-5)',
   },
   '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
-    borderLeftWidth: '2px',
+    borderLeftWidth: 'var(--spacing-0-5)',
     borderLeftStyle: 'solid',
     borderLeftColor: 'var(--color-info)',
-    borderRadius: '1px',
-    marginLeft: '-1px',
+    borderRadius: 'var(--border-width)',
+    marginLeft: 'calc(-1 * var(--border-width))',
   },
   '&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor .cm-selectionBackground, .cm-content ::selection':
     {
@@ -156,17 +169,17 @@ const baseEditorTheme = EditorView.theme({
   },
   '.cm-selectionMatch': {
     backgroundColor: 'color-mix(in srgb, var(--color-info) 16%, transparent)',
-    borderRadius: '2px',
+    borderRadius: 'var(--spacing-0-5)',
   },
   '.cm-gutters': {
     backgroundColor: 'transparent',
-    borderRight: '1px solid var(--color-border)',
+    borderRight: 'var(--border-width) solid var(--color-border)',
     color: 'var(--color-text-secondary)',
     userSelect: 'none',
   },
   '.cm-lineNumbers .cm-gutterElement': {
-    padding: '0 10px 0 12px',
-    minWidth: '38px',
+    padding: '0 calc(var(--spacing-2) + var(--spacing-0-5)) 0 var(--spacing-3)',
+    minWidth: '2.375rem',
   },
   '.cm-activeLineGutter': {
     backgroundColor: 'color-mix(in srgb, var(--color-info) 10%, transparent)',
@@ -180,7 +193,7 @@ const baseEditorTheme = EditorView.theme({
   },
   '.cm-tooltip': {
     backgroundColor: 'var(--color-background-popover)',
-    border: '1px solid var(--color-border)',
+    border: 'var(--border-width) solid var(--color-border)',
     color: 'var(--color-text-primary)',
   },
   '&.cm-focused': {
@@ -192,7 +205,7 @@ const lightSurfaceTheme = EditorView.theme({}, { dark: false });
 const darkSurfaceTheme = EditorView.theme(
   {
     '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
-      borderLeftWidth: '2px',
+      borderLeftWidth: 'var(--spacing-0-5)',
       borderLeftStyle: 'solid',
       borderLeftColor: 'var(--color-info)',
     },
@@ -228,22 +241,20 @@ export const SourceEditor = memo(function SourceEditor({
   showLineNumbers,
   isCenteredLayout = false,
   onChange,
-  onHeadingsChange,
   onCursorChange,
   onScrollElementReady,
 }: SourceEditorProps) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
+  const hostRef = useRef<HTMLElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineNumbersCompartmentRef = useRef<Compartment>(new Compartment());
   const themeCompartmentRef = useRef<Compartment>(new Compartment());
   const flashTimerRef = useRef<number | null>(null);
   const emitTimerRef = useRef<number | null>(null);
-  const hasPendingEmitRef = useRef(false);
+  const pendingChange = useRef<SourceEditorProps['onChange'] | null>(null);
   const isSyncingExternalRef = useRef(false);
   const lastEmittedValueRef = useRef<string>(value);
 
   const onChangeRef = useRef(onChange);
-  const onHeadingsChangeRef = useRef(onHeadingsChange);
   const onCursorChangeRef = useRef(onCursorChange);
   const onScrollElementReadyRef = useRef(onScrollElementReady);
   const initialValueRef = useRef(value);
@@ -251,7 +262,6 @@ export const SourceEditor = memo(function SourceEditor({
   const initialShowLineNumbersRef = useRef(showLineNumbers);
 
   onChangeRef.current = onChange;
-  onHeadingsChangeRef.current = onHeadingsChange;
   onCursorChangeRef.current = onCursorChange;
   onScrollElementReadyRef.current = onScrollElementReady;
   initialValueRef.current = value;
@@ -263,16 +273,14 @@ export const SourceEditor = memo(function SourceEditor({
       window.clearTimeout(emitTimerRef.current);
       emitTimerRef.current = null;
     }
-    if (!hasPendingEmitRef.current) return;
-    hasPendingEmitRef.current = false;
+    const commit = pendingChange.current;
+    if (!commit) return;
+    pendingChange.current = null;
     const view = viewRef.current;
     if (!view) return;
     const text = view.state.doc.toString();
     lastEmittedValueRef.current = text;
-    onChangeRef.current(text);
-    if (onHeadingsChangeRef.current) {
-      onHeadingsChangeRef.current(extractOutlineFromMarkdown(text));
-    }
+    commit(text);
   };
 
   useImperativeHandle(ref, () => ({
@@ -376,15 +384,15 @@ export const SourceEditor = memo(function SourceEditor({
       if (!view) return;
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
       const lineInfo = view.state.doc.line(clampedLine);
-      view.dispatch({ selection: { anchor: lineInfo.from } });
+      view.dispatch({
+        selection: { anchor: lineInfo.from },
+        effects: EditorView.scrollIntoView(lineInfo.from, { y: 'center' }),
+      });
       view.contentDOM.focus({ preventScroll: true });
-    },
-    flushPendingChange() {
-      flushEmitNow();
     },
   }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
@@ -393,75 +401,91 @@ export const SourceEditor = memo(function SourceEditor({
     lineNumbersCompartmentRef.current = lineNumbersCompartment;
     themeCompartmentRef.current = themeCompartment;
 
-    onHeadingsChangeRef.current?.(extractOutlineFromMarkdown(initialValueRef.current));
     lastEmittedValueRef.current = initialValueRef.current;
 
-    const state = EditorState.create({
-      doc: initialValueRef.current,
-      extensions: [
-        lineNumbersCompartment.of(
-          buildLineNumbersExtension(initialShowLineNumbersRef.current),
-        ),
-        drawSelection({ cursorBlinkRate: 1100 }),
-        highlightActiveLine(),
-        highlightSelectionMatches(),
-        scrollPastEnd(),
-        history(),
-        EditorView.lineWrapping,
-        markdown({ codeLanguages: languages }),
-        themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
-        baseEditorTheme,
-        flashLineField,
-        keymap.of([
-          ...defaultKeymap,
-          ...historyKeymap,
-          ...searchKeymap,
-          indentWithTab,
-        ]),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !isSyncingExternalRef.current) {
-            hasPendingEmitRef.current = true;
-            if (emitTimerRef.current !== null) {
-              window.clearTimeout(emitTimerRef.current);
-            }
-            emitTimerRef.current = window.setTimeout(() => {
-              flushEmitNow();
-            }, 140);
+    const extensions = [
+      lineNumbersCompartment.of(
+        buildLineNumbersExtension(initialShowLineNumbersRef.current),
+      ),
+      drawSelection({ cursorBlinkRate: 1100 }),
+      highlightActiveLine(),
+      highlightSelectionMatches(),
+      scrollPastEnd(),
+      history(),
+      EditorView.lineWrapping,
+      markdown({ codeLanguages: languages }),
+      themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
+      baseEditorTheme,
+      flashLineField,
+      keymap.of([
+        ...defaultKeymap,
+        ...historyKeymap,
+        ...searchKeymap,
+        indentWithTab,
+      ]),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged && !isSyncingExternalRef.current) {
+          pendingChange.current ??= onChangeRef.current;
+          if (emitTimerRef.current !== null) {
+            window.clearTimeout(emitTimerRef.current);
           }
-          if (
-            !isSyncingExternalRef.current &&
-            (update.selectionSet || update.docChanged)
-          ) {
-            const sel = update.state.selection.main;
-            const lineObj = update.state.doc.lineAt(sel.head);
-            const selectedChars = update.state.selection.ranges.reduce(
-              (sum, r) => sum + Math.abs(r.to - r.from),
-              0,
-            );
-            onCursorChangeRef.current?.({
-              line: lineObj.number,
-              column: sel.head - lineObj.from + 1,
-              selectedChars,
-            });
-          }
-        }),
-        EditorView.domEventHandlers({
-          blur: () => {
+          emitTimerRef.current = window.setTimeout(() => {
             flushEmitNow();
-          },
-        }),
-      ],
-    });
+          }, 140);
+        }
+        if (
+          !isSyncingExternalRef.current &&
+          (update.selectionSet || update.docChanged)
+        ) {
+          const sel = update.state.selection.main;
+          const lineObj = update.state.doc.lineAt(sel.head);
+          const selectedChars = update.state.selection.ranges.reduce(
+            (sum, r) => sum + Math.abs(r.to - r.from),
+            0,
+          );
+          onCursorChangeRef.current?.({
+            line: lineObj.number,
+            column: sel.head - lineObj.from + 1,
+            selectedChars,
+          });
+        }
+      }),
+      EditorView.domEventHandlers({
+        blur: () => {
+          flushEmitNow();
+        },
+      }),
+    ];
+    const saved = sessions.get(docKey);
+    sessions.delete(docKey);
+    let restoring = saved?.state.doc === initialValueRef.current ? saved : undefined;
+    const state = restoring
+      ? EditorState.fromJSON(restoring.state, { extensions }, historyFields)
+      : EditorState.create({ doc: initialValueRef.current, extensions });
 
     const view = new EditorView({
       state,
+      scrollTo: restoring?.scroll,
       parent: host,
     });
     viewRef.current = view;
+    const unregister = registerEditor(docKey, flushEmitNow);
+    const restoreFrame = requestAnimationFrame(() => { restoring = undefined; });
+    if (restoring) {
+      view.dispatch({ selection: state.selection, effects: setFlashLineEffect.of(null) });
+    }
     onScrollElementReadyRef.current?.(view.scrollDOM);
 
     return () => {
+      cancelAnimationFrame(restoreFrame);
+      unregister();
       flushEmitNow();
+      if (useEditorStore.getState().tabs.some((tab) => tab.id === docKey)) {
+        sessions.set(docKey, {
+          state: view.state.toJSON(historyFields),
+          scroll: restoring?.scroll ?? view.scrollSnapshot(),
+        });
+      }
       if (flashTimerRef.current !== null) {
         window.clearTimeout(flashTimerRef.current);
         flashTimerRef.current = null;
@@ -499,8 +523,8 @@ export const SourceEditor = memo(function SourceEditor({
   // Sync external edits (e.g. from the preview pane in split mode) using a minimal
   // diff patch so CodeMirror keeps measured line heights, selection, and scroll anchor.
   // Fast O(1) bailout when `value` came from our own keystroke emission or while typing.
-  useEffect(() => {
-    if (hasPendingEmitRef.current || value === lastEmittedValueRef.current) return;
+  useLayoutEffect(() => {
+    if (pendingChange.current || value === lastEmittedValueRef.current) return;
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
@@ -529,6 +553,7 @@ export const SourceEditor = memo(function SourceEditor({
     try {
       view.dispatch({
         changes: diff,
+        annotations: Transaction.addToHistory.of(false),
       });
     } finally {
       isSyncingExternalRef.current = false;
@@ -554,7 +579,7 @@ export const SourceEditor = memo(function SourceEditor({
   }, [value]);
 
   return (
-    <div
+    <section
       ref={hostRef}
       className="mdkit-source-host"
       data-line-numbers={showLineNumbers ? 'true' : 'false'}

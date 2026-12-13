@@ -34,31 +34,11 @@ function detectIndentSize(content: string): number {
   return 2;
 }
 
-function countNormalizedChars(content: string): number {
-  let crlfCount = 0;
-  let idx = content.indexOf('\r\n');
-  while (idx !== -1) {
-    crlfCount += 1;
-    idx = content.indexOf('\r\n', idx + 2);
-  }
-  return content.length - crlfCount;
-}
-
 function detectLanguage(title: string, filePath: string | null): string {
   const name = (filePath ?? title).toLowerCase();
   if (name.endsWith('.txt')) return '纯文本';
   if (name.endsWith('.mdx')) return 'MDX';
   return 'Markdown';
-}
-
-function detectEolLabel(content: string, filePath: string | null): string {
-  const sample = content.length > 4096 ? content.slice(0, 4096) : content;
-  if (sample.includes('\r\n')) return 'Windows (CRLF)';
-  if (!filePath && typeof navigator !== 'undefined') {
-    const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`;
-    if (/win/i.test(ua)) return 'Windows (CRLF)';
-  }
-  return 'Unix (LF)';
 }
 
 export const StatusBar = memo(function StatusBar() {
@@ -85,12 +65,12 @@ export const StatusBar = memo(function StatusBar() {
       };
     }
     return {
-      totalChars: countNormalizedChars(activeTab.content),
+      totalChars: activeTab.content.length,
       indentSize: detectIndentSize(activeTab.content),
       language: detectLanguage(activeTab.title, activeTab.filePath),
-      eolLabel: detectEolLabel(activeTab.content, activeTab.filePath),
+      eolLabel: activeTab.eol === '\r\n' ? 'Windows (CRLF)' : 'Unix (LF)',
     };
-  }, [activeTab?.content, activeTab?.title, activeTab?.filePath]);
+  }, [activeTab?.content, activeTab?.title, activeTab?.filePath, activeTab?.eol]);
 
   const activeWorkspace = useMemo(() => {
     if (!activeTab || workspaces.length === 0) return null;
@@ -130,10 +110,10 @@ export const StatusBar = memo(function StatusBar() {
         <HStack gap={1.5} vAlign="center" style={{ minWidth: 0 }}>
           <StatusDot
             variant={isDirty ? 'accent' : 'success'}
-            label={isDirty ? '有未保存更改' : '已保存'}
+            label={isDirty ? '有未保存更改' : activeTab.filePath ? '已保存' : '无更改'}
           />
           <Text type="supporting" color="secondary" maxLines={1}>
-            {activeTab.filePath ?? `${activeTab.title}（未保存草稿）`}
+            {activeTab.filePath ?? `${activeTab.title}（未关联文件）`}
           </Text>
         </HStack>
       </HStack>

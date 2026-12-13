@@ -1,31 +1,11 @@
 import { parseFrontmatter, type ParsedFrontmatter } from './frontmatter';
 import type { OutlineHeading } from '../types/editor';
 
-export type MarkdownBlockKind =
-  | 'heading'
-  | 'code'
-  | 'table'
-  | 'blockquote'
-  | 'list'
-  | 'hr'
-  | 'math'
-  | 'paragraph';
+import { parseBlocks, type MarkdownBlockRange, type MarkdownBlockKind, type ParsedMarkdownBlocks } from './markdownBlocks';
+export type { ParsedMarkdownBlocks } from './markdownBlocks';
 
-export interface MarkdownBlockRange {
-  kind: MarkdownBlockKind;
-  /** 1-based line number in full raw markdown */
-  startLine: number;
-  /** 1-based inclusive end line in full raw markdown */
-  endLine: number;
-  /** 0-based index among headings (matches extractOutlineFromMarkdown order) */
-  headingIndex?: number;
-}
-
-export interface ParsedMarkdownBlocks {
-  hasFrontmatter: boolean;
-  /** 1-based line where the markdown body begins */
-  bodyStartLine: number;
-  blocks: MarkdownBlockRange[];
+export function extractMarkdownTopLevelBlocks(raw: string, parsed?: ParsedFrontmatter | null) {
+  return parseBlocks(raw, parsed ?? parseFrontmatter(raw));
 }
 
 export interface ScrollAnchor {
@@ -36,284 +16,38 @@ export interface ScrollAnchor {
 }
 
 export const ALIGN_TOP_MARGIN = 24;
-const HEADING_REGEX = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
-const FENCE_REGEX = /^\s*(`{3,}|~{3,})/;
-const HR_REGEX = /^\s*(?:[-*_]\s*){3,}$/;
-const LIST_ITEM_REGEX = /^\s*(?:[-*+]|\d+[.)])\s+/;
-const TABLE_SEP_REGEX = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
-const LINK_REF_REGEX = /^\s*\[[^\]]+\]:\s+\S+/;
-
 export const PREVIEW_HEADING_SELECTOR =
   '.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6';
 
-function hasHeadingText(raw: string): boolean {
-  const cleaned = raw
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[`*_~]/g, '')
-    .trim();
-  return cleaned.length > 0;
-}
-
-function isTableStart(lines: string[], idx: number): boolean {
-  if (idx + 1 >= lines.length) return false;
-  const header = lines[idx];
-  const sep = lines[idx + 1];
-  return header.includes('|') && sep.includes('-') && TABLE_SEP_REGEX.test(sep);
-}
-
-/**
- * Extracts top-level Markdown blocks with 1-based line ranges matching the raw
- * document (accounting for optional YAML frontmatter offset).
- */
-export function extractMarkdownTopLevelBlocks(
-  rawMarkdown: string,
-  preParsed?: ParsedFrontmatter | null,
-): ParsedMarkdownBlocks {
-  const { body, hasFrontmatter } = preParsed ?? parseFrontmatter(rawMarkdown);
-  const rawLines = rawMarkdown.split(/\r?\n/);
-  const bodyLines = body.split(/\r?\n/);
-  const lineOffset = hasFrontmatter
-    ? Math.max(0, rawLines.length - bodyLines.length)
-    : 0;
-
-  const blocks: MarkdownBlockRange[] = [];
-  let headingIdx = 0;
-  let i = 0;
-
-  while (i < bodyLines.length) {
-    const line = bodyLines[i];
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-
-    // Skip single or multi-line HTML comments (not rendered as visible blocks)
-    if (/^\s*<!--/.test(line)) {
-      const start = i;
-      if (!line.includes('-->')) {
-        i += 1;
-        while (i < bodyLines.length && !bodyLines[i].includes('-->')) {
-          i += 1;
-        }
-      }
-      i = Math.min(bodyLines.length, Math.max(start + 1, i + 1));
-      continue;
-    }
-
-    // Skip link reference definitions ([ref]: https://...)
-    if (LINK_REF_REGEX.test(line)) {
-      i += 1;
-      continue;
-    }
-
-    // Fenced code block (including Mermaid diagrams)
-    const fenceMatch = line.match(FENCE_REGEX);
-    if (fenceMatch) {
-      const start = i;
-      const fenceChar = fenceMatch[1][0];
-      const fenceLen = fenceMatch[1].length;
-      i += 1;
-      while (i < bodyLines.length) {
-        const closeMatch = bodyLines[i].match(FENCE_REGEX);
-        if (
-          closeMatch &&
-          closeMatch[1][0] === fenceChar &&
-          closeMatch[1].length >= fenceLen
-        ) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      blocks.push({
-        kind: 'code',
-        startLine: lineOffset + start + 1,
-        endLine: lineOffset + Math.max(start, i - 1) + 1,
-      });
-      continue;
-    }
-
-    // Display LaTeX math block ($$ ... $$)
-    if (/^\s*\$\$/.test(line)) {
-      const start = i;
-      const trimmed = line.trim();
-      if (trimmed.length > 2 && trimmed.endsWith('$$')) {
-        i += 1;
-      } else {
-        i += 1;
-        while (i < bodyLines.length) {
-          if (/^\s*\$\$\s*$/.test(bodyLines[i])) {
-            i += 1;
-            break;
-          }
-          i += 1;
-        }
-      }
-      blocks.push({
-        kind: 'math',
-        startLine: lineOffset + start + 1,
-        endLine: lineOffset + Math.max(start, i - 1) + 1,
-      });
-      continue;
-    }
-
-    // ATX Heading
-    const headingMatch = line.match(HEADING_REGEX);
-    if (headingMatch && hasHeadingText(headingMatch[2])) {
-      blocks.push({
-        kind: 'heading',
-        startLine: lineOffset + i + 1,
-        endLine: lineOffset + i + 1,
-        headingIndex: headingIdx,
-      });
-      headingIdx += 1;
-      i += 1;
-      continue;
-    }
-
-    // Horizontal rule
-    if (HR_REGEX.test(line)) {
-      blocks.push({
-        kind: 'hr',
-        startLine: lineOffset + i + 1,
-        endLine: lineOffset + i + 1,
-      });
-      i += 1;
-      continue;
-    }
-
-    // GFM Table
-    if (isTableStart(bodyLines, i)) {
-      const start = i;
-      i += 2;
-      while (
-        i < bodyLines.length &&
-        bodyLines[i].trim() &&
-        bodyLines[i].includes('|')
-      ) {
-        i += 1;
-      }
-      blocks.push({
-        kind: 'table',
-        startLine: lineOffset + start + 1,
-        endLine: lineOffset + i,
-      });
-      continue;
-    }
-
-    // Blockquote
-    if (/^\s*>/.test(line)) {
-      const start = i;
-      i += 1;
-      while (i < bodyLines.length) {
-        const curr = bodyLines[i];
-        if (!curr.trim()) break;
-        if (
-          /^\s*>/.test(curr) ||
-          (!HEADING_REGEX.test(curr) &&
-            !FENCE_REGEX.test(curr) &&
-            !HR_REGEX.test(curr) &&
-            !LIST_ITEM_REGEX.test(curr))
-        ) {
-          i += 1;
-        } else {
-          break;
-        }
-      }
-      blocks.push({
-        kind: 'blockquote',
-        startLine: lineOffset + start + 1,
-        endLine: lineOffset + i,
-      });
-      continue;
-    }
-
-    // Ordered / unordered list (including loose lists separated by single blank line)
-    if (LIST_ITEM_REGEX.test(line)) {
-      const start = i;
-      let lastContentLine = i;
-      i += 1;
-      while (i < bodyLines.length) {
-        const curr = bodyLines[i];
-        if (!curr.trim()) {
-          // Peek ahead: if next non-blank line continues the list or is indented, keep consuming
-          let next = i + 1;
-          while (next < bodyLines.length && !bodyLines[next].trim()) {
-            next += 1;
-          }
-          if (
-            next < bodyLines.length &&
-            (LIST_ITEM_REGEX.test(bodyLines[next]) ||
-              /^\s{2,}\S/.test(bodyLines[next]))
-          ) {
-            i = next;
-            lastContentLine = i;
-            i += 1;
-            continue;
-          }
-          break;
-        }
-        if (
-          LIST_ITEM_REGEX.test(curr) ||
-          /^\s{2,}\S/.test(curr) ||
-          (!HEADING_REGEX.test(curr) &&
-            !FENCE_REGEX.test(curr) &&
-            !HR_REGEX.test(curr) &&
-            !/^\s*>/.test(curr) &&
-            !isTableStart(bodyLines, i))
-        ) {
-          lastContentLine = i;
-          i += 1;
-        } else {
-          break;
-        }
-      }
-      blocks.push({
-        kind: 'list',
-        startLine: lineOffset + start + 1,
-        endLine: lineOffset + lastContentLine + 1,
-      });
-      continue;
-    }
-
-    // Default: Paragraph
-    const start = i;
-    i += 1;
-    while (i < bodyLines.length) {
-      const curr = bodyLines[i];
-      if (!curr.trim()) break;
-      if (
-        HEADING_REGEX.test(curr) ||
-        FENCE_REGEX.test(curr) ||
-        /^\s*\$\$/.test(curr) ||
-        HR_REGEX.test(curr) ||
-        /^\s*>/.test(curr) ||
-        LIST_ITEM_REGEX.test(curr) ||
-        isTableStart(bodyLines, i)
-      ) {
-        break;
-      }
-      i += 1;
-    }
-    blocks.push({
-      kind: 'paragraph',
-      startLine: lineOffset + start + 1,
-      endLine: lineOffset + i,
-    });
+// Match by level, visible text and occurrence. An unrendered heading must
+// never shift the source line of every subsequent outline entry.
+function matchHeadings(headings: OutlineHeading[], elements: HTMLElement[]) {
+  const groups = new Map<string, number[]>();
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    const label = el.textContent?.trim().replace(/\s+/g, ' ');
+    const key = el.tagName + label;
+    const group = groups.get(key) ?? [];
+    group.push(i);
+    groups.set(key, group);
   }
-
-  return {
-    hasFrontmatter,
-    bodyStartLine: lineOffset + 1,
-    blocks,
-  };
+  let last = -1;
+  return headings.map(({ level, label }) => {
+    const group = groups.get('H' + level + label);
+    while (group?.length) {
+      const i = group.pop()!;
+      if (i > last) {
+        last = i;
+        return elements[i];
+      }
+    }
+    return null;
+  });
 }
 
 interface PreviewDomBlock {
   el: HTMLElement;
   kind: MarkdownBlockKind;
-  headingIndex?: number;
 }
 
 function classifyPreviewElement(el: HTMLElement): MarkdownBlockKind {
@@ -335,7 +69,6 @@ function classifyPreviewElement(el: HTMLElement): MarkdownBlockKind {
 
 function collectPreviewBlocks(proseEl: HTMLElement): PreviewDomBlock[] {
   const result: PreviewDomBlock[] = [];
-  let headingIdx = 0;
 
   for (const child of Array.from(proseEl.children)) {
     if (!(child instanceof HTMLElement)) continue;
@@ -356,8 +89,7 @@ function collectPreviewBlocks(proseEl: HTMLElement): PreviewDomBlock[] {
     if (kind === 'heading') {
       const label = (child.textContent || '').trim();
       if (label) {
-        result.push({ el: child, kind, headingIndex: headingIdx });
-        headingIdx += 1;
+        result.push({ el: child, kind });
       }
       continue;
     }
@@ -518,20 +250,19 @@ export function buildHybridSyncAnchors({
   const srcBlocks = parsedBlocks.blocks;
   const prevBlocks = collectPreviewBlocks(proseEl);
 
+  const matches = matchHeadings(parsedBlocks.headings,
+    prevBlocks.filter((b) => b.kind === 'heading').map((b) => b.el));
+  const previewIndices = new Map(prevBlocks.map((b, i) => [b.el, i]));
   const srcHeadingPositions: number[] = [];
-  srcBlocks.forEach((b, idx) => {
-    if (b.kind === 'heading') srcHeadingPositions.push(idx);
-  });
-
   const prevHeadingPositions: number[] = [];
-  prevBlocks.forEach((b, idx) => {
-    if (b.kind === 'heading') prevHeadingPositions.push(idx);
+  srcBlocks.forEach((block, i) => {
+    if (block.headingIndex == null) return;
+    const el = matches[block.headingIndex];
+    if (!el) return;
+    srcHeadingPositions.push(i);
+    prevHeadingPositions.push(previewIndices.get(el)!);
   });
-
-  const pinnedHeadingCount = Math.min(
-    srcHeadingPositions.length,
-    prevHeadingPositions.length,
-  );
+  const pinnedHeadingCount = srcHeadingPositions.length;
 
   const pushBlockPair = (srcB: MarkdownBlockRange, prevB: PreviewDomBlock) => {
     const prevTop = toPrevTop(prevB.el);
@@ -633,12 +364,11 @@ export function buildPreviewHeadingOffsets(
   const containerRect = previewScrollEl.getBoundingClientRect();
   const baseOffset = previewScrollEl.scrollTop - containerRect.top;
   const offsets: CachedHeadingOffset[] = [];
+  const matches = matchHeadings(headings, Array.from(allEls));
 
   for (let i = 0; i < headings.length; i += 1) {
     const h = headings[i];
-    const byId = document.getElementById(h.id);
-    const el =
-      byId && previewScrollEl.contains(byId) ? byId : (allEls[i] ?? null);
+    const el = matches[i];
     if (!el) continue;
     offsets.push({
       id: h.id,
@@ -676,16 +406,12 @@ export function findActiveHeadingIdByOffset(
 }
 
 export function resolvePreviewHeadingElement(
-  headingId: string,
+  headings: OutlineHeading[],
   index: number,
   container: HTMLElement,
 ): HTMLElement | null {
-  const byId = document.getElementById(headingId);
-  if (byId && container.contains(byId)) {
-    return byId;
-  }
   const all = container.querySelectorAll<HTMLElement>(PREVIEW_HEADING_SELECTOR);
-  return all[index] ?? null;
+  return matchHeadings(headings, Array.from(all))[index] ?? null;
 }
 
 export function computePreviewHeadingScrollTop(

@@ -64,7 +64,7 @@ export async function readTextFile(path: string): Promise<string> {
 }
 
 export async function writeTextFile(path: string, content: string): Promise<void> {
-  if (!isTauriRuntime()) return;
+  if (!isTauriRuntime()) throw new Error('浏览器预览模式无法写入磁盘');
   await invoke<void>('write_text_file', { path, content });
 }
 

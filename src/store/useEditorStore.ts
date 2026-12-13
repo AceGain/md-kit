@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { WELCOME_MARKDOWN } from '../lib/sampleDoc';
+import { WELCOME_MARKDOWN } from '../lib/sampleDoc.ts';
 import {
   copyEntryTo,
   createDirectory,
@@ -16,13 +16,12 @@ import {
   saveMarkdownFileDialog,
   searchWorkspaceFiles,
   writeTextFile,
-} from '../lib/tauri';
+} from '../lib/tauri.ts';
 import type {
   AppSettings,
   CursorInfo,
   DocumentTab,
   EditorViewMode,
-  OutlineHeading,
   RecentFile,
   RecentSortOrder,
   SearchHit,
@@ -230,12 +229,40 @@ function createWelcomeTab(): DocumentTab {
     filePath: null,
     content: WELCOME_MARKDOWN,
     savedContent: WELCOME_MARKDOWN,
+    eol: '\n',
     revision: 0,
     updatedAt: Date.now(),
   };
 }
 
 let tabCounter = 1;
+const writes = new Map<string, Promise<string | null>>();
+const flushers = new Map<string, Set<() => void>>();
+
+export function registerEditor(tabId: string, flush: () => void) {
+  const editors = flushers.get(tabId) ?? new Set();
+  editors.add(flush);
+  flushers.set(tabId, editors);
+  return () => {
+    editors.delete(flush);
+    if (!editors.size) flushers.delete(tabId);
+  };
+}
+
+export function flushEditors(tabId?: string | null) {
+  if (!tabId) return;
+  flushers.get(tabId)?.forEach((flush) => flush());
+}
+
+export function dirtyTabs() {
+  const state = useEditorStore.getState();
+  flushEditors(state.activeTabId);
+  return useEditorStore.getState().tabs.filter((t) => t.content !== t.savedContent);
+}
+
+export async function finishWrites() {
+  while (writes.size) await Promise.all([...writes.values()]);
+}
 
 interface EditorStore {
   tabs: DocumentTab[];
@@ -248,7 +275,6 @@ interface EditorStore {
   workspaceSortOrder: WorkspaceSortOrder;
   recentFiles: RecentFile[];
   recentSortOrder: RecentSortOrder;
-  headings: OutlineHeading[];
   activeHeadingId: string;
   cursorInfo: CursorInfo;
   searchQuery: string;
@@ -287,7 +313,7 @@ interface EditorStore {
   closeTab: (tabId: string) => void;
   requestCloseTab: (tabId: string) => void;
   cancelCloseTab: () => void;
-  updateActiveContent: (content: string, bumpRevision?: boolean) => void;
+  updateTabContent: (tabId: string, content: string, revision: number) => void;
   openFileByPath: (filePath: string) => Promise<void>;
   openFileViaDialog: () => Promise<string | null>;
   saveTabById: (tabId: string, forceSaveAs?: boolean) => Promise<string | null>;
@@ -359,7 +385,6 @@ interface EditorStore {
   setActiveView: (view: 'editor' | 'settings') => void;
   setActiveSettingsSection: (section: SettingsSection) => void;
   setSettingsSearchQuery: (query: string) => void;
-  setHeadings: (headings: OutlineHeading[]) => void;
   setActiveHeadingId: (id: string) => void;
   setCursorInfo: (info: CursorInfo) => void;
 
@@ -381,7 +406,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   workspaceSortOrder: loadStoredWorkspaceSort(),
   recentFiles: loadStoredRecent(),
   recentSortOrder: loadStoredRecentSort(),
-  headings: [],
   activeHeadingId: '',
   cursorInfo: { line: 1, column: 1, selectedChars: 0 },
   searchQuery: '',
@@ -400,6 +424,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   settings: loadStoredSettings(),
 
   createNewTab: () => {
+    flushEditors(get().activeTabId);
     const num = ++tabCounter;
     const content = `---\ntitle: 未命名文档 ${num}\ndate: ${new Date().toISOString().slice(0, 10)}\ntags:\n  - 笔记\n---\n\n# 未命名文档 ${num}\n\n`;
     const tab: DocumentTab = {
@@ -408,6 +433,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       filePath: null,
       content,
       savedContent: '',
+      eol: '\n',
       revision: 0,
       updatedAt: Date.now(),
     };
@@ -420,6 +446,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   selectTab: (tabId) => {
+    flushEditors(get().activeTabId);
     set({
       activeTabId: tabId,
       activeView: 'editor',
@@ -444,7 +471,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return {
         tabs: nextTabs,
         activeTabId: nextActiveId,
-        headings: nextActiveId ? state.headings : [],
         pendingCloseTabId:
           state.pendingCloseTabId === tabId ? null : state.pendingCloseTabId,
       };
@@ -452,10 +478,17 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   requestCloseTab: (tabId) => {
+    flushEditors(tabId);
     const tab = get().tabs.find((t) => t.id === tabId);
     if (!tab) return;
     if (tab.content !== tab.savedContent) {
       set({ pendingCloseTabId: tabId });
+      return;
+    }
+    const pending = writes.get(tabId);
+    if (pending) {
+      // The user may have undone an edit while that edit was still being written.
+      void pending.then(() => get().requestCloseTab(tabId), () => {});
       return;
     }
     get().closeTab(tabId);
@@ -465,31 +498,40 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({ pendingCloseTabId: null });
   },
 
-  updateActiveContent: (content, bumpRevision = false) => {
-    const { activeTabId } = get();
-    if (!activeTabId) return;
-    set((state) => ({
-      tabs: state.tabs.map((tab) =>
-        tab.id === activeTabId
-          ? {
-              ...tab,
-              content,
-              revision: bumpRevision ? tab.revision + 1 : tab.revision,
-              updatedAt: Date.now(),
-            }
-          : tab,
-      ),
-    }));
+  updateTabContent: (tabId, content, revision) => {
+    set((state) => {
+      const current = state.tabs.find((tab) => tab.id === tabId);
+      if (!current || current.revision !== revision || current.content === content) {
+        return state;
+      }
+      return {
+        tabs: state.tabs.map((tab) =>
+          tab === current
+            ? { ...tab, content, revision: revision + 1, updatedAt: Date.now() }
+            : tab,
+        ),
+      };
+    });
   },
 
   openFileByPath: async (filePath) => {
-    const existing = get().tabs.find((t) => t.filePath === filePath);
+    const findOpen = () => get().tabs.find((t) =>
+      t.filePath && normalizeFsPath(t.filePath) === normalizeFsPath(filePath),
+    );
+    const existing = findOpen();
     if (existing) {
-      set({ activeTabId: existing.id, activeView: 'editor' });
+      get().selectTab(existing.id);
       return;
     }
 
-    const content = await readTextFile(filePath);
+    const raw = await readTextFile(filePath);
+    const openedDuringRead = findOpen();
+    if (openedDuringRead) {
+      get().selectTab(openedDuringRead.id);
+      return;
+    }
+    flushEditors(get().activeTabId);
+    const content = raw.replace(/\r\n/g, '\n');
     const name = getFileNameFromPath(filePath);
     const tab: DocumentTab = {
       id: `tab-${Date.now()}-${++tabCounter}`,
@@ -497,6 +539,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       filePath,
       content,
       savedContent: content,
+      eol: raw.includes('\r\n') ? '\r\n' : '\n',
       revision: 1,
       updatedAt: Date.now(),
     };
@@ -528,53 +571,64 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   saveTabById: async (tabId, forceSaveAs = false) => {
-    const { tabs } = get();
-    const targetTab = tabs.find((t) => t.id === tabId);
-    if (!targetTab) return null;
+    flushEditors(tabId);
+    const snapshot = get().tabs.find((tab) => tab.id === tabId);
+    if (!snapshot) return null;
 
-    let targetPath = forceSaveAs ? null : targetTab.filePath;
-    if (!targetPath) {
-      targetPath = await saveMarkdownFileDialog(targetTab.title || 'Untitled.md');
-      if (!targetPath) return null;
-    }
-
-    await writeTextFile(targetPath, targetTab.content);
-    const nextTitle = getFileNameFromPath(targetPath);
-
-    set((state) => {
-      const nextRecent: RecentFile[] = [
-        { path: targetPath!, name: nextTitle, openedAt: Date.now() },
-        ...state.recentFiles.filter((r) => r.path !== targetPath),
-      ].slice(0, 15);
-      try {
-        localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
-      } catch {
-        // ignore
+    // Serialize writes per document. A queued save follows a successful Save As
+    // but always writes the text captured at the time of the request.
+    const previous = writes.get(tabId);
+    const write = async () => {
+      if (previous) await previous.catch(() => null);
+      const current = get().tabs.find((tab) => tab.id === tabId);
+      if (!current) return null;
+      const path = (!forceSaveAs && current.filePath) ||
+        await saveMarkdownFileDialog(current.title || 'Untitled.md');
+      if (!path) return null;
+      if (get().tabs.some((tab) => tab.id !== tabId && tab.filePath &&
+          normalizeFsPath(tab.filePath) === normalizeFsPath(path))) {
+        throw new Error('目标文件已在其他标签中打开');
       }
-      return {
-        tabs: state.tabs.map((tab) =>
-          tab.id === targetTab.id
-            ? {
-                ...tab,
-                title: nextTitle,
-                filePath: targetPath,
-                savedContent: tab.content,
-              }
-            : tab,
-        ),
-        recentFiles: nextRecent,
-      };
-    });
 
-    const normalizedTarget = normalizeFsPath(targetPath);
-    const matchingWorkspace = get().workspaces.find((ws) =>
-      normalizedTarget.startsWith(normalizeFsPath(ws.path)),
-    );
-    if (matchingWorkspace) {
-      await get().refreshWorkspaceTree(matchingWorkspace.path);
+      const text = snapshot.eol === '\r\n'
+        ? snapshot.content.replace(/\n/g, '\r\n')
+        : snapshot.content;
+      await writeTextFile(path, text);
+      const name = getFileNameFromPath(path);
+      set((state) => {
+        const recentFiles = [
+          { path, name, openedAt: Date.now() },
+          ...state.recentFiles.filter((file) => file.path !== path),
+        ].slice(0, 15);
+        try {
+          localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(recentFiles));
+        } catch {
+          // A storage quota error does not invalidate the disk write.
+        }
+        return {
+          tabs: state.tabs.map((tab) =>
+            tab.id === tabId && tab.filePath === current.filePath
+              ? { ...tab, title: name, filePath: path, savedContent: snapshot.content }
+              : tab,
+          ),
+          recentFiles,
+        };
+      });
+
+      if (current.filePath !== path) {
+        await Promise.all(get().workspaces
+          .filter((ws) => isSameOrInsidePath(path, ws.path))
+          .map((ws) => get().refreshWorkspaceTree(ws.path)));
+      }
+      return path;
+    };
+    const pending = write();
+    writes.set(tabId, pending);
+    try {
+      return await pending;
+    } finally {
+      if (writes.get(tabId) === pending) writes.delete(tabId);
     }
-
-    return targetPath;
   },
 
   saveActiveFile: async (forceSaveAs = false) => {
@@ -729,7 +783,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return {
         tabs: nextTabs,
         activeTabId: nextActiveId,
-        headings: nextActiveId ? state.headings : [],
         recentFiles: nextRecent,
         pendingDeleteEntry: null,
       };
@@ -942,29 +995,25 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({ workspaceSortOrder: order });
   },
 
-  setViewMode: (mode) => {
-    set((state) => ({
-      viewMode: mode,
-      tabs: state.tabs.map((tab) =>
-        tab.id === state.activeTabId
-          ? { ...tab, revision: tab.revision + 1 }
-          : tab,
-      ),
-    }));
+  setViewMode: (viewMode) => {
+    flushEditors(get().activeTabId);
+    set({ viewMode });
   },
 
-  setActiveView: (view) =>
+  setActiveView: (view) => {
+    flushEditors(get().activeTabId);
     set((state) => ({
       activeView: view,
       settingsSearchQuery: view === 'editor' ? '' : state.settingsSearchQuery,
-    })),
+    }));
+  },
 
-  setActiveSettingsSection: (section) =>
-    set({ activeSettingsSection: section, activeView: 'settings' }),
+  setActiveSettingsSection: (section) => {
+    flushEditors(get().activeTabId);
+    set({ activeSettingsSection: section, activeView: 'settings' });
+  },
 
   setSettingsSearchQuery: (query) => set({ settingsSearchQuery: query }),
-
-  setHeadings: (headings) => set({ headings }),
 
   setActiveHeadingId: (id) =>
     set((state) =>
@@ -1018,3 +1067,37 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
   },
 }));
+
+// Keep one debounce per file. Switching tabs and unrelated UI updates leave it alone.
+export function watchAutoSave(onError: (message: string) => void) {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const sync = (state: EditorStore, prev?: EditorStore) => {
+    if (state.tabs === prev?.tabs && state.settings.autoSave === prev.settings.autoSave) return;
+    const eligible = new Set(state.settings.autoSave
+      ? state.tabs.filter((t) => t.filePath && t.content !== t.savedContent).map((t) => t.id)
+      : []);
+    for (const [id, timer] of timers) {
+      if (!eligible.has(id)) {
+        clearTimeout(timer);
+        timers.delete(id);
+      }
+    }
+    const unchanged = new Set(prev?.settings.autoSave ? prev.tabs : []);
+    for (const tab of state.tabs) {
+      if (!eligible.has(tab.id) || unchanged.has(tab)) continue;
+      clearTimeout(timers.get(tab.id));
+      timers.set(tab.id, setTimeout(() => {
+        timers.delete(tab.id);
+        void useEditorStore.getState().saveTabById(tab.id).catch((err) => onError(
+          '自动保存「' + tab.title + '」失败，' + String(err),
+        ));
+      }, 1500));
+    }
+  };
+  sync(useEditorStore.getState());
+  const unsubscribe = useEditorStore.subscribe(sync);
+  return () => {
+    unsubscribe();
+    timers.forEach(clearTimeout);
+  };
+}

@@ -33,10 +33,9 @@ import {
   SPLIT_RATIO_MAX,
   SPLIT_RATIO_MIN,
   useEditorStore,
+  watchAutoSave,
 } from './store/useEditorStore';
 import {
-  composeRawMarkdown,
-  extractOutlineFromParsed,
   parseFrontmatter,
 } from './lib/frontmatter';
 import {
@@ -59,10 +58,7 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { FrontmatterBar } from './components/FrontmatterBar';
-import {
-  MilkdownEditor,
-  type MilkdownEditorHandle,
-} from './components/MilkdownEditor';
+import { MilkdownEditor } from './components/MilkdownEditor';
 import {
   SourceEditor,
   type SourceEditorHandle,
@@ -75,9 +71,9 @@ import { StatusBar } from './components/StatusBar';
 import type { ContentWidthPreset, OutlineHeading } from './types/editor';
 
 const WIDTH_MAP: Record<ContentWidthPreset, string> = {
-  compact: '720px',
-  standard: '860px',
-  wide: '1080px',
+  compact: '45rem',
+  standard: '53.75rem',
+  wide: '67.5rem',
   full: '100%',
 };
 
@@ -107,7 +103,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     useState<HTMLElement | null>(null);
 
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
-  const milkdownEditorRef = useRef<MilkdownEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
   const splitStageRef = useRef<HTMLDivElement | null>(null);
@@ -151,7 +146,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
   const activeView = useEditorStore((s) => s.activeView);
-  const headings = useEditorStore((s) => s.headings);
+  const narrowSplit = useMediaQuery('(max-width: 70rem)', false);
   const settings = useEditorStore((s) => s.settings);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
@@ -159,14 +154,13 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const createNewTab = useEditorStore((s) => s.createNewTab);
   const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
-  const updateActiveContent = useEditorStore((s) => s.updateActiveContent);
+  const updateTabContent = useEditorStore((s) => s.updateTabContent);
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
   const loadAllWorkspaces = useEditorStore((s) => s.loadAllWorkspaces);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
   const setViewMode = useEditorStore((s) => s.setViewMode);
   const setActiveView = useEditorStore((s) => s.setActiveView);
-  const setHeadings = useEditorStore((s) => s.setHeadings);
   const setActiveHeadingId = useEditorStore((s) => s.setActiveHeadingId);
   const setCursorInfo = useEditorStore((s) => s.setCursorInfo);
   const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
@@ -187,36 +181,20 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [activeTab?.content],
   );
 
-  // Only extract source line-numbered headings when Source or Split mode needs them
-  const sourceHeadings = useMemo(
-    () =>
-      activeTab && parsedDoc && (viewMode === 'source' || viewMode === 'split')
-        ? extractOutlineFromParsed(parsedDoc, activeTab.content)
-        : [],
-    [activeTab?.content, parsedDoc, viewMode],
+  // One source of truth for the outline and source line numbers in all modes.
+  const blocks = useMemo(
+    () => activeTab && parsedDoc ? extractMarkdownTopLevelBlocks(activeTab.content, parsedDoc) : null,
+    [activeTab?.content, parsedDoc],
   );
 
-  // Merge source line numbers onto Milkdown headings in split mode so Outline
-  // clicks and scroll-spy align both Source and Preview to the exact same heading.
-  const effectiveHeadings = useMemo(() => {
-    if (viewMode === 'source') return sourceHeadings;
-    if (viewMode !== 'split') return headings;
-    if (headings.length === 0) return sourceHeadings;
-    return headings.map((h, idx) => ({
-      ...h,
-      line: h.line ?? sourceHeadings[idx]?.line,
-    }));
-  }, [viewMode, headings, sourceHeadings]);
-
+  parsedBlocksRef.current = blocks;
+  const effectiveHeadings = blocks?.headings ?? [];
   const effectiveHeadingsRef = useRef<OutlineHeading[]>(effectiveHeadings);
   effectiveHeadingsRef.current = effectiveHeadings;
   const splitScrollSyncRef = useRef(settings.splitScrollSync);
   splitScrollSyncRef.current = settings.splitScrollSync;
   const activeTabContentRef = useRef<string>(activeTab?.content ?? '');
   activeTabContentRef.current = activeTab?.content ?? '';
-  const parsedDocRef = useRef(parsedDoc);
-  parsedDocRef.current = parsedDoc;
-
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
 
   // Restore persisted workspace folders on startup
@@ -289,17 +267,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     if (
       viewMode !== 'split' ||
       !splitPreviewScrollEl ||
-      !activeTabContentRef.current
+      !parsedBlocksRef.current
     ) {
       anchorsRef.current = [{ line: 1, prev: 0 }];
       anchorsDirtyRef.current = false;
       return;
-    }
-    if (!parsedBlocksRef.current) {
-      parsedBlocksRef.current = extractMarkdownTopLevelBlocks(
-        activeTabContentRef.current,
-        parsedDocRef.current,
-      );
     }
     const totalSourceLines =
       sourceEditorRef.current?.getLineCount() ??
@@ -444,9 +416,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [computeActiveHeading],
   );
 
-  // Invalidate cached parsed blocks when document content changes in split mode
+  // Rebuild scroll anchors when the source document changes.
   useEffect(() => {
-    parsedBlocksRef.current = null;
     if (viewMode === 'split' && hasOpenDocument) {
       scheduleAnchorRebuild(false);
     }
@@ -487,7 +458,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     return () => ro.disconnect();
   }, [viewMode, scrollContainerEl, hasOpenDocument, schedulePreviewHeadingOffsetsRebuild]);
 
-  // Reset scroll positions and coordinator state when switching tabs
+  // Editor sessions own their scroll positions across tab switches.
   useEffect(() => {
     cancelJumpRef.current?.();
     cancelJumpRef.current = null;
@@ -500,9 +471,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     lastPublishedHeadingIdRef.current = '';
     setActiveHeadingId(effectiveHeadingsRef.current[0]?.id ?? '');
 
-    if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
-    if (sourceScrollEl) sourceScrollEl.scrollTop = 0;
-    if (splitPreviewScrollEl) splitPreviewScrollEl.scrollTop = 0;
   }, [
     activeTabId,
     scrollContainerEl,
@@ -920,7 +888,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
       const addPreviewTarget = (container: HTMLElement | null) => {
         if (!container) return;
-        const el = resolvePreviewHeadingElement(heading.id, index, container);
+        const el = resolvePreviewHeadingElement(effectiveHeadingsRef.current, index, container);
         if (!el) return;
         flashHeadingEl = el;
         targets.push({
@@ -1007,27 +975,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     ],
   );
 
-  // Optional auto-save for tabs bound to a local file path
-  useEffect(() => {
-    if (!settings.autoSave || !activeTab || !activeTab.filePath) return;
-    if (activeTab.content === activeTab.savedContent) return;
-    const timer = setTimeout(() => {
-      void saveActiveFile(false);
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [
-    settings.autoSave,
-    activeTab?.id,
-    activeTab?.filePath,
-    activeTab?.content,
-    activeTab?.savedContent,
-    saveActiveFile,
-  ]);
+  useEffect(() => watchAutoSave((body) => showToast({ body, type: 'error' })), [showToast]);
 
   const handleSaveShortcut = useCallback(
     (saveAs = false) => {
-      sourceEditorRef.current?.flushPendingChange();
-      milkdownEditorRef.current?.flushPendingChange();
       void saveActiveFile(saveAs)
         .then((saved) => {
           if (saved) {
@@ -1114,14 +1065,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   ]);
 
   const handleSourceChange = useCallback(
-    (val: string) => updateActiveContent(val, false),
-    [updateActiveContent],
+    (value: string) => {
+      if (activeTab) updateTabContent(activeTab.id, value, activeTab.revision);
+    },
+    [activeTab, updateTabContent],
   );
 
   const handleMilkdownBodyChange = useCallback(
     (nextBody: string) => {
-      const currentRaw = activeTabContentRef.current;
-      if (!currentRaw && !activeTabId) return;
+      if (!activeTab || !parsedDoc) return;
       if (viewMode === 'split') {
         coordinatorModeRef.current = 'user-preview';
         activeSplitPaneRef.current = 'preview';
@@ -1135,25 +1087,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           }
         }, 240);
       }
-      const current = parsedDocRef.current ?? parseFrontmatter(currentRaw);
-      const nextRaw = composeRawMarkdown(
-        current.hasFrontmatter ? current.rawYaml : null,
-        nextBody,
-      );
-      updateActiveContent(nextRaw, false);
+      const prefix = activeTab.content.slice(0, activeTab.content.length - parsedDoc.body.length);
+      const separator = prefix && !prefix.endsWith('\n') && nextBody ? '\n' : '';
+      handleSourceChange(prefix + separator + nextBody);
     },
-    [activeTabId, viewMode, updateActiveContent],
+    [activeTab, parsedDoc, viewMode, handleSourceChange],
   );
 
-  const handleFrontmatterChange = useCallback(
-    (nextFullMarkdown: string) => {
-      updateActiveContent(nextFullMarkdown, false);
-    },
-    [updateActiveContent],
-  );
-
-  // Drag handlers for the 8px gap between Left Sidebar and Main Content
-  const handleSashPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+  // Drag handlers for the gap between Left Sidebar and Main Content
+  const handleSashPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (isSidebarCollapsed || e.button !== 0) return;
     const rowEl = workspaceRowRef.current;
     const asideEl = sidebarAsideRef.current;
@@ -1176,7 +1118,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     setIsResizingSidebar(true);
   };
 
-  const handleSashPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const handleSashPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     if (!dragStartRef.current) return;
     const { startX, startWidth, contentWidth } = dragStartRef.current;
     const maxAllowed = settings.autoResizeSidebar
@@ -1199,7 +1141,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     setSidebarManualWidth(nextWidth);
   };
 
-  const handleSashPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const handleSashPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
     if (!dragStartRef.current) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -1218,7 +1160,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   };
 
   // Drag handlers for the center divider sash between Source and Preview in split mode
-  const handleSplitSashPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const handleSplitSashPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     const stageEl = splitStageRef.current;
     if (!stageEl) return;
@@ -1233,13 +1175,13 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     setIsResizingSplit(true);
   };
 
-  const handleSplitSashPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const handleSplitSashPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     if (!splitDragRef.current) return;
     const { stageLeft, stageWidth } = splitDragRef.current;
     setSplitRatio((e.clientX - stageLeft) / stageWidth);
   };
 
-  const handleSplitSashPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const handleSplitSashPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
     if (!splitDragRef.current) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -1292,7 +1234,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
 
   return (
-    <div
+    <VStack
+      gap={0}
+      height="100dvh"
       className="mdkit-shell"
       data-resizing={isResizingSidebar || isResizingSplit ? 'true' : undefined}>
       {/* Layer 1A: 顶部标题栏 */}
@@ -1300,8 +1244,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         <TitleBar />
       </header>
 
-      {/* Layer 1B: 左侧菜单栏 + 8px 渐变拖拽分割条 + 主内容区域（四周均留 8px 底层页面背景） */}
-      <div ref={workspaceRowRef} className="mdkit-workspace-row">
+      {/* Layer 1B: 左侧菜单栏、拖拽分隔条与主内容区域 */}
+      <HStack ref={workspaceRowRef} className="mdkit-workspace-row" gap={0} padding={2}>
         <aside
           ref={sidebarAsideRef}
           hidden={isSidebarCollapsed}
@@ -1311,7 +1255,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           <Sidebar />
         </aside>
 
-        <div
+        <StackItem
           hidden={isSidebarCollapsed}
           role="separator"
           aria-orientation="vertical"
@@ -1336,11 +1280,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           onPointerUp={handleSashPointerUp}
           onPointerCancel={handleSashPointerUp}
           onDoubleClick={handleSashDoubleClick}>
-          <div className="mdkit-resize-sash-line" />
-        </div>
+          <StackItem className="mdkit-resize-sash-line" />
+        </StackItem>
 
         <main className="mdkit-surface-panel mdkit-main-panel">
-          <div className="mdkit-main-body">
+          <VStack gap={0} className="mdkit-main-body">
             {activeView === 'settings' ? (
               <SettingsView />
             ) : (
@@ -1403,14 +1347,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         <StackItem
                           size="static"
                           className="mdkit-split-pane mdkit-split-source-pane"
-                          style={{ width: `calc(${splitRatio * 100}% - 4px)` }}
+                          style={{ width: `min(calc(${splitRatio * 100}% - var(--spacing-1)), 100% - 19rem)` }}
                           onFocus={() => {
                             activeSplitPaneRef.current = 'source';
                           }}>
                           <SourceEditor
+                            key={activeTab.id}
                             ref={sourceEditorRef}
                             value={activeTab.content}
-                            docKey={`${activeTab.id}:${activeTab.revision}:split-source`}
+                            docKey={activeTab.id}
                             isDark={isDark}
                             showLineNumbers={settings.showSourceLineNumbers}
                             onChange={handleSourceChange}
@@ -1419,7 +1364,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           />
                         </StackItem>
 
-                        <div
+                        <StackItem
                           role="separator"
                           aria-orientation="vertical"
                           aria-label="调节分屏源码与预览比例"
@@ -1434,8 +1379,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           onPointerUp={handleSplitSashPointerUp}
                           onPointerCancel={handleSplitSashPointerUp}
                           onDoubleClick={resetSplitRatio}>
-                          <div className="mdkit-split-sash-line" />
-                        </div>
+                          <StackItem className="mdkit-split-sash-line" />
+                        </StackItem>
 
                         <StackItem
                           ref={setSplitPreviewScrollEl}
@@ -1450,21 +1395,20 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           <VStack gap={4} className="mdkit-split-preview-inner">
                             {settings.showFrontmatter && (
                               <FrontmatterBar
+                                key={'yaml-' + activeTab.id}
                                 markdown={activeTab.content}
                                 parsedDoc={parsedDoc}
-                                onChange={handleFrontmatterChange}
+                                onChange={handleSourceChange}
                               />
                             )}
                             <MilkdownEditor
-                              ref={milkdownEditorRef}
-                              key={`${activeTab.id}:${activeTab.revision}:split-preview`}
+                              key={activeTab.id}
                               bodyMarkdown={parsedDoc.body}
                               filePath={activeTab.filePath}
-                              docKey={`${activeTab.id}:${activeTab.revision}:split-preview`}
+                              docKey={activeTab.id}
                               isDark={isDark}
                               spellCheck={settings.spellCheck}
                               onChange={handleMilkdownBodyChange}
-                              onHeadingsChange={setHeadings}
                               onCursorChange={setCursorInfo}
                               onLayoutUpdated={handlePreviewLayoutUpdated}
                             />
@@ -1476,14 +1420,14 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         className="mdkit-source-single-stage"
                         style={editorTypographyVars}>
                         <SourceEditor
+                          key={activeTab.id}
                           ref={sourceEditorRef}
                           value={activeTab.content}
-                          docKey={`${activeTab.id}:${activeTab.revision}:source`}
+                          docKey={activeTab.id}
                           isDark={isDark}
                           showLineNumbers={settings.showSourceLineNumbers}
                           isCenteredLayout={settings.contentWidth !== 'full'}
                           onChange={handleSourceChange}
-                          onHeadingsChange={setHeadings}
                           onCursorChange={setCursorInfo}
                           onScrollElementReady={setSourceScrollEl}
                         />
@@ -1492,21 +1436,20 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                       <VStack gap={4} style={editorCanvasStyle}>
                         {settings.showFrontmatter && (
                           <FrontmatterBar
+                            key={'yaml-' + activeTab.id}
                             markdown={activeTab.content}
                             parsedDoc={parsedDoc}
-                            onChange={handleFrontmatterChange}
+                            onChange={handleSourceChange}
                           />
                         )}
                         <MilkdownEditor
-                          ref={milkdownEditorRef}
-                          key={`${activeTab.id}:${activeTab.revision}`}
+                          key={activeTab.id}
                           bodyMarkdown={parsedDoc.body}
                           filePath={activeTab.filePath}
-                          docKey={`${activeTab.id}:${activeTab.revision}`}
+                          docKey={activeTab.id}
                           isDark={isDark}
                           spellCheck={settings.spellCheck}
                           onChange={handleMilkdownBodyChange}
-                          onHeadingsChange={setHeadings}
                           onCursorChange={setCursorInfo}
                           onLayoutUpdated={handlePreviewLayoutUpdated}
                         />
@@ -1515,12 +1458,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                   </LayoutContent>
                 }
                 end={
-                  hasOpenDocument && activeTab && settings.showOutline ? (
+                  hasOpenDocument && activeTab && settings.showOutline && !(viewMode === 'split' && narrowSplit) ? (
                     <LayoutPanel
                       hasDivider
                       isScrollable={false}
                       padding={3}
-                      width="clamp(200px, 20%, 300px)"
+                      width="clamp(12.5rem, 20%, 18.75rem)"
                       role="complementary"
                       label="文档大纲"
                       className="mdkit-outline-panel">
@@ -1534,15 +1477,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                 }
               />
             )}
-          </div>
+          </VStack>
           {activeView === 'editor' && hasOpenDocument && <StatusBar />}
         </main>
-      </div>
+      </HStack>
 
       {/* Layer 2: 上层浮层与临时反馈 (Dialog / CommandPalette / Toast) */}
       <SearchDialog isDark={isDark} />
       <ConfirmDialogs />
-    </div>
+    </VStack>
   );
 }
 
