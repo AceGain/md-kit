@@ -11,10 +11,10 @@ import {
   PlusIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { useEditorStore } from '../store/useEditorStore';
+import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
 
 export const EditorTabs = memo(function EditorTabs() {
-  const tabs = useEditorStore((s) => s.tabs);
+  const tabs = useEditorStore(selectTabLabels);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const selectTab = useEditorStore((s) => s.selectTab);
   const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
@@ -36,7 +36,7 @@ export const EditorTabs = memo(function EditorTabs() {
             size="sm"
             overflow="auto">
             {tabs.map((tab) => {
-              const isDirty = tab.content !== tab.savedContent;
+              const isDirty = tab.dirty;
               return (
                 <Tab
                   key={tab.id}
@@ -48,7 +48,7 @@ export const EditorTabs = memo(function EditorTabs() {
                     <HStack gap={1} vAlign="center">
                       {isDirty && <StatusDot variant="accent" label="未保存" />}
                       <Tooltip content="关闭标签页 (Ctrl+W)" placement="below">
-                        <span
+                        <StackItem
                           role="button"
                           tabIndex={0}
                           aria-label={`关闭 ${tab.title}`}
@@ -65,7 +65,7 @@ export const EditorTabs = memo(function EditorTabs() {
                             }
                           }}>
                           <Icon icon={XMarkIcon} size="xsm" />
-                        </span>
+                        </StackItem>
                       </Tooltip>
                     </HStack>
                   }

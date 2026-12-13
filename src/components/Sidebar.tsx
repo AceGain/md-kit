@@ -85,8 +85,9 @@ function compareDisplayNames(a: string, b: string): number {
 export const Sidebar = memo(function Sidebar() {
   const showToast = useToast();
 
-  const tabs = useEditorStore((s) => s.tabs);
-  const activeTabId = useEditorStore((s) => s.activeTabId);
+  const activeFilePath = useEditorStore((s) =>
+    s.tabs.find((t) => t.id === s.activeTabId)?.filePath ?? null,
+  );
   const activeView = useEditorStore((s) => s.activeView);
   const activeSettingsSection = useEditorStore((s) => s.activeSettingsSection);
   const settingsSearchQuery = useEditorStore((s) => s.settingsSearchQuery);
@@ -124,11 +125,6 @@ export const Sidebar = memo(function Sidebar() {
     (s) => s.setSettingsSearchQuery,
   );
   const resetSettings = useEditorStore((s) => s.resetSettings);
-
-  const activeFilePath = useMemo(
-    () => tabs.find((t) => t.id === activeTabId)?.filePath ?? null,
-    [tabs, activeTabId],
-  );
 
   const handleOpenPath = async (filePath: string) => {
     try {

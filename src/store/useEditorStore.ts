@@ -1117,3 +1117,18 @@ export function watchAutoSave(onError: (message: string) => void) {
     timers.forEach(clearTimeout);
   };
 }
+
+// Reuse the same metadata while edits don't affect tab labels or dirty markers.
+type TabLabel = Pick<DocumentTab, 'id' | 'title' | 'filePath'> & { dirty: boolean };
+let labels: TabLabel[] = [];
+export function selectTabLabels({ tabs }: EditorStore) {
+  if (labels.length !== tabs.length || tabs.some((tab, i) => {
+    const old = labels[i];
+    return old.id !== tab.id || old.title !== tab.title ||
+      old.filePath !== tab.filePath || old.dirty !== (tab.content !== tab.savedContent);
+  })) {
+    labels = tabs.map(({ id, title, filePath, content, savedContent }) =>
+      ({ id, title, filePath, dirty: content !== savedContent }));
+  }
+  return labels;
+}

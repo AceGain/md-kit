@@ -15,7 +15,7 @@ import {
   MagnifyingGlassIcon,
   DocumentTextIcon,
 } from '@heroicons/react/24/outline';
-import { useEditorStore } from '../store/useEditorStore';
+import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
 
 interface SearchDialogProps {
   isDark: boolean;
@@ -36,7 +36,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
   const isCommandPaletteOpen = useEditorStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
 
-  const tabs = useEditorStore((s) => s.tabs);
+  const tabs = useEditorStore(selectTabLabels);
   const recentFiles = useEditorStore((s) => s.recentFiles);
   const viewMode = useEditorStore((s) => s.viewMode);
   const settings = useEditorStore((s) => s.settings);
