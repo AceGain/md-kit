@@ -2,8 +2,11 @@ import { memo, useLayoutEffect, useRef } from 'react';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Crepe } from '@milkdown/crepe';
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
-import { editorViewCtx, markdownSourceKey, parserCtx, transactionOriginMeta } from '@milkdown/kit/core';
+import { editorViewCtx, markdownSourceKey, parserCtx, remarkCtx, serializerCtx, sourceParserCtx, transactionOriginMeta } from '@milkdown/kit/core';
+import { computeDocDiff } from '@milkdown/kit/prose';
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { setMarkdown } from '@milkdown/kit/utils';
+import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/previewMarkdown';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -45,12 +48,9 @@ function patchParagraph(crepe: Crepe, next: string, previous: string) {
     let pos = 0;
     for (let i = 0; i < index; i++) pos += state.doc.child(i).nodeSize;
     const tr = state.tr.replaceWith(pos, pos + old.nodeSize, replacement);
-    const blocks = source.blocks.map((b, i) => !b || i < index ? b : {
-      ...b, from: i === index ? b.from : b.from + delta, to: b.to + delta,
-    });
-    tr.setMeta(markdownSourceKey, {
-      source: { ...source, source: next, blocks, doc: tr.doc },
-    });
+    const updated = replaceSourceBlock(source, index, replacement, next);
+    if (!updated) return false;
+    tr.setMeta(markdownSourceKey, { source: updated });
     view.dispatch(tr.setMeta('addToHistory', false).setMeta(transactionOriginMeta, 'source'));
     return true;
   });
@@ -170,7 +170,8 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
   let ready = false;
   let syncing = false;
   let body = initial.bodyMarkdown;
-  let pending: MilkdownEditorProps['onChange'] | null = null;
+  const removedRows = new WeakMap<ProseNode, string>();
+  let pending: { commit: MilkdownEditorProps['onChange']; before: ProseNode } | null = null;
   let timer = 0;
   let scrollTop = 0;
 
@@ -254,11 +255,48 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
     },
   });
 
+  function serializeEdit(before: ProseNode) {
+    return crepe.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      const { state } = view;
+      const changes = changedBlocks(before, state.doc);
+      if (!changes) return null;
+      let source = markdownSourceKey.getState(state)?.current;
+      if (!source) return null;
+      if (source.source !== body) {
+        // A structural edit used the full serializer. Its output needs a new
+        // source map before the next block edit can use local offsets.
+        try {
+          source = ctx.get(sourceParserCtx)(body).source;
+          if (!source || computeDocDiff(before, source.doc, {
+            ignoreAttrs: { heading: ['id'] },
+          }).length) return null;
+        } catch {
+          return null;
+        }
+      }
+      // Publish offsets only if every changed block round-trips.
+      const codec = {
+        parse: ctx.get(parserCtx),
+        remark: ctx.get(remarkCtx),
+        serialize: ctx.get(serializerCtx),
+        removedRows,
+      };
+      for (const index of changes) {
+        source = patchPreviewBlock(source, before, state.doc, index, codec);
+        if (!source) return null;
+      }
+      view.dispatch(state.tr.setMeta(markdownSourceKey, { source })
+        .setMeta('addToHistory', false));
+      return source.source;
+    });
+  }
+
   function flush() {
     window.clearTimeout(timer);
     if (!pending) return;
-    const commit = pending;
-    const next = crepe.getMarkdown();
+    const { commit, before } = pending;
+    const next = serializeEdit(before) ?? crepe.getMarkdown();
     pending = null;
     if (next === body) return;
     body = next;
@@ -271,7 +309,7 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
     // markdownUpdated. Only user changes schedule serialization.
     listener.stateUpdated((_ctx, state, before) => {
       if (!ready || syncing || state.doc === before.doc) return;
-      pending ??= props.onChange;
+      pending ??= { commit: props.onChange, before: before.doc };
       window.clearTimeout(timer);
       timer = window.setTimeout(flush, 160);
     });
