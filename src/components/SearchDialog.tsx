@@ -27,6 +27,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
   const isSearchOpen = useEditorStore((s) => s.isSearchOpen);
   const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
   const searchQuery = useEditorStore((s) => s.searchQuery);
+  const setSearchQuery = useEditorStore((s) => s.setSearchQuery);
   const searchHits = useEditorStore((s) => s.searchHits);
   const isSearching = useEditorStore((s) => s.isSearching);
   const workspaces = useEditorStore((s) => s.workspaces);
@@ -51,7 +52,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
   const updateSettings = useEditorStore((s) => s.updateSettings);
 
   useEffect(() => {
-    if (!isSearchOpen) return;
+    if (!isSearchOpen || !searchQuery.trim()) return;
     const timer = setTimeout(() => {
       void runWorkspaceSearch(searchQuery);
     }, 180);
@@ -143,9 +144,11 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     if (id === 'cmd:new') createNewTab();
     else if (id === 'cmd:open-file') void openFileViaDialog();
     else if (id === 'cmd:open-folder') void openWorkspaceFolder();
-    else if (id === 'cmd:save') void saveActiveFile(false);
-    else if (id === 'cmd:save-as') void saveActiveFile(true);
-    else if (id === 'cmd:search') setSearchOpen(true);
+    else if (id === 'cmd:save' || id === 'cmd:save-as') {
+      void saveActiveFile(id === 'cmd:save-as').catch((err) =>
+        showToast({ type: 'error', body: '保存失败，' + String(err) }),
+      );
+    } else if (id === 'cmd:search') setSearchOpen(true);
     else if (id === 'cmd:mode-wysiwyg') setViewMode('wysiwyg');
     else if (id === 'cmd:mode-split') setViewMode('split');
     else if (id === 'cmd:mode-source') setViewMode('source');
@@ -171,15 +174,16 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     }
   };
 
-  const handleHitClick = async (hitPath: string) => {
-    const existingTab = tabs.find((t) => t.id === hitPath || t.filePath === hitPath);
-    if (existingTab) {
-      selectTab(existingTab.id);
-      setSearchOpen(false);
-      return;
-    }
+  const handleHitClick = async (hitPath: string, line: number) => {
     try {
-      await openFileByPath(hitPath);
+      const existing = tabs.find((t) => t.id === hitPath || t.filePath === hitPath);
+      if (existing) selectTab(existing.id);
+      else await openFileByPath(hitPath);
+      const { activeTabId, viewMode } = useEditorStore.getState();
+      if (!activeTabId) return;
+      // Line numbers refer to raw Markdown, including YAML and fenced code.
+      if (viewMode === 'wysiwyg') setViewMode('source');
+      useEditorStore.setState({ searchTarget: { tabId: activeTabId, line } });
       setSearchOpen(false);
     } catch (err) {
       showToast({
@@ -205,7 +209,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
               startIcon={MagnifyingGlassIcon}
               placeholder="输入关键字搜索 Markdown 内容…"
               value={searchQuery}
-              onChange={(val) => void runWorkspaceSearch(val)}
+              onChange={setSearchQuery}
             />
             <HStack hAlign="between" vAlign="center">
               <Text type="supporting" color="secondary">
@@ -238,7 +242,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
                       label={hit.name}
                       description={`第 ${hit.line} 行 · ${hit.snippet}`}
                       startContent={<Icon icon={DocumentTextIcon} size="sm" />}
-                      onClick={() => void handleHitClick(hit.path)}
+                      onClick={() => void handleHitClick(hit.path, hit.line)}
                     />
                   ))}
                 </List>

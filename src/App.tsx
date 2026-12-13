@@ -146,6 +146,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
   const activeView = useEditorStore((s) => s.activeView);
+  const searchTarget = useEditorStore((s) => s.searchTarget);
   const narrowSplit = useMediaQuery('(max-width: 70rem)', false);
   const settings = useEditorStore((s) => s.settings);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
@@ -976,6 +977,22 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
 
   useEffect(() => watchAutoSave((body) => showToast({ body, type: 'error' })), [showToast]);
+
+  useEffect(() => {
+    if (!searchTarget || searchTarget.tabId !== activeTabId || !sourceScrollEl) return;
+    if (sourceScrollEl !== sourceEditorRef.current?.getScrollElement()) return;
+    const frame = requestAnimationFrame(() => {
+      const editor = sourceEditorRef.current;
+      if (!editor || editor.getScrollElement() !== sourceScrollEl) return;
+      cancelJumpRef.current?.();
+      activeSplitPaneRef.current = 'source';
+      coordinatorModeRef.current = 'user-source';
+      editor.focusLine(searchTarget.line);
+      editor.flashLine(searchTarget.line);
+      useEditorStore.setState({ searchTarget: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeTabId, sourceScrollEl, searchTarget]);
 
   const handleSaveShortcut = useCallback(
     (saveAs = false) => {

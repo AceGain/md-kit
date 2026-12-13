@@ -236,6 +236,7 @@ function createWelcomeTab(): DocumentTab {
 }
 
 let tabCounter = 1;
+let searchGeneration = 0;
 const writes = new Map<string, Promise<string | null>>();
 const flushers = new Map<string, Set<() => void>>();
 
@@ -278,6 +279,7 @@ interface EditorStore {
   activeHeadingId: string;
   cursorInfo: CursorInfo;
   searchQuery: string;
+  searchTarget: { tabId: string; line: number } | null;
   searchHits: SearchHit[];
   isSearching: boolean;
   isSearchOpen: boolean;
@@ -368,6 +370,7 @@ interface EditorStore {
   moveEntryToFolder: (srcPath: string) => Promise<string | null>;
   loadAllWorkspaces: () => Promise<void>;
   refreshWorkspaceTree: (rootPath?: string) => Promise<void>;
+  setSearchQuery: (query: string) => void;
   runWorkspaceSearch: (query: string) => Promise<void>;
   setSearchOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -409,6 +412,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   activeHeadingId: '',
   cursorInfo: { line: 1, column: 1, selectedChars: 0 },
   searchQuery: '',
+  searchTarget: null,
   searchHits: [],
   isSearching: false,
   isSearchOpen: false,
@@ -877,7 +881,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
   },
 
+  setSearchQuery: (query) => {
+    searchGeneration++;
+    set({ searchQuery: query, searchHits: [], isSearching: Boolean(query.trim()) });
+  },
+
   runWorkspaceSearch: async (query) => {
+    const generation = ++searchGeneration;
     const workspaces = get().workspaces;
     set({ searchQuery: query });
     if (!query.trim()) {
@@ -918,13 +928,19 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           });
         }
       }
+      if (generation !== searchGeneration) return;
       set({ searchHits: hits.slice(0, 100), isSearching: false });
     } catch {
+      if (generation !== searchGeneration) return;
       set({ searchHits: [], isSearching: false });
     }
   },
 
-  setSearchOpen: (open) => set({ isSearchOpen: open }),
+  setSearchOpen: (open) => {
+    flushEditors(get().activeTabId);
+    searchGeneration++;
+    set({ isSearchOpen: open, isSearching: false, searchHits: [] });
+  },
   setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
   setSidebarCollapsed: (collapsed) => set({ isSidebarCollapsed: collapsed }),
   setSidebarManualWidth: (width) => {
