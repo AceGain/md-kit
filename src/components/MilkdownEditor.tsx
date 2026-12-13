@@ -164,6 +164,10 @@ interface MilkdownEditorProps {
   onLayoutUpdated?: () => void;
 }
 
+// A newly mounted scroller already starts at zero. Writing scrollTop during
+// the first layout effect forces layout before the editor has any content.
+const usedScrollers = new WeakSet<HTMLElement>();
+
 function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeof useToast>) {
   const root = document.createElement('section');
   let props = initial;
@@ -350,7 +354,10 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
     attached = true;
     host.appendChild(root);
     const scroller = host.closest<HTMLElement>('.mdkit-editor-scroll, .mdkit-split-preview-scroll');
-    if (scroller) scroller.scrollTop = scrollTop;
+    if (scroller) {
+      if (scrollTop || usedScrollers.has(scroller)) scroller.scrollTop = scrollTop;
+      usedScrollers.add(scroller);
+    }
     const unregister = registerEditor(props.docKey, flush);
     let cursorTimer = 0;
     function cursor() {

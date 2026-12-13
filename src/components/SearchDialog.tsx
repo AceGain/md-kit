@@ -193,6 +193,8 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     }
   };
 
+  if (!isSearchOpen && !isCommandPaletteOpen) return null;
+
   return (
     <>
       <Dialog isOpen={isSearchOpen} onOpenChange={setSearchOpen} width={640}>

@@ -110,6 +110,11 @@ export function ConfirmDialogs() {
     return workspaces.find((ws) => normalizePath(ws.path) === norm) ?? null;
   }, [workspaces, pendingRemoveWorkspacePath]);
 
+  // Keep the native close listener active, but don't mount hidden dialogs
+  // with autofocus fields during startup.
+  if (!exiting && !pendingCloseTab && !pendingWorkspace && !pendingCreateEntry &&
+      !pendingRenameEntry && !pendingDeleteEntry) return null;
+
   const handleSaveAndClose = async () => {
     if ((!exiting && !pendingCloseTab) || isSaving) return;
     setIsSaving(true);
