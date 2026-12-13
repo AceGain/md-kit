@@ -180,7 +180,7 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
 
   const upload = async (file: File) => {
     try {
-      return await saveUploadedImage(props.filePath, file);
+      return await saveUploadedImage(props.filePath, file, useEditorStore.getState().settings.defaultAssetsDir);
     } catch (error) {
       showToast({ type: 'error', body: '图片保存失败，' + String(error) });
       throw error;

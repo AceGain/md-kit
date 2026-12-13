@@ -226,7 +226,11 @@ fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
     if c_str == p_str {
         return true;
     }
-    let prefix = format!("{}{}", p_str.trim_end_matches(['/', '\\']), std::path::MAIN_SEPARATOR);
+    let prefix = format!(
+        "{}{}",
+        p_str.trim_end_matches(['/', '\\']),
+        std::path::MAIN_SEPARATOR
+    );
     c_str.starts_with(&prefix)
 }
 
@@ -369,7 +373,8 @@ fn normalize_path(path: &Path) -> PathBuf {
 
 #[tauri::command]
 fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, String> {
-    let trimmed = src.trim();
+    let decoded = src.replace("%20", " ");
+    let trimmed = decoded.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
     }
@@ -386,58 +391,84 @@ fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, S
     Ok(trimmed.to_string())
 }
 
+fn store_image(
+    base: &Path,
+    assets_dir: &str,
+    filename: &str,
+    bytes: &[u8],
+    draft: bool,
+) -> Result<String, String> {
+    let relative = assets_dir.trim().replace('\\', "/");
+    let mut folder = PathBuf::new();
+    for component in Path::new(&relative).components() {
+        match component {
+            Component::CurDir => continue,
+            Component::Normal(name) if !name.to_string_lossy().contains([':', '?', '#', '%']) => {
+                folder.push(name);
+            }
+            _ => return Err("图片目录必须是文档所在目录的子目录".into()),
+        }
+    }
+    if folder.as_os_str().is_empty() {
+        return Err("请指定图片子目录，例如 ./images".into());
+    }
+    if filename.is_empty()
+        || filename.starts_with('.')
+        || !filename
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err("图片文件名无效".into());
+    }
+    fs::create_dir_all(base).map_err(|e| e.to_string())?;
+    let root = base.canonicalize().map_err(|e| e.to_string())?;
+    let mut dir = base.to_path_buf();
+    for name in folder.iter() {
+        dir.push(name);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        if !dir
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            .starts_with(&root)
+        {
+            return Err("图片目录指向文档目录之外".into());
+        }
+    }
+
+    use std::io::Write;
+    let target = dir.join(filename);
+    fs::File::create_new(&target)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|e| format!("图片写入失败，{e}"))?;
+    // A draft's application-data path must still resolve after its first Save As.
+    let link = if draft {
+        target
+    } else {
+        Path::new(".").join(folder).join(filename)
+    };
+    Ok(link
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(' ', "%20"))
+}
+
 #[tauri::command]
 fn save_image_asset(
     app: tauri::AppHandle,
     doc_path: Option<String>,
+    assets_dir: String,
     filename: String,
     bytes: Vec<u8>,
 ) -> Result<String, String> {
-    let safe_name: String = filename
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let final_name = if safe_name.is_empty() {
-        "image.png".to_string()
-    } else {
-        safe_name
-    };
-
     if let Some(doc) = doc_path {
-        if let Some(parent) = Path::new(&doc).parent() {
-            let assets_dir = parent.join("assets");
-            fs::create_dir_all(&assets_dir)
-                .map_err(|e| format!("Failed to create assets directory: {e}"))?;
-            let target = assets_dir.join(&final_name);
-            fs::write(&target, bytes).map_err(|e| format!("Failed to write image: {e}"))?;
-            return Ok(format!("./assets/{final_name}"));
-        }
+        let parent = Path::new(&doc).parent().ok_or("文档路径无效")?;
+        return store_image(parent, &assets_dir, &filename, &bytes, false);
     }
-
-    let app_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to get app data dir: {e}"))?;
-    let assets_dir = app_dir.join("assets");
-    fs::create_dir_all(&assets_dir)
-        .map_err(|e| format!("Failed to create app assets directory: {e}"))?;
-    let target = assets_dir.join(&final_name);
-    fs::write(&target, bytes).map_err(|e| format!("Failed to write image: {e}"))?;
-    Ok(target.to_string_lossy().to_string())
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    store_image(&base, &assets_dir, &filename, &bytes, true)
 }
 
-fn search_dir_recursive(
-    dir: &Path,
-    query_lower: &str,
-    hits: &mut Vec<SearchHit>,
-    depth: usize,
-) {
+fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>, depth: usize) {
     if depth > 8 || hits.len() >= 100 {
         return;
     }

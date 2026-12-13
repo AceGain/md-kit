@@ -174,15 +174,14 @@ export async function resolveImageUrl(
 export async function saveUploadedImage(
   docPath: string | null,
   file: File,
+  assetsDir: string,
 ): Promise<string> {
-  const ext = file.name.includes('.')
-    ? file.name.slice(file.name.lastIndexOf('.'))
-    : '.png';
+  const ext = file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png';
   const baseName = file.name
     .replace(/\.[^.]+$/, '')
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 32);
-  const uniqueName = `${baseName || 'image'}-${Date.now()}${ext}`;
+  const uniqueName = `${baseName || 'image'}-${crypto.randomUUID()}${ext}`;
 
   if (!isTauriRuntime()) {
     return new Promise((resolve, reject) => {
@@ -197,6 +196,7 @@ export async function saveUploadedImage(
   const bytes = Array.from(new Uint8Array(buffer));
   return invoke<string>('save_image_asset', {
     docPath,
+    assetsDir,
     filename: uniqueName,
     bytes,
   });
