@@ -5,7 +5,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Token } from '@astryxdesign/core/Token';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Icon } from '@astryxdesign/core/Icon';
 import {
@@ -17,7 +16,9 @@ import {
 } from '@heroicons/react/24/outline';
 import {
   parseFrontmatter,
-  serializeFrontmatter,
+  editProperty,
+  parseProperty,
+  formatProperty,
   type ParsedFrontmatter,
 } from '../lib/frontmatter';
 
@@ -25,29 +26,6 @@ interface FrontmatterBarProps {
   markdown: string;
   parsedDoc?: ParsedFrontmatter;
   onChange: (nextMarkdown: string) => void;
-}
-
-function formatValueForInput(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map(String).join(', ');
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-
-function parseInputToValue(key: string, input: string, prev: unknown): unknown {
-  const trimmed = input.trim();
-  if (Array.isArray(prev) || key.toLowerCase() === 'tags') {
-    return trimmed
-      ? trimmed
-          .split(/[,，]/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [];
-  }
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  return input;
 }
 
 export const FrontmatterBar = memo(function FrontmatterBar({
@@ -66,33 +44,21 @@ export const FrontmatterBar = memo(function FrontmatterBar({
   );
   const entries = Object.entries(parsed.data);
 
-  const commitData = (nextData: Record<string, unknown> | null) => {
-    const nextMarkdown = serializeFrontmatter(nextData, parsed.body);
-    onChange(nextMarkdown);
-  };
-
-  const handleUpdateField = (key: string, nextStr: string) => {
-    const nextData = {
-      ...parsed.data,
-      [key]: parseInputToValue(key, nextStr, parsed.data[key]),
-    };
-    commitData(nextData);
-  };
-
-  const handleDeleteField = (key: string) => {
-    const nextData = { ...parsed.data };
-    delete nextData[key];
-    commitData(Object.keys(nextData).length > 0 ? nextData : null);
+  const [draft, setDraft] = useState<{ key: string; input: string; invalid: boolean } | null>(null);
+  const handleUpdateField = (key: string, input: string) => {
+    try {
+      const value = parseProperty(input, parsed.data[key]);
+      onChange(editProperty(parsed, key, value));
+      setDraft({ key, input, invalid: false });
+    } catch {
+      setDraft({ key, input, invalid: true });
+    }
   };
 
   const handleAddField = () => {
     const key = newKey.trim();
-    if (!key) return;
-    const nextData = {
-      ...parsed.data,
-      [key]: parseInputToValue(key, newValue, undefined),
-    };
-    commitData(nextData);
+    if (!key || parsed.parseError || Object.prototype.hasOwnProperty.call(parsed.data, key)) return;
+    onChange(editProperty(parsed, key, parseProperty(newValue, undefined)));
     setNewKey('');
     setNewValue('');
     setIsAdding(false);
@@ -119,7 +85,7 @@ export const FrontmatterBar = memo(function FrontmatterBar({
   return (
     <Card variant="muted" padding={3}>
       <VStack gap={2}>
-        <HStack hAlign="between" vAlign="center" gap={2}>
+        <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
           <Button
             label={`YAML Frontmatter (${entries.length})`}
             variant="ghost"
@@ -133,15 +99,9 @@ export const FrontmatterBar = memo(function FrontmatterBar({
             onClick={() => setIsExpanded((v) => !v)}
           />
           <HStack gap={1} vAlign="center">
-            {!isExpanded &&
-              entries.slice(0, 3).map(([k, v]) => (
-                <Token
-                  key={k}
-                  label={`${k}: ${formatValueForInput(v).slice(0, 20)}`}
-                />
-              ))}
             <IconButton
               label="添加属性"
+              isDisabled={Boolean(parsed.parseError)}
               tooltip="添加属性"
               variant="ghost"
               size="sm"
@@ -160,30 +120,31 @@ export const FrontmatterBar = memo(function FrontmatterBar({
           </Text>
         )}
 
-        {isExpanded && (
+        {isExpanded && !parsed.parseError && (
           <>
             <Divider />
             <VStack gap={2}>
               {entries.map(([key, value]) => (
-                <HStack key={key} gap={2} vAlign="center">
-                  <StackItem style={{ width: 120, flexShrink: 0 }}>
+                <HStack key={key} gap={2} vAlign="center" wrap="wrap"
+                  onBlur={() => setDraft(null)}>
+                  <StackItem style={{ flex: "0 1 7.5rem", minWidth: 0 }}>
                     <Text type="supporting" weight="medium" color="secondary" maxLines={1}>
                       {key}
                     </Text>
                   </StackItem>
-                  <StackItem size="fill">
+                  <StackItem size="fill" style={{ flex: "1 1 10rem", minWidth: 0 }}>
                     <TextInput
                       label={key}
                       isLabelHidden
                       size="sm"
                       width="100%"
-                      value={formatValueForInput(value)}
+                      value={draft?.key === key ? draft.input : formatProperty(value)}
                       onChange={(val) => handleUpdateField(key, val)}
-                      placeholder={
-                        key.toLowerCase() === 'tags'
-                          ? '逗号分隔，如: Markdown, 笔记'
-                          : '输入属性值'
-                      }
+                      isReadOnly={typeof value === 'string' && value.includes('\n')}
+                      status={draft?.key === key && draft.invalid
+                        ? { type: 'error', message: '请输入原类型的 JSON 值，失焦后会恢复原值' }
+                        : undefined}
+                      placeholder="输入属性值"
                     />
                   </StackItem>
                   <IconButton
@@ -192,14 +153,14 @@ export const FrontmatterBar = memo(function FrontmatterBar({
                     variant="ghost"
                     size="sm"
                     icon={<Icon icon={TrashIcon} size="xsm" />}
-                    onClick={() => handleDeleteField(key)}
+                    onClick={() => onChange(editProperty(parsed, key))}
                   />
                 </HStack>
               ))}
 
               {isAdding && (
-                <HStack gap={2} vAlign="center">
-                  <StackItem style={{ width: 120, flexShrink: 0 }}>
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  <StackItem style={{ flex: "0 1 7.5rem", minWidth: 0 }}>
                     <TextInput
                       label="属性名"
                       isLabelHidden
@@ -210,7 +171,7 @@ export const FrontmatterBar = memo(function FrontmatterBar({
                       onChange={setNewKey}
                     />
                   </StackItem>
-                  <StackItem size="fill">
+                  <StackItem size="fill" style={{ flex: "1 1 10rem", minWidth: 0 }}>
                     <TextInput
                       label="属性值"
                       isLabelHidden
@@ -225,6 +186,7 @@ export const FrontmatterBar = memo(function FrontmatterBar({
                     label="添加"
                     variant="primary"
                     size="sm"
+                    isDisabled={!newKey.trim() || Object.prototype.hasOwnProperty.call(parsed.data, newKey.trim())}
                     onClick={handleAddField}
                   />
                   <Button

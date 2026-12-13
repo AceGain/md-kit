@@ -1,4 +1,5 @@
-import { dump, load } from 'js-yaml';
+import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
+import { parseBlocks } from './markdownBlocks.ts';
 import type { OutlineHeading } from '../types/editor';
 
 export interface ParsedFrontmatter {
@@ -39,49 +40,75 @@ export function parseFrontmatter(markdown: string): ParsedFrontmatter {
   const body = markdown.slice(match[0].length);
 
   try {
-    const loaded = load(rawYaml);
-    if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) {
-      return {
-        hasFrontmatter: true,
-        rawYaml,
-        data: loaded as Record<string, unknown>,
-        body,
-        parseError: null,
-      };
-    }
-    return {
-      hasFrontmatter: true,
-      rawYaml,
-      data: {},
-      body,
-      parseError: null,
-    };
+    const doc = readProperties(rawYaml);
+    return { hasFrontmatter: true, rawYaml, data: doc.toJS() ?? {}, body, parseError: null };
   } catch (err) {
     return {
-      hasFrontmatter: true,
-      rawYaml,
-      data: {},
-      body,
+      hasFrontmatter: true, rawYaml, data: {}, body,
       parseError: err instanceof Error ? err.message : 'Invalid YAML',
     };
   }
 }
 
-export function serializeFrontmatter(
-  data: Record<string, unknown> | null,
-  body: string,
-): string {
-  if (!data || Object.keys(data).length === 0) {
-    return body;
+function readProperties(rawYaml: string) {
+  // The closing fence consumes one newline that belongs to the last YAML
+  // scalar. Preserve it for literal blocks with explicit chomping (|+ or >+).
+  const doc = parseDocument(rawYaml + '\n', { stringKeys: true });
+  const problem = doc.errors[0] ?? doc.warnings[0];
+  if (problem) throw problem;
+  if (doc.contents && !isMap(doc.contents)) throw new Error('属性需要是键值对');
+  visit(doc, (_, node) => {
+    if (isAlias(node) || (isScalar(node) && typeof node.value === 'number' &&
+        (!Number.isFinite(node.value) || Math.abs(node.value) > Number.MAX_SAFE_INTEGER))) {
+      throw new Error('此 YAML 包含需要在源码中编辑的值');
+    }
+  });
+  return doc;
+}
+
+export function formatProperty(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+export function parseProperty(input: string, previous: unknown): unknown {
+  if (previous === undefined) {
+    try { return JSON.parse(input); } catch { return input; }
   }
-  const dumped = dump(data, {
-      lineWidth: 120,
-      noRefs: true,
-      sortKeys: false,
-    })
-    .trimEnd();
-  const cleanBody = body.replace(/^\r?\n/, '');
-  return `---\n${dumped}\n---\n\n${cleanBody}`;
+  if (typeof previous === 'string') return input;
+  const next = JSON.parse(input);
+  if (typeof previous !== typeof next || Array.isArray(previous) !== Array.isArray(next) ||
+      (previous === null) !== (next === null) ||
+      (typeof next === 'number' && !Number.isFinite(next))) {
+    throw new Error('属性类型不匹配');
+  }
+  return next;
+}
+
+// Edit the YAML tree in place, retaining comments and scalar styles, including
+// comments on individual members of nested arrays and objects.
+export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unknown) {
+  if (parsed.parseError) throw new Error(parsed.parseError);
+  const doc = readProperties(parsed.rawYaml);
+  function patch(path: (string | number)[], next: unknown) {
+    const node = doc.getIn(path, true);
+    if (isMap(node) && next && typeof next === 'object' && !Array.isArray(next)) {
+      for (const pair of [...node.items]) {
+        const name = String(pair.key);
+        if (!Object.prototype.hasOwnProperty.call(next, name)) node.delete(name);
+      }
+      for (const [k, v] of Object.entries(next)) patch([...path, k], v);
+    } else if (isSeq(node) && Array.isArray(next)) {
+      node.items.splice(next.length);
+      next.forEach((v, i) => patch([...path, i], v));
+    } else {
+      doc.setIn(path, next);
+    }
+  }
+  if (value === undefined) doc.delete(key);
+  else patch([key], value);
+  const yaml = doc.toString({ lineWidth: 0 }).replace(/\n$/, '');
+  if (yaml === '{}') return parsed.body;
+  return '---\n' + yaml + '\n---\n' + (parsed.hasFrontmatter ? '' : '\n') + parsed.body;
 }
 
 export function composeRawMarkdown(rawYaml: string | null, body: string): string {
@@ -100,54 +127,7 @@ export function extractOutlineFromParsed(
   parsed: ParsedFrontmatter,
   markdown: string,
 ): OutlineHeading[] {
-  const { body, hasFrontmatter } = parsed;
-  const rawLines = markdown.split(/\r?\n/);
-  const bodyLines = body.split(/\r?\n/);
-  const lineOffset = hasFrontmatter
-    ? Math.max(0, rawLines.length - bodyLines.length)
-    : 0;
-  const headings: OutlineHeading[] = [];
-  let inFence = false;
-  let fenceChar = '';
-  let idx = 0;
-
-  for (let i = 0; i < bodyLines.length; i += 1) {
-    const line = bodyLines[i];
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker;
-      } else if (marker === fenceChar) {
-        inFence = false;
-        fenceChar = '';
-      }
-      continue;
-    }
-    if (inFence) continue;
-
-    const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length as 1 | 2 | 3 | 4 | 5 | 6;
-      const rawText = headingMatch[2]
-        .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-        .replace(/[`*_~]/g, '')
-        .trim();
-      if (rawText) {
-        headings.push({
-          id: `md-heading-${idx}`,
-          label: rawText,
-          level,
-          line: lineOffset + i + 1,
-        });
-        idx += 1;
-      }
-    }
-  }
-
-  return headings;
+  return parseBlocks(markdown, parsed).headings;
 }
 
 export function extractOutlineFromMarkdown(markdown: string): OutlineHeading[] {
