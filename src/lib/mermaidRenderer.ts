@@ -1,9 +1,9 @@
-import mermaid from 'mermaid';
+import type Mermaid from 'mermaid';
 
 let currentTheme: 'default' | 'dark' | null = null;
 let renderCounter = 0;
 
-function ensureMermaidInitialized(isDark: boolean) {
+function ensureMermaidInitialized(mermaid: typeof Mermaid, isDark: boolean) {
   const nextTheme = isDark ? 'dark' : 'default';
   if (currentTheme === nextTheme) return;
   currentTheme = nextTheme;
@@ -27,9 +27,10 @@ export async function renderMermaidDiagram(
   source: string,
   isDark: boolean,
 ): Promise<string> {
-  ensureMermaidInitialized(isDark);
   const id = `mdkit-mermaid-${++renderCounter}`;
   try {
+    const { default: mermaid } = await import('mermaid');
+    ensureMermaidInitialized(mermaid, isDark);
     const { svg } = await mermaid.render(id, source.trim());
     return `<div class="mdkit-mermaid-preview">${svg}</div>`;
   } catch (err) {
