@@ -310,3 +310,45 @@ export function parseBlocks(
     headings,
   };
 }
+
+// Only reuse the line map for a single isolated, non-structural line.
+// Both sides must have identical context. An underline, list, HTML comment,
+// frontmatter boundary or new line can affect the rest of the document.
+function sameParagraphLayout(before: string, after: string) {
+  let pos = 0;
+  const limit = Math.min(before.length, after.length);
+  while (pos + 4096 <= limit && before.slice(pos, pos + 4096) === after.slice(pos, pos + 4096)) {
+    pos += 4096;
+  }
+  while (pos < limit && before[pos] === after[pos]) pos++;
+  const start = pos === 0 ? 0 : before.lastIndexOf('\n', pos - 1) + 1;
+  if (start && before.slice(start - 2, start) !== '\n\n') return false;
+  const end = before.indexOf('\n', pos);
+  const oldEnd = end < 0 ? before.length : end;
+  const newEnd = oldEnd + after.length - before.length;
+  if (newEnd < pos || (end >= 0 && end + 1 < before.length && before[end + 1] !== '\n')) return false;
+  const plain = /^\p{L}[\p{L}\p{N} .,，。!?！？]*$/u;
+  return plain.test(before.slice(start, oldEnd)) && plain.test(after.slice(start, newEnd)) &&
+    before.slice(oldEnd) === after.slice(newEnd);
+}
+
+// Keep only the most recent body for this view, never a document history.
+export function createBlockParser() {
+  let previous: { body: string; prefix: string; result: ParsedMarkdownBlocks } | undefined;
+  return (raw: string, parsed: ParsedFrontmatter) => {
+    const prefix = raw.slice(0, raw.length - parsed.body.length);
+    if (previous && previous.prefix === prefix &&
+        (previous.body === parsed.body || sameParagraphLayout(previous.body, parsed.body))) {
+      previous.body = parsed.body;
+      return previous.result;
+    }
+    const result = parseBlocks(raw, parsed);
+    const headings = previous?.result.headings;
+    if (headings && headings.length === result.headings.length && headings.every((h, i) => {
+      const next = result.headings[i];
+      return h.line === next.line && h.level === next.level && h.label === next.label;
+    })) result.headings = headings;
+    previous = { body: parsed.body, prefix, result };
+    return result;
+  };
+}

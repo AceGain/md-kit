@@ -192,6 +192,63 @@ function editContainer(raw: string, before: Node, after: Node, codec: BlockCodec
   return text + raw.slice(start);
 }
 
+// In GFM, a data row occupies exactly one line. Validate the changed
+// rows with the original header and alignment. Unchanged rows share their
+// old nodes and retain their raw bytes. Keep the amount of parse work bounded.
+function editTableRows(raw: string, before: Node, after: Node, codec: BlockCodec) {
+  if (before.childCount !== after.childCount || !before.child(0).eq(after.child(0))) return null;
+  const indices: number[] = [];
+  for (let i = 1; i < before.childCount; i++) {
+    if (before.child(i).eq(after.child(i))) continue;
+    if (indices.length >= 8) return null;
+    indices.push(i);
+  }
+  if (!indices.length) return null;
+
+  const lines = raw.split('\n');
+  if (lines.length !== before.childCount + 1) return null;
+  const rows = indices.map(i => lines[i + 1]);
+  // Retain a leading pipe, so edits cannot introduce a block boundary.
+  if (!rows.every(row => row.startsWith('|'))) return null;
+  const head = lines[0] + '\n' + lines[1] + '\n';
+  const compact = head + rows.join('\n');
+  const sample = codec.parse(compact);
+  const table = sample.firstChild;
+  if (sample.childCount !== 1 || !table || !table.sameMarkup(before) ||
+      table.childCount !== indices.length + 1 || !table.child(0).eq(before.child(0))) return null;
+  let content = table.content;
+  for (const [j, i] of indices.entries()) {
+    if (!table.child(j + 1).eq(before.child(i))) return null;
+    content = content.replaceChild(j + 1, after.child(i));
+  }
+  const target = table.copy(content);
+  const candidate = editContainer(compact, table, target, codec);
+  if (!candidate?.startsWith(head)) return null;
+  const updated = candidate.slice(head.length).split('\n');
+  if (updated.length !== indices.length || !updated.every(row => row.startsWith('|'))) return null;
+  const parsed = codec.parse(candidate);
+  if (parsed.childCount !== 1 || !target.eq(parsed.child(0))) return null;
+  indices.forEach((i, j) => { lines[i + 1] = updated[j]; });
+  return lines.join('\n');
+}
+
+// Unindented fenced code is literal. Verify the original payload and
+// unchanged fence attributes instead of reparsing thousands of lines.
+// Ambiguous endings and fence collisions use the full fence editor below.
+function editLiteralCode(raw: string, before: Node, after: Node) {
+  const first = raw.indexOf('\n');
+  const last = raw.lastIndexOf('\n');
+  if (first < 3 || last <= first || after.childCount !== 1 ||
+      !after.firstChild?.isText || after.firstChild.marks.length) return null;
+  const open = /^(`{3,}|~{3,})/.exec(raw);
+  const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(raw.slice(last + 1));
+  if (!open || !close || open[1][0] !== close[1][0] || close[1].length < open[1].length ||
+      raw.slice(first + 1, last) !== before.textContent) return null;
+  const content = after.firstChild.text!;
+  if (/[\r\0]/.test(content) || /^ {0,3}(?:`{3,}|~{3,})[ \t]*$/m.test(content)) return null;
+  return raw.slice(0, first + 1) + content + raw.slice(last);
+}
+
 // Keep the parser's nodes for untouched blocks. The view can have generated
 // attributes (e.g. heading IDs) that would fail Milkdown's source validation.
 export function replaceSourceBlock(
@@ -245,6 +302,15 @@ export function patchPreviewBlock(
   const old = before.child(index);
   let text: string | null;
   try {
+    if (raw.length >= 4096 && (old.type.name === 'code_block' ||
+        old.type.name === 'table')) {
+      const updated = old.type.name === 'code_block'
+        ? editLiteralCode(raw, old, node)
+        : editTableRows(raw, old, node, codec);
+      if (updated != null && (old.type.name === 'code_block' || !detached.length || !updated.includes('['))) {
+        return replaceSourceBlock(source, index, node, markdown.slice(0, from) + updated + markdown.slice(to));
+      }
+    }
     switch (old.type.name) {
       case 'paragraph':
         text = editText(raw, old, node);
@@ -262,7 +328,7 @@ export function patchPreviewBlock(
       const withoutTasks = text.replace(/^([ \t]*(?:[-+*]|\d+[.)])[ \t]+)\[[xX ]\](?=[ \t])/gm, '$1');
       if (withoutTasks.includes('[')) return null;
     }
-    // Every candidate must recreate the whole block, including all marks,
+    // General patches must recreate the whole block, including all marks,
     // nesting, cell alignment, and whitespace in code.
     const parsed = codec.parse(text);
     if (parsed.childCount !== 1 || !node.eq(parsed.child(0))) return null;

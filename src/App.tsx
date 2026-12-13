@@ -43,7 +43,6 @@ import {
   buildHybridSyncAnchors,
   buildPreviewHeadingOffsets,
   computePreviewHeadingScrollTop,
-  extractMarkdownTopLevelBlocks,
   findActiveHeadingIdByOffset,
   flashPreviewHeading,
   mapAnchorScroll,
@@ -54,6 +53,7 @@ import {
   type ParsedMarkdownBlocks,
   type ScrollAnchor,
 } from './lib/splitScrollSync';
+import { createBlockParser } from './lib/markdownBlocks';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
@@ -183,9 +183,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
 
   // One source of truth for the outline and source line numbers in all modes.
+  const parseBlocks = useMemo(createBlockParser, []);
   const blocks = useMemo(
-    () => activeTab && parsedDoc ? extractMarkdownTopLevelBlocks(activeTab.content, parsedDoc) : null,
-    [activeTab?.content, parsedDoc],
+    () => activeTab && parsedDoc ? parseBlocks(activeTab.content, parsedDoc) : null,
+    [activeTab?.content, parsedDoc, parseBlocks],
   );
 
   parsedBlocksRef.current = blocks;
