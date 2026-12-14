@@ -310,11 +310,9 @@ fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, S
     if candidate.is_absolute() {
         return Ok(normalize_path(candidate).to_string_lossy().to_string());
     }
-    if let Some(doc) = doc_path {
-        if let Some(parent) = Path::new(&doc).parent() {
-            let joined = parent.join(candidate);
-            return Ok(normalize_path(&joined).to_string_lossy().to_string());
-        }
+    if let Some(parent) = doc_path.as_deref().and_then(|doc| Path::new(doc).parent()) {
+        let joined = parent.join(candidate);
+        return Ok(normalize_path(&joined).to_string_lossy().to_string());
     }
     Ok(trimmed.to_string())
 }
