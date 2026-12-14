@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use tauri::Manager;
 
@@ -100,12 +101,66 @@ fn read_text_file(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn write_text_file(path: String, content: String) -> Result<(), String> {
-    let target = Path::new(&path);
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create parent dirs: {e}"))?;
+fn write_text_file(path: String, content: String, expected: Option<String>) -> Result<(), String> {
+    save_document(Path::new(&path), expected.as_deref(), |file| {
+        file.write_all(content.as_bytes())
+    })
+    .map_err(|e| format!("保存文件失败 {path}: {e}"))
+}
+
+// Keep the original file in place until the complete replacement is durable.
+// The temporary file is on the same volume and is removed on early returns.
+fn save_document(
+    path: &Path,
+    expected: Option<&str>,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let target = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_symlink() => fs::canonicalize(path)?,
+        Ok(_) => path.to_owned(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && expected.is_none() => path.to_owned(),
+        Err(e) => return Err(e),
+    };
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if expected.is_none() {
+        fs::create_dir_all(dir)?;
     }
-    fs::write(target, content).map_err(|e| format!("Failed to write file {path}: {e}"))
+    let original = match fs::metadata(&target) {
+        Ok(meta) if !meta.is_file() || meta.permissions().readonly() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "文件不可写",
+            ));
+        }
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && expected.is_none() => None,
+        Err(e) => return Err(e),
+    };
+    let mut temp = tempfile::Builder::new()
+        .prefix(".mdkit-")
+        .tempfile_in(dir)?;
+    write(temp.as_file_mut())?;
+    #[cfg(unix)]
+    if let Some(meta) = &original {
+        temp.as_file().set_permissions(meta.permissions())?;
+    }
+    temp.as_file().sync_all()?;
+    if let Some(previous) = expected {
+        if fs::read(&target)? != previous.as_bytes() {
+            return Err(io::Error::other("文件已在外部修改，请另存为或重新打开"));
+        }
+    }
+    if original.is_some() {
+        temp.persist(&target).map_err(|err| err.error)?;
+    } else {
+        temp.persist_noclobber(&target).map_err(|err| err.error)?;
+    }
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 fn validate_entry_name(raw: &str) -> Result<String, String> {

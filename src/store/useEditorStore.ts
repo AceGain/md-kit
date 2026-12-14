@@ -598,7 +598,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           normalizeFsPath(tab.filePath) === normalizeFsPath(path))) {
         throw new Error('目标文件已在其他标签中打开');
       }
-      await writeTextFile(path, text);
+      const sameFile = current.filePath && normalizeFsPath(current.filePath) === normalizeFsPath(path);
+      await writeTextFile(path, text, sameFile ? current.savedDisk : undefined);
       const format = diskFormat(text, current.eol);
       const name = getFileNameFromPath(path);
       set((state) => {
