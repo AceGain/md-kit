@@ -103,6 +103,14 @@ type CoordinatorMode =
   | 'jumping'
   | 'jump-settled';
 
+function updateSashHighlight({ currentTarget, clientY }: ReactPointerEvent<HTMLElement>) {
+  // Pointer capture keeps delivering moves even outside the sash.
+  const { top, height } = currentTarget.getBoundingClientRect();
+  if (!height) return;
+  const position = Math.max(0, Math.min(1, (clientY - top) / height));
+  currentTarget.style.setProperty('--mdkit-sash-y', `${position * 100}%`);
+}
+
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const showToast = useToast();
   const [scrollContainerEl, setScrollContainerEl] =
@@ -1043,6 +1051,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     const asideEl = sidebarAsideRef.current;
     if (!rowEl || !asideEl) return;
 
+    updateSashHighlight(e);
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
 
@@ -1061,6 +1070,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   };
 
   const handleSashPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    updateSashHighlight(e);
     if (!dragStartRef.current) return;
     const { startX, startWidth, contentWidth } = dragStartRef.current;
     const maxAllowed = settings.autoResizeSidebar
@@ -1107,6 +1117,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     const stageEl = splitStageRef.current;
     if (!stageEl) return;
 
+    updateSashHighlight(e);
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = stageEl.getBoundingClientRect();
@@ -1118,6 +1129,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   };
 
   const handleSplitSashPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    updateSashHighlight(e);
     if (!splitDragRef.current) return;
     const { stageLeft, stageWidth } = splitDragRef.current;
     setSplitRatio((e.clientX - stageLeft) / stageWidth);
@@ -1231,16 +1243,16 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
               ? '自动'
               : `${fixedSidebarWidth}px`
           }
-          className="mdkit-resize-sash"
+          className="mdkit-sash mdkit-resize-sash"
           data-dragging={isResizingSidebar ? 'true' : undefined}
           data-disabled={isSidebarCollapsed ? 'true' : undefined}
+          onPointerEnter={updateSashHighlight}
           onPointerDown={handleSashPointerDown}
           onPointerMove={handleSashPointerMove}
           onPointerUp={handleSashPointerUp}
           onPointerCancel={handleSashPointerUp}
-          onDoubleClick={handleSashDoubleClick}>
-          <StackItem className="mdkit-resize-sash-line" />
-        </StackItem>
+          onLostPointerCapture={handleSashPointerUp}
+          onDoubleClick={handleSashDoubleClick} />
 
         <main className="mdkit-surface-panel mdkit-main-panel">
           <VStack gap={0} className="mdkit-main-body">
@@ -1343,15 +1355,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           aria-valuemin={Math.round(SPLIT_RATIO_MIN * 100)}
                           aria-valuemax={Math.round(SPLIT_RATIO_MAX * 100)}
                           aria-valuetext={`${Math.round(splitRatio * 100)}%`}
-                          className="mdkit-split-sash"
+                          className="mdkit-sash mdkit-split-sash"
                           data-dragging={isResizingSplit ? 'true' : undefined}
+                          onPointerEnter={updateSashHighlight}
                           onPointerDown={handleSplitSashPointerDown}
                           onPointerMove={handleSplitSashPointerMove}
                           onPointerUp={handleSplitSashPointerUp}
                           onPointerCancel={handleSplitSashPointerUp}
-                          onDoubleClick={resetSplitRatio}>
-                          <StackItem className="mdkit-split-sash-line" />
-                        </StackItem>
+                          onLostPointerCapture={handleSplitSashPointerUp}
+                          onDoubleClick={resetSplitRatio} />
 
                         <StackItem
                           ref={setSplitPreviewScrollEl}
