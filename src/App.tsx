@@ -1443,7 +1443,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                 end={
                   hasOpenDocument && activeTab && settings.showOutline && !(viewMode === 'split' && narrowSplit) ? (
                     <LayoutPanel
-                      hasDivider
                       isScrollable={false}
                       padding={3}
                       width="clamp(12.5rem, 20%, 18.75rem)"
