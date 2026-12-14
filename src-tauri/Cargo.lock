@@ -2005,6 +2005,7 @@ dependencies = [
 name = "md-kit"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "tauri",
@@ -2014,6 +2015,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-store",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
