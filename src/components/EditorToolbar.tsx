@@ -81,6 +81,10 @@ export const EditorToolbar = memo(function EditorToolbar({
 
   const run = (action: EditorAction) => {
     try {
+      if (action === 'inlineCode' && target?.selectedText().includes('\n')) {
+        showToast({ body: '行内代码仅支持单行，请用代码块保留换行', uniqueID: 'toolbar-format' });
+        return;
+      }
       if (target && !target.run(action) && action !== 'undo' && action !== 'redo') {
         showToast({ body: '当前位置无法应用此格式，请先将光标移到正文中', uniqueID: 'toolbar-format' });
       }

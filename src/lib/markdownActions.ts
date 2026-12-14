@@ -1,3 +1,4 @@
+import { parser, Strikethrough } from '@lezer/markdown';
 import type { ActionPayload, EditorAction } from './editorActions.ts';
 
 export interface MarkdownEdit { from: number; to: number; insert: string; anchor: number; head: number }
@@ -8,11 +9,68 @@ function destination(url: string) {
 }
 function label(text: string) { return text.replace(/[\\[\]]/g, '\\$&'); }
 
+const inlineParser = parser.configure(Strikethrough);
+
+// Remove only delimiters paired by the Markdown grammar. Selecting two
+// independent spans must never strip just the first and last marker.
+function toggleMark(text: string, from: number, to: number, mark: string): MarkdownEdit | null {
+  const selected = text.slice(from, to);
+  const content = selected.trim();
+  if (selected && !content) return null;
+  from += selected.length - selected.trimStart().length;
+  to = from + content.length;
+
+  const start = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1;
+  const end = text.indexOf('\n', to);
+  const line = text.slice(start, end < 0 ? undefined : end);
+  const kind = mark === '**' ? 'StrongEmphasis' : mark === '*' ? 'Emphasis' : 'Strikethrough';
+  const ranges: { left: number; right: number; size: number }[] = [];
+  if (content && /[*_~]/.test(line)) {
+    inlineParser.parse(line).iterate({
+      enter(ref) {
+        if (ref.name !== kind) return;
+        const left = start + ref.from;
+        const right = start + ref.to;
+        const size = ref.node.firstChild!.to - ref.from;
+        const inside = left >= from && right <= to;
+        // A selection may exclude the delimiters, including the inner pair
+        // of a combined bold/italic span.
+        const surrounds = left + size <= from && right - size >= to &&
+          /^[*_~]*$/.test(text.slice(left + size, from)) &&
+          /^[*_~]*$/.test(text.slice(to, right - size));
+        if (inside || surrounds) {
+          ranges.push({ left, right, size });
+          return false;
+        }
+      },
+    });
+  }
+  if (ranges.length) {
+    const first = ranges[0];
+    const last = ranges[ranges.length - 1];
+    if (first.left <= from && last.right >= to) {
+      let insert = '';
+      let pos = first.left;
+      for (const { left, right, size } of ranges) {
+        insert += text.slice(pos, left) + text.slice(left + size, right - size);
+        pos = right;
+      }
+      const inset = Math.max(0, from - first.left - first.size);
+      return { from: first.left, to: last.right, insert,
+        anchor: first.left + inset, head: first.left + insert.length - Math.max(0, last.right - to - last.size) };
+    }
+  }
+  const value = content || '文字';
+  const anchor = from + mark.length;
+  return { from, to, insert: mark + value + mark, anchor, head: anchor + value.length };
+}
+
 export function markdownAction(text: string, from: number, to: number, action: EditorAction, payload?: ActionPayload): MarkdownEdit | null {
   const selected = text.slice(from, to);
   const replace = (insert: string, start = 0, end = insert.length): MarkdownEdit =>
     ({ from, to, insert, anchor: from + start, head: from + end });
   if (action === 'inlineCode') {
+    if (/[\r\n]/.test(selected)) return null;
     const wrapped = selected.match(/^(`+)([\s\S]*?)\1$/);
     if (wrapped && !wrapped[2].startsWith('`') && !wrapped[2].endsWith('`')) {
       const content = wrapped[2];
@@ -23,31 +81,13 @@ export function markdownAction(text: string, from: number, to: number, action: E
     if (before && after && before[1] === after[2] && before[2] === after[1]) {
       return { from: from - before[0].length, to: to + after[0].length, insert: selected, anchor: from - before[0].length, head: to - before[0].length };
     }
-    const content = (selected || '代码').replace(/\n/g, ' ');
+    const content = selected || '代码';
     const fence = '`'.repeat(Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length)) + 1);
     const padding = content.startsWith('`') || content.endsWith('`') || /^ .* $/.test(content) ? ' ' : '';
     return replace(fence + padding + content + padding + fence, fence.length + padding.length, fence.length + padding.length + content.length);
   }
   const mark = action === 'bold' ? '**' : action === 'italic' ? '*' : action === 'strikethrough' ? '~~' : '';
-  if (mark) {
-    const isMarked = (before: string, after: string) => {
-      if (action === 'strikethrough') return before.endsWith(mark) && after.startsWith(mark);
-      const left = before.match(/\*+$/)?.[0].length ?? 0;
-      const right = after.match(/^\*+/)?.[0].length ?? 0;
-      return action === 'bold' ? left >= 2 && right >= 2 : left % 2 === 1 && right % 2 === 1;
-    };
-    const includesMarkers = action === 'strikethrough'
-      ? selected.startsWith(mark) && selected.endsWith(mark)
-      : isMarked(selected.match(/^\*+/)?.[0] ?? '', selected.match(/\*+$/)?.[0] ?? '');
-    if (selected.length > mark.length * 2 && includesMarkers) {
-      return replace(selected.slice(mark.length, -mark.length));
-    }
-    if (isMarked(text.slice(0, from), text.slice(to))) {
-      return { from: from - mark.length, to: to + mark.length, insert: selected, anchor: from - mark.length, head: to - mark.length };
-    }
-    const content = selected || '文字';
-    return replace(mark + content + mark, mark.length, mark.length + content.length);
-  }
+  if (mark) return toggleMark(text, from, to, mark);
   if (action === 'link' || action === 'image') {
     if (!payload?.url.trim()) return null;
     const content = label(payload.text || selected || (action === 'image' ? '图片说明' : '链接文字'));
@@ -88,7 +128,6 @@ export function markdownAction(text: string, from: number, to: number, action: E
   if (!snippet) return null;
   const before = from > 0 && !text.slice(0, from).endsWith('\n\n')
     ? (text[from - 1] === '\n' ? '\n' : '\n\n') : '';
-  const after = to < text.length && !text.slice(to).startsWith('\n\n')
-    ? (text[to] === '\n' ? '\n' : '\n\n') : '\n\n';
+  const after = text.startsWith('\n\n', to) ? '' : text[to] === '\n' ? '\n' : '\n\n';
   return replace(before + snippet + after, before.length, before.length + snippet.length);
 }
