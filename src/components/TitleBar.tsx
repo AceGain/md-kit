@@ -1,15 +1,14 @@
-import { Fragment, memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Stack';
-import { useToast } from '@astryxdesign/core/Toast';
 import {
   MagnifyingGlassIcon,
+  Bars3Icon,
   CodeBracketIcon,
   EyeIcon,
   ViewColumnsIcon,
@@ -71,22 +70,22 @@ function PanelToggleIcon({
   );
 }
 
-export const TitleBar = memo(function TitleBar() {
-  const showToast = useToast();
+interface TitleBarProps {
+  isSidebarFloating: boolean;
+  onSidebarEnter: () => void;
+  onSidebarLeave: () => void;
+  onSidebarClick: () => void;
+}
+
+export const TitleBar = memo(function TitleBar({
+  isSidebarFloating, onSidebarEnter, onSidebarLeave, onSidebarClick,
+}: TitleBarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
 
-  const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
   const settings = useEditorStore((s) => s.settings);
-  const createNewTab = useEditorStore((s) => s.createNewTab);
-  const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
-  const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
-  const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
-  const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
   const setViewMode = useEditorStore((s) => s.setViewMode);
-  const setActiveView = useEditorStore((s) => s.setActiveView);
-  const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
@@ -103,167 +102,6 @@ export const TitleBar = memo(function TitleBar() {
       unsubFocus();
     };
   }, [inTauri]);
-
-  const handleOpenFile = async () => {
-    try {
-      const opened = await openFileViaDialog();
-      if (opened) {
-        showToast({ body: `已打开 ${opened}`, uniqueID: 'open-file' });
-      }
-    } catch (err) {
-      showToast({
-        body: `打开文件失败：${err instanceof Error ? err.message : String(err)}`,
-        type: 'error',
-      });
-    }
-  };
-
-  const handleOpenFolder = async () => {
-    try {
-      const folder = await openWorkspaceFolder();
-      if (folder) {
-        showToast({ body: `已打开文件夹 ${folder}`, uniqueID: 'open-folder' });
-      }
-    } catch (err) {
-      showToast({
-        body: `打开文件夹失败：${err instanceof Error ? err.message : String(err)}`,
-        type: 'error',
-      });
-    }
-  };
-
-  const handleSave = async (saveAs = false) => {
-    try {
-      const saved = await saveActiveFile(saveAs);
-      if (saved) {
-        showToast({ body: `已保存到 ${saved}`, uniqueID: 'save-file' });
-      } else if (!inTauri) {
-        showToast({
-          body: '浏览器预览模式无法写入磁盘，请通过 pnpm tauri dev 启动桌面端',
-          uniqueID: 'save-browser',
-        });
-      }
-    } catch (err) {
-      showToast({
-        body: `保存失败：${err instanceof Error ? err.message : String(err)}`,
-        type: 'error',
-      });
-    }
-  };
-
-  const menus: {
-    label: string;
-    groups: { label: string; shortcut?: string; onClick: () => void }[][];
-  }[] = [
-    {
-      label: '文件',
-      groups: [
-        [
-          { label: '新建文档', shortcut: 'Ctrl+N', onClick: createNewTab },
-          { label: '打开文件…', shortcut: 'Ctrl+O', onClick: handleOpenFile },
-          { label: '打开文件夹…', shortcut: 'Ctrl+Shift+O', onClick: handleOpenFolder },
-        ],
-        [
-          { label: '保存', shortcut: 'Ctrl+S', onClick: () => void handleSave(false) },
-          { label: '另存为…', shortcut: 'Ctrl+Shift+S', onClick: () => void handleSave(true) },
-        ],
-        [
-          {
-            label: '关闭当前标签',
-            shortcut: 'Ctrl+W',
-            onClick: () => {
-              if (activeTabId) requestCloseTab(activeTabId);
-            },
-          },
-        ],
-      ],
-    },
-    {
-      label: '视图',
-      groups: [
-        [
-          {
-            label: '所见即所得预览',
-            shortcut: 'Ctrl+/',
-            onClick: () => setViewMode('wysiwyg'),
-          },
-          {
-            label: '分屏同时预览',
-            onClick: () => setViewMode('split'),
-          },
-          {
-            label: '纯源码模式',
-            onClick: () => setViewMode('source'),
-          },
-        ],
-        [
-          {
-            label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
-            onClick: () => updateSettings({ showOutline: !settings.showOutline }),
-          },
-          ...(settings.markdown.frontmatter ? [{
-            label: settings.showFrontmatter ? '隐藏 YAML 属性栏' : '显示 YAML 属性栏',
-            onClick: () =>
-              updateSettings({ showFrontmatter: !settings.showFrontmatter }),
-          }] : []),
-          {
-            label: settings.showSourceLineNumbers ? '隐藏源码行号' : '显示源码行号',
-            onClick: () =>
-              updateSettings({
-                showSourceLineNumbers: !settings.showSourceLineNumbers,
-              }),
-          },
-          {
-            label: settings.splitScrollSync ? '关闭分屏同步滚动' : '开启分屏同步滚动',
-            onClick: () =>
-              updateSettings({ splitScrollSync: !settings.splitScrollSync }),
-          },
-        ],
-        [
-          {
-            label: '命令面板',
-            shortcut: 'Ctrl+K',
-            onClick: () => setCommandPaletteOpen(true),
-          },
-          {
-            label: '全文搜索',
-            shortcut: 'Ctrl+Shift+F',
-            onClick: () => setSearchOpen(true),
-          },
-        ],
-        [
-          {
-            label: '跟随系统主题',
-            onClick: () => updateSettings({ colorMode: 'system' }),
-          },
-          {
-            label: '浅色主题',
-            onClick: () => updateSettings({ colorMode: 'light' }),
-          },
-          {
-            label: '深色主题',
-            onClick: () => updateSettings({ colorMode: 'dark' }),
-          },
-        ],
-      ],
-    },
-    {
-      label: '设置',
-      groups: [
-        [
-          {
-            label: '偏好设置',
-            shortcut: 'Ctrl+,',
-            onClick: () => setActiveView('settings'),
-          },
-          {
-            label: '返回编辑器',
-            onClick: () => setActiveView('editor'),
-          },
-        ],
-      ],
-    },
-  ];
 
   const handleTitleBarMouseDown = (e: React.MouseEvent<HTMLElement>) => {
     if (!inTauri || e.button !== 0 || e.buttons !== 1) return;
@@ -293,40 +131,32 @@ export const TitleBar = memo(function TitleBar() {
             draggable={false}
           />
           <HStack gap={1} vAlign="center">
-            <HStack gap={1} vAlign="center" className="mdkit-titlebar-menus">
-              {menus.map((menu) => (
-                <DropdownMenu
-                  key={menu.label}
-                  button={{ label: menu.label, variant: 'ghost', size: 'sm' }}
-                  hasChevron={false}
-                  menuWidth={240}>
-                  {menu.groups.map((group, gi) => (
-                    <Fragment key={gi}>
-                      {gi > 0 && <Divider />}
-                      {group.map((item) => (
-                        <DropdownMenuItem
-                          key={item.label}
-                          label={item.label}
-                          onClick={item.onClick}
-                          endContent={
-                            item.shortcut ? <Kbd keys={item.shortcut} /> : undefined
-                          }
-                        />
-                      ))}
-                    </Fragment>
-                  ))}
-                </DropdownMenu>
-              ))}
-            </HStack>
             <IconButton
+              id="mdkit-sidebar-toggle"
               size="sm"
               variant="ghost"
               label={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
               tooltip={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
-              aria-pressed={!isSidebarCollapsed}
+              aria-expanded={!isSidebarCollapsed}
+              aria-controls="mdkit-sidebar"
               icon={<PanelToggleIcon side="left" isOpen={!isSidebarCollapsed} />}
               onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
             />
+            {isSidebarCollapsed && (
+              <IconButton
+                id="mdkit-sidebar-trigger"
+                size="sm"
+                variant="ghost"
+                label="打开侧栏菜单"
+                tooltip="打开侧栏菜单"
+                aria-expanded={isSidebarFloating}
+                aria-controls="mdkit-sidebar"
+                icon={<Icon icon={Bars3Icon} size="sm" />}
+                onPointerEnter={(event) => { if (event.pointerType === 'mouse') onSidebarEnter(); }}
+                onPointerLeave={onSidebarLeave}
+                onClick={onSidebarClick}
+              />
+            )}
             <Button
               className="mdkit-titlebar-search"
               label="命令 / 搜索"

@@ -58,6 +58,7 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
+import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { FrontmatterBar } from './components/FrontmatterBar';
 import { MilkdownEditor } from './components/MilkdownEditor';
 import {
@@ -150,6 +151,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const narrowSplit = useMediaQuery('(max-width: 70rem)', false);
   const settings = useEditorStore((s) => s.settings);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
+  const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const splitRatio = useEditorStore((s) => s.splitRatio);
 
@@ -1235,16 +1237,24 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       data-resizing={isResizingSidebar || isResizingSplit ? 'true' : undefined}>
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
-        <TitleBar />
+        <TitleBar
+          isSidebarFloating={floatingSidebar.isOpen}
+          onSidebarEnter={floatingSidebar.onEnter}
+          onSidebarLeave={floatingSidebar.onLeave}
+          onSidebarClick={floatingSidebar.onClick}
+        />
       </header>
 
       {/* Layer 1B: 左侧菜单栏、拖拽分隔条与主内容区域 */}
       <HStack ref={workspaceRowRef} className="mdkit-workspace-row" gap={0} padding={2}>
         <aside
+          id="mdkit-sidebar"
           ref={sidebarAsideRef}
-          hidden={isSidebarCollapsed}
+          hidden={isSidebarCollapsed && !floatingSidebar.isOpen}
           className="mdkit-surface-panel mdkit-sidebar-panel"
-          style={sidebarPanelStyle}
+          style={isSidebarCollapsed ? undefined : sidebarPanelStyle}
+          data-floating={isSidebarCollapsed ? 'true' : undefined}
+          onFocusCapture={floatingSidebar.onFocus}
           aria-label="左侧菜单栏">
           <Sidebar />
         </aside>
