@@ -1,3 +1,4 @@
+import { characterCount } from '../lib/textCount';
 import { workspaceForFile } from '../lib/workspaceFiles';
 import { memo, useMemo } from 'react';
 import { HStack } from '@astryxdesign/core/Stack';
@@ -58,7 +59,7 @@ export const StatusBar = memo(function StatusBar() {
       };
     }
     return {
-      totalChars: activeTab.content.length,
+      totalChars: characterCount(activeTab.content),
       indentSize: detectIndentSize(activeTab.content),
       language: detectLanguage(activeTab.title, activeTab.filePath),
       eolLabel: activeTab.mixedEol ? '混合换行' : activeTab.eol === '\r' ? 'CR' : activeTab.eol === '\r\n' ? 'CRLF' : 'LF',

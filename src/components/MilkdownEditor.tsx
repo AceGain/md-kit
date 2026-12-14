@@ -1,3 +1,4 @@
+import { characterCount } from '../lib/textCount';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -121,7 +122,7 @@ function computeProseMirrorCursor(proseEl: HTMLElement): CursorInfo | null {
   if (!sel || !sel.focusNode || !proseEl.contains(sel.focusNode)) {
     return null;
   }
-  const selectedChars = sel.isCollapsed ? 0 : sel.toString().length;
+  const selectedChars = sel.isCollapsed ? 0 : characterCount(sel.toString());
   const focusEl =
     sel.focusNode.nodeType === Node.ELEMENT_NODE
       ? (sel.focusNode as HTMLElement)

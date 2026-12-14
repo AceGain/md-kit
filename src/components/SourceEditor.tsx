@@ -1,3 +1,4 @@
+import { characterCount } from '../lib/textCount';
 import { memo, useEffect, useLayoutEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import {
   Compartment,
@@ -394,7 +395,7 @@ export const SourceEditor = memo(function SourceEditor({
           const sel = update.state.selection.main;
           const lineObj = update.state.doc.lineAt(sel.head);
           const selectedChars = update.state.selection.ranges.reduce(
-            (sum, r) => sum + Math.abs(r.to - r.from),
+            (sum, r) => sum + (r.empty ? 0 : characterCount(update.state.sliceDoc(r.from, r.to))),
             0,
           );
           onCursorChangeRef.current?.({
