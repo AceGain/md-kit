@@ -626,6 +626,23 @@ body,
   color: var(--color-text-primary);
 }
 
+/* Crepe uses its outline color for both borders and toolbar glyphs. */
+.mdkit-milkdown-host .milkdown-toolbar {
+  --crepe-color-surface: var(--color-background-popover);
+  --crepe-color-outline: var(--color-icon-accent);
+  --crepe-color-primary: var(--color-on-accent);
+  --crepe-color-hover: var(--color-overlay-pressed);
+  --crepe-color-selected: var(--color-accent-muted);
+}
+
+.mdkit-milkdown-host .milkdown-toolbar .toolbar-item.active {
+  background: var(--color-accent);
+}
+
+.mdkit-milkdown-host .milkdown-block-handle {
+  --crepe-color-outline: var(--color-icon-secondary);
+}
+
 .mdkit-milkdown-host .milkdown .ProseMirror {
   padding: 8px 8px 45vh 68px;
   font-size: var(--mdkit-editor-font-size, 15px);
