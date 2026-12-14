@@ -1,4 +1,25 @@
-import type { FileNode } from '../types/editor.ts';
+import type { FileNode, WorkspaceFolder } from '../types/editor.ts';
+
+export function normalizeFsPath(p: string): string {
+  const windows = /^(?:[a-z]:|\\\\|\/\/)/i.test(p);
+  const normalized = p.replace(/[\\/]+$/, '').replace(/\\/g, '/');
+  return windows ? normalized.toLowerCase() : normalized;
+}
+
+export function isSameOrInsidePath(candidate: string, base: string): boolean {
+  const normCand = normalizeFsPath(candidate);
+  const normBase = normalizeFsPath(base);
+  return normCand === normBase || normCand.startsWith(`${normBase}/`);
+}
+
+export function workspaceForFile(workspaces: WorkspaceFolder[], path: string) {
+  let best: WorkspaceFolder | undefined;
+  for (const ws of workspaces) {
+    if (isSameOrInsidePath(path, ws.path) &&
+        (!best || normalizeFsPath(ws.path).length > normalizeFsPath(best.path).length)) best = ws;
+  }
+  return best;
+}
 
 export function isAttachment(kind: FileNode['kind']) {
   return kind === 'image' || kind === 'media' || kind === 'office';

@@ -1,3 +1,4 @@
+import { workspaceForFile } from '../lib/workspaceFiles';
 import { memo, useMemo } from 'react';
 import { HStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
@@ -66,16 +67,7 @@ export const StatusBar = memo(function StatusBar() {
 
   const activeWorkspace = useMemo(() => {
     if (!activeTab || workspaces.length === 0) return null;
-    if (activeTab.filePath) {
-      const normalizedFile = activeTab.filePath.replace(/\\/g, '/').toLowerCase();
-      const matched = workspaces.find((ws) =>
-        normalizedFile.startsWith(
-          ws.path.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase(),
-        ),
-      );
-      if (matched) return matched;
-    }
-    return workspaces[0];
+    return activeTab.filePath ? workspaceForFile(workspaces, activeTab.filePath) : workspaces[0];
   }, [workspaces, activeTab?.filePath]);
 
   if (!activeTab) {

@@ -1,3 +1,4 @@
+import { normalizeFsPath, isSameOrInsidePath } from '../lib/workspaceFiles.ts';
 import { create } from 'zustand';
 import { diskFormat, diskText } from '../lib/lineEndings.ts';
 import { WELCOME_MARKDOWN } from '../lib/sampleDoc.ts';
@@ -164,16 +165,6 @@ function loadStoredWorkspaceSort(): WorkspaceSortOrder {
   } catch {
     return 'added';
   }
-}
-
-function normalizeFsPath(p: string): string {
-  return p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
-}
-
-function isSameOrInsidePath(candidate: string, base: string): boolean {
-  const normCand = normalizeFsPath(candidate);
-  const normBase = normalizeFsPath(base);
-  return normCand === normBase || normCand.startsWith(`${normBase}/`);
 }
 
 function remapMovedPath(
