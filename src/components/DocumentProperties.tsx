@@ -174,7 +174,7 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
       ) : field ? (
         <FieldForm field={field} update={field => { setDraft({ field }); setError(''); }} submit={() => apply()} />
       ) : (
-        <VStack style={{ maxHeight: 'min(56dvh, 32rem)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+        <VStack className="mdkit-scrollable" style={{ maxHeight: 'min(56dvh, 32rem)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
           <PropertyList parsed={parsed} open={edit => show({ tabId, edit })} />
         </VStack>
       )}

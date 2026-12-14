@@ -246,7 +246,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
               )}
             </HStack>
             <Divider />
-            <VStack style={{ maxHeight: 360, overflowY: 'auto' }}>
+            <VStack className="mdkit-scrollable" style={{ maxHeight: 360, overflowY: 'auto' }}>
               {!searchQuery.trim() ? (
                 <Text type="supporting" color="secondary">
                   输入关键词开始检索标题、正文或代码块内容。

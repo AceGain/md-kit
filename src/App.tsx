@@ -65,6 +65,7 @@ import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
+import { useScrollbarHover } from './lib/useScrollbarHover';
 import { getEditorActionTarget } from './lib/editorActions';
 import { DocumentProperties, type PropertyRequest } from './components/DocumentProperties';
 import { MilkdownEditor } from './components/MilkdownEditor';
@@ -121,6 +122,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  useScrollbarHover();
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
   const splitStageRef = useRef<HTMLDivElement | null>(null);
 

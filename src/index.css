@@ -11,39 +11,116 @@ body,
   color: var(--color-text-primary);
 }
 
-/* Keep the native hit area fixed. Only the thumb's transparent inset changes. */
-.mdkit-surface-panel ::-webkit-scrollbar {
-  width: var(--spacing-3);
-  height: var(--spacing-3);
+/* Chromium paints native thumbs but doesn't transition their pseudo-elements.
+ * Animate inherited values on the scroll container instead. */
+@property --mdkit-thumb-color {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
 }
 
-.mdkit-surface-panel ::-webkit-scrollbar-track,
-.mdkit-surface-panel ::-webkit-scrollbar-corner {
-  background: transparent;
+@property --mdkit-thumb-x {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
 }
 
-.mdkit-surface-panel ::-webkit-scrollbar-thumb {
-  border: var(--spacing-1) solid transparent;
-  border-radius: var(--radius-full);
-  background-clip: content-box;
-  background-color: transparent;
+@property --mdkit-thumb-y {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
 }
 
-/* Chromium can miss repaints with :hover directly on the scroller. Use each
- * pane's wrapper, or match its parent with :has() when the pane scrolls itself. */
-:where(.mdkit-sidebar-panel, .mdkit-source-host, .mdkit-outline-panel):hover ::-webkit-scrollbar-thumb,
-:where(.mdkit-main-body:has(.astryx-layout-content:hover))
-  .astryx-layout-content::-webkit-scrollbar-thumb,
-:where(.mdkit-split-stage:has(> .mdkit-split-preview-scroll:hover))
-  > .mdkit-split-preview-scroll::-webkit-scrollbar-thumb,
-:where(.mdkit-milkdown-host):hover ::-webkit-scrollbar-thumb:horizontal {
-  background-color: color-mix(in srgb, var(--color-text-secondary) 36%, transparent);
+/* Keep the list of scroll containers here, including dialogs outside the workspace row. */
+.mdkit-shell :is(
+  .mdkit-scrollable, .mdkit-sidenav-inner > *, .mdkit-outline-scroll,
+  .astryx-layout-content:where(:not(.mdkit-split-container)), .mdkit-split-preview-scroll,
+  .astryx-tab-strip, .astryx-dialog, .astryx-dropdown-menu, [role='listbox'], textarea,
+  .cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview,
+  .milkdown-code-block .preview-panel .preview, .milkdown-code-block .language-list,
+  .milkdown-slash-menu .menu-groups, .milkdown-diff-added-block :is(pre, code)
+) {
+  --mdkit-thumb-transition:
+    --mdkit-thumb-color var(--duration-medium) var(--ease-standard),
+    --mdkit-thumb-x var(--duration-medium) var(--ease-standard),
+    --mdkit-thumb-y var(--duration-medium) var(--ease-standard);
+  transition: var(--mdkit-thumb-transition);
+
+  &:hover {
+    --mdkit-thumb-color: color-mix(in srgb, var(--color-text-secondary) 36%, transparent);
+  }
+
+  /* Keep the native hit area fixed. Only the thumb's transparent inset changes. */
+  &::-webkit-scrollbar {
+    width: var(--spacing-3);
+    height: var(--spacing-3);
+  }
+
+  &::-webkit-scrollbar-track,
+  &::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb:vertical {
+    --mdkit-emphasis: var(--mdkit-thumb-y);
+    --mdkit-thumb-direction: to right;
+  }
+
+  &::-webkit-scrollbar-thumb:horizontal {
+    --mdkit-emphasis: var(--mdkit-thumb-x);
+    --mdkit-thumb-direction: to bottom;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    --mdkit-thumb-strong: color-mix(in srgb, var(--color-text-primary) 68%, transparent);
+    --mdkit-inset: calc(var(--spacing-1) * (1 - var(--mdkit-emphasis) / 2));
+    --mdkit-ink: color-mix(in srgb, var(--mdkit-thumb-color), var(--mdkit-thumb-strong) calc(100% * var(--mdkit-emphasis)));
+    min-width: var(--spacing-5);
+    min-height: var(--spacing-5);
+    border: var(--mdkit-inset) solid transparent;
+    border-radius: var(--radius-full);
+    background-clip: content-box;
+    background-origin: border-box;
+    /* Borders snap to whole pixels. Blend the edge to show fractional widths. */
+    --mdkit-edge: calc(var(--border-width) / 2);
+    background-image: linear-gradient(var(--mdkit-thumb-direction),
+      transparent calc(var(--mdkit-inset) - var(--mdkit-edge)),
+      var(--mdkit-ink) calc(var(--mdkit-inset) + var(--mdkit-edge)) calc(100% - var(--mdkit-inset) - var(--mdkit-edge)),
+      transparent calc(100% - var(--mdkit-inset) + var(--mdkit-edge)));
+  }
+
+  /* Don't propagate animated values through the editor document. */
+  :where(&) > * {
+    --mdkit-thumb-transition: initial;
+    --mdkit-thumb-color: initial;
+    --mdkit-thumb-x: initial;
+    --mdkit-thumb-y: initial;
+  }
+
+  /* Preserve Astryx's edge fades and menu transitions. */
+  &.astryx-tab-strip {
+    scrollbar-width: auto;
+    transition: mask-image var(--duration-medium) var(--ease-standard), var(--mdkit-thumb-transition);
+  }
+
+  &:is(.astryx-dropdown-menu, [role='listbox']) {
+    transition: opacity var(--duration-fast) var(--ease-standard), var(--mdkit-thumb-transition);
+  }
 }
 
-.mdkit-surface-panel ::-webkit-scrollbar-thumb:hover,
-.mdkit-surface-panel ::-webkit-scrollbar-thumb:active {
-  border-width: calc(var(--spacing-1) / 2);
-  background-color: color-mix(in srgb, var(--color-text-primary) 68%, transparent);
+.mdkit-sidebar-panel:hover .mdkit-sidenav-inner > *,
+.mdkit-outline-panel:hover .mdkit-outline-scroll,
+.mdkit-source-host:hover .cm-scroller,
+.mdkit-milkdown-host:hover :is(.cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview, .preview-panel .preview) {
+  --mdkit-thumb-color: color-mix(in srgb, var(--color-text-secondary) 36%, transparent);
+}
+
+[data-mdkit-thumb='x'] {
+  --mdkit-thumb-x: 1;
+}
+
+[data-mdkit-thumb='y'] {
+  --mdkit-thumb-y: 1;
 }
 
 /* ============================================================================
