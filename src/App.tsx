@@ -119,7 +119,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const anchorRebuildRafRef = useRef<number>(0);
   const headingOffsetRafRef = useRef<number>(0);
   const userIdleTimerRef = useRef<number | null>(null);
-  const splitScrollVisTimerRef = useRef<number | null>(null);
   const spyRafRef = useRef<number>(0);
   const previewToSourceRefineRafRef = useRef<number>(0);
   const programmaticSourceTopRef = useRef<number | null>(null);
@@ -213,28 +212,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     },
     [setActiveHeadingId],
   );
-
-  // Toggle `.mdkit-is-scrolling` directly on the two split scroll containers
-  // (zero React re-renders, zero full-subtree style invalidation)
-  const markSplitScrolling = useCallback(() => {
-    if (sourceScrollEl && !sourceScrollEl.classList.contains('mdkit-is-scrolling')) {
-      sourceScrollEl.classList.add('mdkit-is-scrolling');
-    }
-    if (
-      splitPreviewScrollEl &&
-      !splitPreviewScrollEl.classList.contains('mdkit-is-scrolling')
-    ) {
-      splitPreviewScrollEl.classList.add('mdkit-is-scrolling');
-    }
-    if (splitScrollVisTimerRef.current !== null) {
-      window.clearTimeout(splitScrollVisTimerRef.current);
-    }
-    splitScrollVisTimerRef.current = window.setTimeout(() => {
-      sourceScrollEl?.classList.remove('mdkit-is-scrolling');
-      splitPreviewScrollEl?.classList.remove('mdkit-is-scrolling');
-      splitScrollVisTimerRef.current = null;
-    }, 760);
-  }, [sourceScrollEl, splitPreviewScrollEl]);
 
   // Cache preview heading offsets so ScrollSpy does zero DOM reads during scroll
   const rebuildPreviewHeadingOffsetsNow = useCallback(() => {
@@ -622,7 +599,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     };
 
     const onSourceScroll = () => {
-      markSplitScrolling();
       const mode = coordinatorModeRef.current;
       if (mode === 'jumping' || mode === 'jump-settled') {
         return;
@@ -673,7 +649,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     };
 
     const onPreviewScroll = () => {
-      markSplitScrolling();
       const mode = coordinatorModeRef.current;
       if (mode === 'jumping' || mode === 'jump-settled') {
         return;
@@ -773,16 +748,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       splitPreviewScrollEl.removeEventListener('keydown', onPreviewKeyDown);
       splitPreviewScrollEl.removeEventListener('scroll', onPreviewScroll);
 
-      sourceScrollEl.classList.remove('mdkit-is-scrolling');
-      splitPreviewScrollEl.classList.remove('mdkit-is-scrolling');
-
       if (userIdleTimerRef.current !== null) {
         window.clearTimeout(userIdleTimerRef.current);
         userIdleTimerRef.current = null;
-      }
-      if (splitScrollVisTimerRef.current !== null) {
-        window.clearTimeout(splitScrollVisTimerRef.current);
-        splitScrollVisTimerRef.current = null;
       }
       if (spyRafRef.current !== 0) {
         cancelAnimationFrame(spyRafRef.current);
@@ -799,7 +767,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     splitPreviewScrollEl,
     hasOpenDocument,
     activeTabId,
-    markSplitScrolling,
     rebuildAnchorsNow,
     scheduleAnchorRebuild,
     scheduleSpyCompute,
@@ -925,7 +892,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       } else if (viewMode === 'source') {
         addSourceTarget();
       } else if (viewMode === 'split') {
-        markSplitScrolling();
         if (splitScrollSyncRef.current) {
           addSourceTarget();
           addPreviewTarget(splitPreviewScrollEl);
@@ -972,7 +938,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       sourceScrollEl,
       splitPreviewScrollEl,
       publishActiveHeading,
-      markSplitScrolling,
       scheduleAnchorRebuild,
     ],
   );
