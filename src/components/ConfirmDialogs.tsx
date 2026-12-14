@@ -1,3 +1,4 @@
+import { isSameOrInsidePath } from '../lib/workspaceFiles';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -40,6 +41,11 @@ export function ConfirmDialogs() {
   const pendingCreateEntry = useEditorStore((s) => s.pendingCreateEntry);
   const pendingRenameEntry = useEditorStore((s) => s.pendingRenameEntry);
   const pendingDeleteEntry = useEditorStore((s) => s.pendingDeleteEntry);
+
+  const deletionTabs = useEditorStore(s => pendingDeleteEntry ? s.tabs : null);
+  const unsavedNames = pendingDeleteEntry && deletionTabs ? deletionTabs
+    .filter(t => t.filePath && t.content !== t.savedContent && isSameOrInsidePath(t.filePath, pendingDeleteEntry.path))
+    .map(t => t.title) : [];
 
   const closeTab = useEditorStore((s) => s.closeTab);
   const cancelCloseTab = useEditorStore((s) => s.cancelCloseTab);
@@ -476,17 +482,19 @@ export function ConfirmDialogs() {
             cancelDeleteEntry();
           }
         }}
-        title={pendingDeleteEntry?.isDir ? '删除目录？' : '删除文件？'}
+        title={unsavedNames.length ? '有未保存的文档' : pendingDeleteEntry?.isDir ? '删除目录？' : '删除文件？'}
         description={
-          pendingDeleteEntry
+          unsavedNames.length
+            ? `请先保存或关闭「${unsavedNames.join('」、「')}」后再删除。文件和当前修改均已保留。`
+            : pendingDeleteEntry
             ? `确定要永久删除「${pendingDeleteEntry.name}」（${pendingDeleteEntry.path}）吗？${pendingDeleteEntry.isDir ? '目录下的所有文件和子目录都会被删除，包括文件树中未显示的内容。' : ''}此操作无法撤销。`
             : ''
         }
         cancelLabel="取消"
-        actionLabel="删除"
-        actionVariant="destructive"
+        actionLabel={unsavedNames.length ? '返回编辑' : '删除'}
+        actionVariant={unsavedNames.length ? undefined : 'destructive'}
         isActionLoading={isDeleting}
-        onAction={() => void handleDeleteEntry()}
+        onAction={unsavedNames.length ? cancelDeleteEntry : () => void handleDeleteEntry()}
       />
     </>
   );

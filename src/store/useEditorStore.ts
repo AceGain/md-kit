@@ -252,6 +252,8 @@ function createWelcomeTab(): DocumentTab {
 let tabCounter = 1;
 let searchGeneration = 0;
 const workspaceReads = new Map<string, symbol>();
+const deleting = new Set<string>();
+const writingPaths = new Set<string>();
 const writes = new Map<string, Promise<string | null>>();
 const flushers = new Map<string, Set<() => void>>();
 
@@ -615,8 +617,19 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           normalizeFsPath(tab.filePath) === normalizeFsPath(path))) {
         throw new Error('目标文件已在其他标签中打开');
       }
+      if ([...deleting].some(base => isSameOrInsidePath(path, base))) {
+        throw new Error('目标正在删除，请另存为到其他位置');
+      }
       const sameFile = current.filePath && normalizeFsPath(current.filePath) === normalizeFsPath(path);
-      await writeTextFile(path, text, sameFile ? current.savedDisk : undefined);
+      // Save As writes to a path not yet associated with the tab.
+      const target = normalizeFsPath(path);
+      if (writingPaths.has(target)) throw new Error('目标文件正在保存');
+      writingPaths.add(target);
+      try {
+        await writeTextFile(path, text, sameFile ? current.savedDisk : undefined);
+      } finally {
+        writingPaths.delete(target);
+      }
       const format = diskFormat(text, current.eol);
       const name = getFileNameFromPath(path);
       set((state) => {
@@ -779,6 +792,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   requestDeleteEntry: (payload) => {
+    flushEditors(get().activeTabId);
     set({ pendingDeleteEntry: payload });
   },
 
@@ -787,11 +801,29 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   deleteEntryInWorkspace: async (path, workspaceRoot) => {
-    await deleteEntry(path);
+    const affected = (tab: DocumentTab) => tab.filePath && isSameOrInsidePath(tab.filePath, path);
+    flushEditors(get().activeTabId);
+    if ([...writingPaths].some(target => isSameOrInsidePath(target, path)) ||
+        get().tabs.some(tab => affected(tab) &&
+        (tab.content !== tab.savedContent || writes.has(tab.id)))) {
+      throw new Error('存在未保存或正在保存的文档，请先保存或关闭相关标签');
+    }
+    if ([...deleting].some(base => isSameOrInsidePath(path, base) || isSameOrInsidePath(base, path))) {
+      throw new Error('正在删除此项目');
+    }
+    deleting.add(path);
+    try {
+      await deleteEntry(path);
+      flushEditors(get().activeTabId);
+    } finally {
+      deleting.delete(path);
+    }
     set((state) => {
-      const nextTabs = state.tabs.filter(
-        (tab) => !tab.filePath || !isSameOrInsidePath(tab.filePath, path),
-      );
+      // An edit delivered while the native delete was in flight must survive.
+      const nextTabs = state.tabs.flatMap((tab): DocumentTab[] => {
+        if (!affected(tab)) return [tab];
+        return tab.content === tab.savedContent ? [] : [{ ...tab, filePath: null }];
+      });
       let nextActiveId = state.activeTabId;
       if (nextActiveId && !nextTabs.some((t) => t.id === nextActiveId)) {
         nextActiveId = nextTabs[0]?.id ?? null;
