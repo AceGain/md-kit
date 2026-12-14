@@ -157,15 +157,15 @@ const baseEditorTheme = EditorView.theme({
   '.cm-content': {
     paddingBlock: 'var(--spacing-5)',
     paddingInline: 'var(--spacing-4)',
-    caretColor: 'var(--color-info)',
+    caretColor: 'var(--color-text-primary)',
   },
   '.cm-line': {
     paddingInline: 'var(--spacing-0-5)',
   },
   '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
-    borderLeftWidth: 'var(--spacing-0-5)',
+    borderLeftWidth: 'var(--mdkit-caret-width)',
     borderLeftStyle: 'solid',
-    borderLeftColor: 'var(--color-info)',
+    borderLeftColor: 'var(--color-text-primary)',
     borderRadius: 'var(--border-width)',
     marginLeft: 'calc(-1 * var(--border-width))',
   },
@@ -213,11 +213,6 @@ const baseEditorTheme = EditorView.theme({
 const lightSurfaceTheme = EditorView.theme({}, { dark: false });
 const darkSurfaceTheme = EditorView.theme(
   {
-    '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
-      borderLeftWidth: 'var(--spacing-0-5)',
-      borderLeftStyle: 'solid',
-      borderLeftColor: 'var(--color-info)',
-    },
     '&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
       {
         backgroundColor: 'var(--color-info-muted)',

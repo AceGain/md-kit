@@ -615,6 +615,11 @@ body,
  * Milkdown Crepe integration with Astryx Neutral tokens
  * ============================================================================ */
 
+.mdkit-source-host,
+.mdkit-milkdown-host {
+  --mdkit-caret-width: calc(var(--spacing-0-5) + var(--border-width));
+}
+
 .mdkit-milkdown-host {
   width: 100%;
   min-height: 60vh;
@@ -669,8 +674,11 @@ body,
   padding: 8px 8px 45vh 68px;
   font-size: var(--mdkit-editor-font-size, 15px);
   line-height: var(--mdkit-editor-line-height, 1.75);
-  caret-color: var(--color-info);
   outline: none;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror:not(.virtual-cursor-enabled) {
+  caret-color: var(--color-text-primary);
 }
 
 /* Keep wide tables scrollable instead of squeezing all columns into the
@@ -690,26 +698,27 @@ body,
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror-focused {
-  --prosemirror-virtual-cursor-color: var(--color-info);
+  --prosemirror-virtual-cursor-color: var(--color-text-primary);
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror .prosemirror-virtual-cursor {
-  border-left-width: 2px;
-  border-radius: 1px;
+  border-left-width: var(--mdkit-caret-width);
+  border-radius: var(--border-width);
+  animation-timing-function: step-end;
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror-gapcursor:after {
-  border-top: 2px solid var(--color-info);
+  border-top: var(--mdkit-caret-width) solid var(--color-text-primary);
 }
 
 .mdkit-milkdown-host .cm-content {
-  caret-color: var(--color-info);
+  caret-color: var(--color-text-primary);
 }
 
-.mdkit-milkdown-host .cm-cursor,
-.mdkit-milkdown-host .cm-dropCursor {
-  border-left-width: 2px;
-  border-left-color: var(--color-info);
+.mdkit-milkdown-host .cm-editor .cm-cursor,
+.mdkit-milkdown-host .cm-editor .cm-dropCursor {
+  border-left-width: var(--mdkit-caret-width);
+  border-left-color: var(--color-text-primary);
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror h1,
