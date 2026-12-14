@@ -101,6 +101,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showTreeGuides: false,
   showFrontmatter: true,
   showOutline: true,
+  showEditorToolbar: true,
   showSourceLineNumbers: true,
   splitScrollSync: true,
   autoSave: false,

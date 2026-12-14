@@ -57,6 +57,7 @@ import { createBlockParser } from './lib/markdownBlocks';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
+import { EditorToolbar } from './components/EditorToolbar';
 import { FrontmatterBar } from './components/FrontmatterBar';
 import { MilkdownEditor } from './components/MilkdownEditor';
 import {
@@ -1283,7 +1284,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             ) : (
               <Layout
                 height="fill"
-                header={hasOpenDocument ? <EditorTabs /> : undefined}
+                header={hasOpenDocument ? (
+                  <VStack gap={0}>
+                    <EditorTabs />
+                    {settings.showEditorToolbar && <EditorToolbar />}
+                  </VStack>
+                ) : undefined}
                 content={
                   <LayoutContent
                     ref={setScrollContainerEl}

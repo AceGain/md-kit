@@ -41,6 +41,9 @@ importers:
       '@heroicons/react':
         specifier: ^2.2.0
         version: 2.2.0(react@19.3.1)
+      '@lezer/markdown':
+        specifier: 1.8.3
+        version: 1.8.3
       '@milkdown/crepe':
         specifier: ^7.25.0
         version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3)(typescript@6.0.3)

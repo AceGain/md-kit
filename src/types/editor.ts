@@ -83,6 +83,7 @@ export interface AppSettings {
   showTreeGuides: boolean;
   showFrontmatter: boolean;
   showOutline: boolean;
+  showEditorToolbar: boolean;
   showSourceLineNumbers: boolean;
   splitScrollSync: boolean;
   autoSave: boolean;

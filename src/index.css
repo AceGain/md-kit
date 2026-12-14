@@ -181,6 +181,15 @@ body,
   flex-shrink: 0;
 }
 
+.mdkit-editor-toolbar {
+  flex-shrink: 0;
+}
+
+.mdkit-editor-tools {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .mdkit-sidebar-panel[hidden],
 .mdkit-resize-sash[hidden] {
   display: none;

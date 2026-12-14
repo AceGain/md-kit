@@ -6,7 +6,17 @@ import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
 import { editorViewCtx, markdownSourceKey, parserCtx, remarkCtx, serializerCtx, sourceParserCtx, transactionOriginMeta } from '@milkdown/kit/core';
 import { computeDocDiff } from '@milkdown/kit/prose';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import { setMarkdown } from '@milkdown/kit/utils';
+import { callCommand, insert, setMarkdown } from '@milkdown/kit/utils';
+import {
+  toggleStrongCommand, toggleEmphasisCommand, toggleInlineCodeCommand,
+  toggleBulletListCommand, toggleOrderedListCommand, toggleBlockquoteCommand,
+  wrapInHeadingCommand, turnIntoTextCommand, createCodeBlockCommand,
+  insertHrCommand, insertImageCommand, setLinkCommand,
+} from '@milkdown/kit/preset/commonmark';
+import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
+import { undo, redo, undoDepth, redoDepth, closeHistory } from '@milkdown/kit/prose/history';
+import { TextSelection } from '@milkdown/kit/prose/state';
+import { focusEditorActions, publishEditorActions, registerEditorActions, type EditorAction, type ActionPayload } from '../lib/editorActions';
 import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/previewMarkdown';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { languages } from '@codemirror/language-data';
@@ -360,6 +370,7 @@ function createSession(
     // stateUpdated runs during the transaction, before the listener's delayed
     // markdownUpdated. Only user changes schedule serialization.
     listener.stateUpdated((_ctx, state, before) => {
+      if (ready && attached && (state.doc !== before.doc || state.storedMarks !== before.storedMarks || !state.selection.eq(before.selection))) queueMicrotask(publishEditorActions);
       if (!ready || syncing || state.doc === before.doc) return;
       pending ??= { commit: props.onChange, before: before.doc };
       window.clearTimeout(timer);
@@ -402,8 +413,78 @@ function createSession(
     host.appendChild(root);
     let disposed = false;
     let disconnectHints: (() => void) | undefined;
+    let unregisterActions: (() => void) | undefined;
     void created.then(() => {
-      if (!disposed) disconnectHints = observeToolHints(root, publishHints);
+      if (disposed) return;
+      disconnectHints = observeToolHints(root, publishHints);
+      const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
+      unregisterActions = registerEditorActions(props.docKey, 'preview', {
+        selectedText: () => view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '\n'),
+        status: () => {
+          const { state } = view;
+          const marks = state.storedMarks ?? state.selection.$from.marks();
+          const hasMark = (name: string) => state.selection.empty
+            ? marks.some((mark) => mark.type.name === name)
+            : state.doc.rangeHasMark(state.selection.from, state.selection.to, state.schema.marks[name]);
+          return {
+            canUndo: undoDepth(state) > 0, canRedo: redoDepth(state) > 0,
+            bold: hasMark('strong'),
+            italic: hasMark('emphasis'),
+            strikethrough: hasMark('strike_through'),
+          };
+        },
+        run: (action: EditorAction, payload?: ActionPayload) => {
+          if (view.composing) return false;
+          view.focus();
+          // Isolate each explicit toolbar edit from adjacent typing in history.
+          view.dispatch(closeHistory(view.state.tr));
+          let changed = true;
+          switch (action) {
+            case 'undo': changed = undo(view.state, view.dispatch); break;
+            case 'redo': changed = redo(view.state, view.dispatch); break;
+            case 'bold': changed = crepe.editor.action(callCommand(toggleStrongCommand.key)); break;
+            case 'italic': changed = crepe.editor.action(callCommand(toggleEmphasisCommand.key)); break;
+            case 'strikethrough': changed = crepe.editor.action(callCommand(toggleStrikethroughCommand.key)); break;
+            case 'inlineCode': changed = crepe.editor.action(callCommand(toggleInlineCodeCommand.key)); break;
+            case 'bulletList': changed = crepe.editor.action(callCommand(toggleBulletListCommand.key)); break;
+            case 'orderedList': changed = crepe.editor.action(callCommand(toggleOrderedListCommand.key)); break;
+            case 'blockquote': changed = crepe.editor.action(callCommand(toggleBlockquoteCommand.key)); break;
+            case 'paragraph': changed = crepe.editor.action(callCommand(turnIntoTextCommand.key)); break;
+            case 'codeBlock': changed = crepe.editor.action(callCommand(createCodeBlockCommand.key)); break;
+            case 'hr': changed = crepe.editor.action(callCommand(insertHrCommand.key)); break;
+            case 'table':
+              if (!extensions.tables) return false;
+              changed = crepe.editor.action(callCommand(insertTableCommand.key, { row: 3, col: 2 })); break;
+            case 'image':
+              if (!payload?.url.trim()) return false;
+              changed = crepe.editor.action(callCommand(insertImageCommand.key, { src: payload.url.trim().replace(/\\/g, '/'), alt: payload.text })); break;
+            case 'link': {
+              if (!payload?.url.trim()) return false;
+              const { from, to } = view.state.selection;
+              const selected = view.state.doc.textBetween(from, to, '\n');
+              const text = payload.text || selected || '链接文字';
+              if (from !== to && text !== selected) {
+                const tr = view.state.tr.replaceSelectionWith(view.state.schema.text(text), true);
+                const end = tr.selection.from;
+                view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end - text.length, end)));
+              }
+              changed = crepe.editor.action(callCommand(setLinkCommand.key, { href: payload.url.trim(), text }));
+              break;
+            }
+            case 'math':
+              if (!extensions.math) return false;
+              crepe.editor.action(insert('$$\nE = mc^2\n$$')); break;
+            case 'mermaid':
+              if (!extensions.mermaid) return false;
+              crepe.editor.action(insert('```mermaid\ngraph TD\n  A[开始] --> B[结束]\n```')); break;
+            default:
+              changed = crepe.editor.action(callCommand(wrapInHeadingCommand.key, Number(action.slice(7))));
+          }
+          flush();
+          publishEditorActions();
+          return changed;
+        },
+      });
     });
     const scroller = host.closest<HTMLElement>('.mdkit-editor-scroll, .mdkit-split-preview-scroll');
     if (scroller) {
@@ -423,10 +504,13 @@ function createSession(
     }
     document.addEventListener('selectionchange', cursor);
     root.addEventListener('focusout', flush);
+    const focus = () => focusEditorActions(props.docKey, 'preview');
+    root.addEventListener('focusin', focus);
     requestAnimationFrame(layout);
     return () => {
       disposed = true;
       disconnectHints?.();
+      unregisterActions?.();
       unregister();
       flush();
       attached = false;
@@ -435,6 +519,7 @@ function createSession(
       window.clearTimeout(cursorTimer);
       document.removeEventListener('selectionchange', cursor);
       root.removeEventListener('focusout', flush);
+      root.removeEventListener('focusin', focus);
     };
   }
 

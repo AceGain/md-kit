@@ -108,6 +108,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
         auxiliaryData: { group: '视图' },
       },
       { id: 'cmd:settings', label: '打开偏好设置 (Ctrl+,)', auxiliaryData: { group: '系统' } },
+      { id: 'cmd:toggle-toolbar', label: settings.showEditorToolbar ? '隐藏编辑工具栏' : '显示编辑工具栏', auxiliaryData: { group: '视图' } },
     ];
 
     const openTabItems = tabs.map((tab) => ({
@@ -128,6 +129,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     recentFiles,
     viewMode,
     settings.showOutline,
+    settings.showEditorToolbar,
     settings.markdown.frontmatter,
     settings.showFrontmatter,
     settings.showSourceLineNumbers,
@@ -164,6 +166,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     else if (id === 'cmd:toggle-theme')
       updateSettings({ colorMode: isDark ? 'light' : 'dark' });
     else if (id === 'cmd:settings') setActiveView('settings');
+    else if (id === 'cmd:toggle-toolbar') updateSettings({ showEditorToolbar: !settings.showEditorToolbar });
     else if (id.startsWith('tab:')) selectTab(id.slice(4));
     else if (id.startsWith('recent:')) {
       void openFileByPath(id.slice(7)).catch((err) =>

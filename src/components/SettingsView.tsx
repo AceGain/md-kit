@@ -254,6 +254,18 @@ export function SettingsView() {
 
                 <VStack style={rowPadding}>
                   <Switch
+                    label="显示编辑工具栏"
+                    description="在文档上方显示保存、撤销、格式和插入操作"
+                    value={settings.showEditorToolbar}
+                    onChange={(value) => updateSettings({ showEditorToolbar: value })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
                     label="源码模式显示行号"
                     description="在源码编辑器与分屏左栏显示行号栏，切换时保留当前撤销栈与光标位置"
                     value={settings.showSourceLineNumbers}

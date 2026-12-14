@@ -23,17 +23,26 @@ import {
   historyKeymap,
   historyField,
   indentWithTab,
+  undo,
+  redo,
+  undoDepth,
+  redoDepth,
+  isolateHistory,
 } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
+import { Strikethrough } from '@lezer/markdown';
 import { languages } from '@codemirror/language-data';
 import {
   defaultHighlightStyle,
   syntaxHighlighting,
+  syntaxTree,
 } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import type { CursorInfo } from '../types/editor';
+import { focusEditorActions, publishEditorActions, registerEditorActions } from '../lib/editorActions';
+import { markdownAction } from '../lib/markdownActions';
 
 const historyFields = { history: historyField };
 const sessions = new Map<string, {
@@ -414,7 +423,7 @@ export const SourceEditor = memo(function SourceEditor({
       scrollPastEnd(),
       history(),
       EditorView.lineWrapping,
-      markdown({ codeLanguages: codeHighlight ? languages : [] }),
+      markdown({ codeLanguages: codeHighlight ? languages : [], extensions: [Strikethrough] }),
       themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
       baseEditorTheme,
       flashLineField,
@@ -425,6 +434,7 @@ export const SourceEditor = memo(function SourceEditor({
         indentWithTab,
       ]),
       EditorView.updateListener.of((update) => {
+        if (update.docChanged || update.selectionSet) publishEditorActions();
         if (update.docChanged && !isSyncingExternalRef.current) {
           pendingChange.current ??= onChangeRef.current;
           if (emitTimerRef.current !== null) {
@@ -452,6 +462,7 @@ export const SourceEditor = memo(function SourceEditor({
         }
       }),
       EditorView.domEventHandlers({
+        focus: () => { focusEditorActions(docKey, 'source'); },
         blur: () => {
           flushEmitNow();
         },
@@ -471,6 +482,55 @@ export const SourceEditor = memo(function SourceEditor({
     });
     viewRef.current = view;
     const unregister = registerEditor(docKey, flushEmitNow);
+    const unregisterActions = registerEditorActions(docKey, 'source', {
+      selectedText: () => {
+        const { from, to } = view.state.selection.main;
+        return view.state.sliceDoc(from, to);
+      },
+      status: () => {
+        let bold = false;
+        let italic = false;
+        let strikethrough = false;
+        let node = syntaxTree(view.state).resolveInner(view.state.selection.main.from, 1);
+        for (;;) {
+          bold ||= node.name === 'StrongEmphasis';
+          italic ||= node.name === 'Emphasis';
+          strikethrough ||= node.name === 'Strikethrough';
+          if (!node.parent) break;
+          node = node.parent;
+        }
+        return { canUndo: undoDepth(view.state) > 0, canRedo: redoDepth(view.state) > 0, bold, italic, strikethrough };
+      },
+      run: (action, payload) => {
+        if (view.composing) return false;
+        view.focus();
+        if (action === 'undo' || action === 'redo') {
+          const changed = (action === 'undo' ? undo : redo)(view);
+          flushEmitNow();
+          return changed;
+        }
+        let { from, to } = view.state.selection.main;
+        if (action === 'strikethrough' && from === to) {
+          // A caret inside an existing span toggles the span as a whole.
+          let node = syntaxTree(view.state).resolveInner(from, 1);
+          while (node.name !== 'Strikethrough' && node.parent) node = node.parent;
+          if (node.name === 'Strikethrough') {
+            from = node.from;
+            to = node.to;
+          }
+        }
+        const edit = markdownAction(view.state.doc.toString(), from, to, action, payload);
+        if (!edit) return false;
+        view.dispatch({
+          changes: { from: edit.from, to: edit.to, insert: edit.insert },
+          selection: { anchor: edit.anchor, head: edit.head },
+          annotations: [Transaction.userEvent.of('input.toolbar'), isolateHistory.of('full')],
+          scrollIntoView: true,
+        });
+        flushEmitNow();
+        return true;
+      },
+    });
     const restoreFrame = requestAnimationFrame(() => { restoring = undefined; });
     if (restoring) {
       view.dispatch({ selection: state.selection, effects: setFlashLineEffect.of(null) });
@@ -480,6 +540,7 @@ export const SourceEditor = memo(function SourceEditor({
     return () => {
       cancelAnimationFrame(restoreFrame);
       unregister();
+      unregisterActions();
       flushEmitNow();
       if (useEditorStore.getState().tabs.some((tab) => tab.id === docKey)) {
         sessions.set(docKey, {
