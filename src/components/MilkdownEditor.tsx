@@ -11,6 +11,7 @@ import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { configureTableAlignment } from '../lib/tableAlignment';
+import { configurePastedHtml } from '../lib/pastedHtml';
 import { renderMermaidDiagram } from '../lib/mermaidRenderer';
 import {
   openExternalLink,
@@ -261,6 +262,7 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
   });
 
   crepe.editor.config(configureTableAlignment);
+  crepe.editor.config(configurePastedHtml);
 
   function serializeEdit(before: ProseNode) {
     return crepe.editor.action((ctx) => {
