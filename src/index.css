@@ -492,25 +492,28 @@ body,
   inset: 0;
   margin-inline: auto;
   pointer-events: none;
+  transition-property: opacity, background-color;
+  transition-duration: var(--duration-medium);
+  transition-timing-function: var(--ease-standard);
 }
 
 .mdkit-split-sash::before {
   width: var(--border-width);
-  background-color: var(--color-border);
-}
-
-.mdkit-split-sash:not([data-dragging='true'])::before {
   background-color: var(--mdkit-sash-color);
 }
 
-.mdkit-sash[data-dragging='true'] {
+.mdkit-split-sash:is(:hover, [data-dragging='true'])::before {
+  background-color: var(--color-border);
+}
+
+.mdkit-sash[data-dragging='true']::after {
   --mdkit-sash-color: color-mix(in srgb, var(--color-accent) 85%, var(--color-background-body));
 }
 
 .mdkit-sash::after {
   width: calc(3 * var(--border-width));
   background-color: var(--mdkit-sash-color);
-  /* Fade only the alpha channel so the center matches the solid divider. */
+  /* Keep the center at full strength and fade to transparent on both sides. */
   --mdkit-sash-center: var(--mdkit-sash-y, 50%);
   mask-image: linear-gradient(
     to bottom,
@@ -519,11 +522,9 @@ body,
     transparent calc(var(--mdkit-sash-center) + 45%)
   );
   opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.mdkit-sash:hover::after,
-.mdkit-sash[data-dragging='true']::after {
+.mdkit-sash:is(:hover, [data-dragging='true'])::after {
   opacity: 1;
 }
 
