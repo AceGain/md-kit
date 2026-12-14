@@ -59,14 +59,7 @@ useEditorStore.subscribe(({ tabs }, prev) => {
 
 export interface SourceEditorHandle {
   getScrollElement: () => HTMLElement | null;
-  getLineCount: () => number;
   getLineOffsetTop: (line: number) => number | null;
-  getLineOffsetBottom: (line: number) => number | null;
-  getViewportFractionalLine: (marginTop?: number) => number | null;
-  getScrollTopForFractionalLine: (
-    fracLine: number,
-    marginTop?: number,
-  ) => number | null;
   refineLineScrollTop: (line: number, marginTop?: number) => number | null;
   getTopVisibleLine: (offsetPx?: number) => number | null;
   flashLine: (line: number) => void;
@@ -79,6 +72,7 @@ interface SourceEditorProps {
   docKey: string;
   isDark: boolean;
   showLineNumbers: boolean;
+  isSplit?: boolean;
   isCenteredLayout?: boolean;
   onChange: (nextValue: string) => void;
   onCursorChange?: (info: CursorInfo) => void;
@@ -243,6 +237,7 @@ export const SourceEditor = memo(function SourceEditor({
   docKey,
   isDark,
   showLineNumbers,
+  isSplit = false,
   isCenteredLayout = false,
   onChange,
   onCursorChange,
@@ -292,58 +287,11 @@ export const SourceEditor = memo(function SourceEditor({
     getScrollElement() {
       return viewRef.current?.scrollDOM ?? null;
     },
-    getLineCount() {
-      return viewRef.current?.state.doc.lines ?? 1;
-    },
     getLineOffsetTop(lineNumber: number) {
       const view = viewRef.current;
       if (!view) return null;
       const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
-      const lineInfo = view.state.doc.line(clampedLine);
-      const block = view.lineBlockAt(lineInfo.from);
-      return Math.max(0, block.top + view.documentPadding.top);
-    },
-    getLineOffsetBottom(lineNumber: number) {
-      const view = viewRef.current;
-      if (!view) return null;
-      const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
-      const lineInfo = view.state.doc.line(clampedLine);
-      const block = view.lineBlockAt(lineInfo.from);
-      return Math.max(0, block.bottom + view.documentPadding.top);
-    },
-    getViewportFractionalLine(marginTop = 24) {
-      const view = viewRef.current;
-      if (!view) return null;
-      const scroller = view.scrollDOM;
-      if (scroller.scrollTop <= 1) return 1;
-      const probeHeight = Math.max(
-        0,
-        scroller.scrollTop + marginTop - view.documentPadding.top,
-      );
-      const block = view.lineBlockAtHeight(probeHeight);
-      const lineObj = view.state.doc.lineAt(block.from);
-      const frac =
-        block.height > 0
-          ? Math.max(0, Math.min(1, (probeHeight - block.top) / block.height))
-          : 0;
-      return lineObj.number + frac;
-    },
-    getScrollTopForFractionalLine(fracLine: number, marginTop = 24) {
-      const view = viewRef.current;
-      if (!view) return null;
-      if (fracLine <= 1.001) return 0;
-      const totalLines = view.state.doc.lines;
-      const baseLine = Math.max(1, Math.min(totalLines, Math.floor(fracLine)));
-      const frac = Math.max(0, Math.min(1, fracLine - baseLine));
-      const lineInfo = view.state.doc.line(baseLine);
-      const block = view.lineBlockAt(lineInfo.from);
-      const rawTop =
-        block.top + frac * block.height + view.documentPadding.top - marginTop;
-      const maxScroll = Math.max(
-        0,
-        view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight,
-      );
-      return Math.max(0, Math.min(maxScroll, rawTop));
+      return view.lineBlockAt(view.state.doc.line(clampedLine).from).top + view.documentPadding.top;
     },
     refineLineScrollTop(lineNumber: number, marginTop = 24) {
       const view = viewRef.current;
@@ -415,7 +363,7 @@ export const SourceEditor = memo(function SourceEditor({
       drawSelection({ cursorBlinkRate: 1100 }),
       highlightActiveLine(),
       highlightSelectionMatches(),
-      scrollPastEnd(),
+      isSplit ? [] : scrollPastEnd(),
       history(),
       EditorView.lineWrapping,
       markdown({ codeLanguages: codeHighlight ? languages : [], extensions: [Strikethrough] }),
@@ -555,7 +503,7 @@ export const SourceEditor = memo(function SourceEditor({
       viewRef.current = null;
       view.destroy();
     };
-  }, [docKey, codeHighlight]);
+  }, [docKey, codeHighlight, isSplit]);
 
   // Hot-toggle line numbers without destroying EditorView (preserves undo stack & scroll)
   useEffect(() => {

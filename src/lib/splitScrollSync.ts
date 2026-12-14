@@ -1,7 +1,7 @@
-import { parseFrontmatter, type ParsedFrontmatter } from './frontmatter';
+import { parseFrontmatter, type ParsedFrontmatter } from './frontmatter.ts';
 import type { OutlineHeading } from '../types/editor';
 
-import { parseBlocks, type MarkdownBlockRange, type MarkdownBlockKind, type ParsedMarkdownBlocks } from './markdownBlocks';
+import { parseBlocks, type MarkdownBlockRange, type MarkdownBlockKind, type ParsedMarkdownBlocks } from './markdownBlocks.ts';
 export type { ParsedMarkdownBlocks } from './markdownBlocks';
 
 export function extractMarkdownTopLevelBlocks(raw: string, parsed?: ParsedFrontmatter | null) {
@@ -9,11 +9,13 @@ export function extractMarkdownTopLevelBlocks(raw: string, parsed?: ParsedFrontm
 }
 
 export interface ScrollAnchor {
-  /** 1-based fractional line number in full raw markdown */
+  /** First source line of a block, or the line just past it. */
   line: number;
-  /** Document-space pixel offset in previewScrollEl */
-  prev: number;
+  /** Matching edge in the preview's document coordinates. */
+  preview: number;
 }
+
+export type SplitPane = 'source' | 'preview';
 
 export const ALIGN_TOP_MARGIN = 24;
 export const PREVIEW_HEADING_SELECTOR =
@@ -21,7 +23,7 @@ export const PREVIEW_HEADING_SELECTOR =
 
 // Match by level, visible text and occurrence. An unrendered heading must
 // never shift the source line of every subsequent outline entry.
-function matchHeadings(headings: OutlineHeading[], elements: HTMLElement[]) {
+function matchHeadings<T extends Element>(headings: OutlineHeading[], elements: T[]) {
   const groups = new Map<string, number[]>();
   for (let i = elements.length - 1; i >= 0; i--) {
     const el = elements[i];
@@ -46,14 +48,18 @@ function matchHeadings(headings: OutlineHeading[], elements: HTMLElement[]) {
 }
 
 interface PreviewDomBlock {
-  el: HTMLElement;
+  el: Element;
+  top: number;
+  bottom: number;
   kind: MarkdownBlockKind;
 }
 
-function classifyPreviewElement(el: HTMLElement): MarkdownBlockKind {
+function classifyPreviewElement(el: Element): MarkdownBlockKind {
   const tag = el.tagName;
   if (/^H[1-6]$/.test(tag)) return 'heading';
-  if (tag === 'PRE' || el.classList.contains('milkdown-code-block')) return 'code';
+  if (tag === 'PRE' || el.classList.contains('milkdown-code-block')) {
+    return el.querySelector('.katex-display') ? 'math' : 'code';
+  }
   if (tag === 'TABLE' || el.classList.contains('milkdown-table-block')) return 'table';
   if (tag === 'BLOCKQUOTE') return 'blockquote';
   if (tag === 'UL' || tag === 'OL') return 'list';
@@ -69,9 +75,7 @@ function classifyPreviewElement(el: HTMLElement): MarkdownBlockKind {
 
 function collectPreviewBlocks(proseEl: HTMLElement): PreviewDomBlock[] {
   const result: PreviewDomBlock[] = [];
-
-  for (const child of Array.from(proseEl.children)) {
-    if (!(child instanceof HTMLElement)) continue;
+  for (const child of proseEl.children) {
     const tag = child.tagName;
     if (tag === 'STYLE' || tag === 'SCRIPT') continue;
     if (
@@ -86,14 +90,8 @@ function collectPreviewBlocks(proseEl: HTMLElement): PreviewDomBlock[] {
     if (rect.height <= 0 && rect.width <= 0) continue;
 
     const kind = classifyPreviewElement(child);
-    if (kind === 'heading') {
-      const label = (child.textContent || '').trim();
-      if (label) {
-        result.push({ el: child, kind });
-      }
-      continue;
-    }
-    result.push({ el: child, kind });
+    if (kind === 'heading' && !child.textContent?.trim()) continue;
+    result.push({ el: child, kind, top: rect.top, bottom: rect.bottom });
   }
 
   return result;
@@ -111,8 +109,8 @@ function alignSectionBlocks(
   const m = prevBlocks.length;
   if (n === 0 || m === 0) return [];
 
-  // Exact count match: 1-to-1 pairing handles 90%+ of real-world sections directly
-  if (n === m) {
+  // A trailing editable paragraph can replace an unrendered block in the count.
+  if (n === m && srcBlocks.every((block, i) => block.kind === prevBlocks[i].kind)) {
     const pairs: [MarkdownBlockRange, PreviewDomBlock][] = [];
     for (let i = 0; i < n; i += 1) {
       pairs.push([srcBlocks[i], prevBlocks[i]]);
@@ -126,7 +124,6 @@ function alignSectionBlocks(
     let p = 0;
     for (let s = 0; s < n && p < m; s += 1) {
       const targetKind = srcBlocks[s].kind;
-      if (targetKind === 'paragraph') continue;
       for (let k = p; k < Math.min(m, p + 8); k += 1) {
         if (prevBlocks[k].kind === targetKind) {
           pairs.push([srcBlocks[s], prevBlocks[k]]);
@@ -183,69 +180,14 @@ function alignSectionBlocks(
   return pairs;
 }
 
-export interface BuildAnchorsParams {
-  parsedBlocks: ParsedMarkdownBlocks;
-  totalSourceLines: number;
-  previewScrollEl: HTMLElement;
-}
-
-/**
- * Builds a strictly monotonic hybrid anchor table mapping exact 1-based
- * Source line numbers <-> Preview pixel offsets:
- * 1) Hard-pinned heading anchors (100% exact 1-to-1)
- * 2) Intra-section top-level block anchors (paragraphs, tables, code/Mermaid, math, lists)
- * 3) Frontmatter boundary and document end anchors
- *
- * Because anchors store Source *line numbers* instead of estimated CodeMirror
- * pixel offsets, they are 100% immune to CodeMirror lazy line-wrapping heights
- * and NEVER need to be rebuilt during scrolling.
- */
-export function buildHybridSyncAnchors({
-  parsedBlocks,
-  totalSourceLines,
-  previewScrollEl,
-}: BuildAnchorsParams): ScrollAnchor[] {
-  const maxLine = Math.max(1, totalSourceLines);
-  const prevMax = Math.max(
-    0,
-    previewScrollEl.scrollHeight - previewScrollEl.clientHeight,
-  );
-  if (prevMax <= 0) {
-    return [{ line: 1, prev: 0 }];
-  }
-
+export function measureScrollAnchors(
+  parsedBlocks: ParsedMarkdownBlocks,
+  previewScrollEl: HTMLElement,
+): ScrollAnchor[] {
   const proseEl = previewScrollEl.querySelector<HTMLElement>('.ProseMirror');
-  if (!proseEl) {
-    return [
-      { line: 1, prev: 0 },
-      { line: maxLine, prev: prevMax },
-    ];
-  }
-
-  const previewRect = previewScrollEl.getBoundingClientRect();
-  const prevScrollTop = previewScrollEl.scrollTop;
-  const toPrevTop = (el: HTMLElement) =>
-    el.getBoundingClientRect().top - previewRect.top + prevScrollTop;
-  const toPrevBottom = (el: HTMLElement) =>
-    el.getBoundingClientRect().bottom - previewRect.top + prevScrollTop;
-
-  const anchors: ScrollAnchor[] = [{ line: 1, prev: 0 }];
-  const pushAnchor = (rawLine: number, rawPrev: number) => {
-    const line = Math.max(1, Math.min(maxLine + 1, rawLine));
-    const prev = Math.max(0, Math.min(prevMax, rawPrev));
-    const last = anchors[anchors.length - 1];
-    if (line > last.line + 0.01 && prev > last.prev + 0.5) {
-      anchors.push({ line, prev });
-    }
-  };
-
-  // Pin YAML Frontmatter -> ProseMirror body transition
-  if (parsedBlocks.hasFrontmatter && parsedBlocks.bodyStartLine > 1) {
-    const proseTop = toPrevTop(proseEl);
-    if (proseTop > 4) {
-      pushAnchor(parsedBlocks.bodyStartLine, proseTop - ALIGN_TOP_MARGIN);
-    }
-  }
+  if (!proseEl) return [];
+  const anchors: ScrollAnchor[] = [];
+  const origin = previewScrollEl.scrollTop - previewScrollEl.getBoundingClientRect().top;
 
   const srcBlocks = parsedBlocks.blocks;
   const prevBlocks = collectPreviewBlocks(proseEl);
@@ -264,12 +206,15 @@ export function buildHybridSyncAnchors({
   });
   const pinnedHeadingCount = srcHeadingPositions.length;
 
-  const pushBlockPair = (srcB: MarkdownBlockRange, prevB: PreviewDomBlock) => {
-    const prevTop = toPrevTop(prevB.el);
-    const prevBottom = toPrevBottom(prevB.el);
-    pushAnchor(srcB.startLine, prevTop - ALIGN_TOP_MARGIN);
-    if (prevBottom > prevTop + 4) {
-      pushAnchor(srcB.endLine + 1, prevBottom - ALIGN_TOP_MARGIN);
+  const pushBlockPair = (src: MarkdownBlockRange, prev: PreviewDomBlock) => {
+    // At a shared boundary the next block's start takes priority. Interpolate
+    // across whitespace only when both views have a meaningful gap.
+    const last = anchors[anchors.length - 1];
+    const top = prev.top + origin;
+    if (last && (last.line === src.startLine || top - last.preview < 1)) anchors.pop();
+    anchors.push({ line: src.startLine, preview: top });
+    if (prev.bottom > prev.top) {
+      anchors.push({ line: src.endLine + 1, preview: prev.bottom + origin });
     }
   };
 
@@ -296,49 +241,65 @@ export function buildHybridSyncAnchors({
     }
   }
 
-  const last = anchors[anchors.length - 1];
-  if (maxLine + 1 > last.line + 0.01 || prevMax > last.prev + 0.5) {
-    anchors.push({
-      line: Math.max(last.line + 0.01, maxLine + 1),
-      prev: Math.max(last.prev, prevMax),
-    });
-  }
-
   return anchors;
 }
 
-/**
- * O(log N) binary search + piecewise linear interpolation over cached
- * `{ line, prev }` anchors.
- */
-export function mapAnchorScroll(
-  value: number,
-  anchors: ScrollAnchor[],
-  from: 'line' | 'prev',
-  to: 'line' | 'prev',
-): number {
-  if (anchors.length <= 1) return from === 'prev' ? 1 : 0;
-  const first = anchors[0];
-  const last = anchors[anchors.length - 1];
-  if (value <= first[from]) return first[to];
-  if (value >= last[from]) return last[to];
+interface ScrollRange {
+  source: number;
+  preview: number;
+}
 
+// Both directions use the same monotone pairs. Resolve only the source lines
+// visited by the search: CodeMirror refines wrapped line heights as they appear.
+export function mapSplitScroll(
+  driver: SplitPane,
+  top: number,
+  limits: ScrollRange,
+  anchors: ScrollAnchor[],
+  lineTop: (line: number) => number,
+): number {
+  const other = driver === 'source' ? 'preview' : 'source';
+  if (top <= 0 || !limits.source || !limits.preview) return 0;
+  if (limits[driver] - top <= 1) return limits[other];
+
+  // An edge can reach the reading line only if BOTH panes can scroll that
+  // far. Keep the real scroll limits as a single pair, never a row of
+  // clamped anchors that would leave one side stationary at the bottom.
+  let a: ScrollRange = { source: 0, preview: 0 };
+  let b = limits;
   let lo = 0;
-  let hi = anchors.length - 1;
-  while (lo + 1 < hi) {
+  let hi = anchors.length;
+  while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (anchors[mid][from] <= value) {
-      lo = mid;
+    const anchor = anchors[mid];
+    const point = {
+      source: lineTop(anchor.line) - ALIGN_TOP_MARGIN,
+      preview: anchor.preview - ALIGN_TOP_MARGIN,
+    };
+    if (point.source <= 0 || point.preview <= 0) {
+      lo = mid + 1;
+    } else if (point.source >= limits.source - ALIGN_TOP_MARGIN ||
+               point.preview >= limits.preview - ALIGN_TOP_MARGIN) {
+      hi = mid;
+    } else if (point[driver] <= top) {
+      a = point;
+      lo = mid + 1;
     } else {
+      b = point;
       hi = mid;
     }
   }
+  const progress = (top - a[driver]) / (b[driver] - a[driver]);
+  return a[other] + progress * (b[other] - a[other]);
+}
 
-  const a = anchors[lo];
-  const b = anchors[hi];
-  const span = b[from] - a[from];
-  const t = span > 0 ? (value - a[from]) / span : 0;
-  return a[to] + t * (b[to] - a[to]);
+export function maxScrollTop(el: HTMLElement) {
+  return Math.max(0, el.scrollHeight - el.clientHeight);
+}
+
+export function isAtScrollEnd(el: HTMLElement) {
+  // scrollTop can be fractional at non-integer display scales.
+  return el.scrollTop > 0 && maxScrollTop(el) - el.scrollTop <= 1;
 }
 
 export interface CachedHeadingOffset {

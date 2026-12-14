@@ -424,8 +424,7 @@ body,
   min-height: 0;
 }
 
-/* Fixed-height editor stage (used by split mode & single source mode where
- * CodeMirror's .cm-scroller owns native scrolling & scrollPastEnd) */
+/* Fixed-height editor stage where CodeMirror's .cm-scroller owns scrolling. */
 .mdkit-split-container {
   height: 100%;
   min-height: 0;
@@ -617,6 +616,7 @@ body,
 
 .mdkit-source-host,
 .mdkit-milkdown-host {
+  --mdkit-writing-space: 45vh;
   --mdkit-caret-width: calc(var(--spacing-0-5) + var(--border-width));
 }
 
@@ -671,10 +671,19 @@ body,
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror {
-  padding: 8px 8px 45vh 68px;
+  padding: var(--spacing-2) var(--spacing-2) var(--mdkit-writing-space) calc(var(--spacing-8) * 2 + var(--spacing-1));
   font-size: var(--mdkit-editor-font-size, 15px);
   line-height: var(--mdkit-editor-line-height, 1.75);
   outline: none;
+}
+
+/* Match the preview's writing space and outer padding in both scroll modes. */
+.mdkit-split-stage .mdkit-source-host .cm-content {
+  padding-block-end: calc(var(--mdkit-writing-space) + var(--spacing-4));
+}
+
+.mdkit-split-stage .mdkit-milkdown-host {
+  min-height: 0;
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror:not(.virtual-cursor-enabled) {

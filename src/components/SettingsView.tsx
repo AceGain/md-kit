@@ -281,7 +281,7 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="分屏同步滚动"
-                    description="在分屏模式下按块级源码行映射自动对齐左右视图（也可在底部状态栏随时开关）"
+                    description="滚动一侧时，另一侧跟随到对应的内容。两侧保留各自的排版，可在底部状态栏切换为独立滚动。"
                     value={settings.splitScrollSync}
                     onChange={(val) =>
                       updateSettings({ splitScrollSync: val })
