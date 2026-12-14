@@ -1,206 +1,225 @@
-import { memo, useMemo, useState } from 'react';
-import { Card } from '@astryxdesign/core/Card';
-import { HStack, StackItem, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import { useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Selector } from '@astryxdesign/core/Selector';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Stack';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  PlusIcon,
-  TrashIcon,
-  TagIcon,
-} from '@heroicons/react/24/outline';
+  CalendarDays, ChevronDown, ChevronRight, CircleAlert, Code,
+  Hash, List, Pencil, Plus, ToggleLeft, Trash2, Type,
+} from 'lucide-react';
 import {
-  parseFrontmatter,
-  editProperty,
-  parseProperty,
-  formatProperty,
-  type ParsedFrontmatter,
+  editProperty, parseFrontmatter, propertyKind, propertyValue, yamlHeader,
+  type ParsedFrontmatter, type PropertyKind,
 } from '../lib/frontmatter';
+import { getEditorActionTarget } from '../lib/editorActions';
+import { flushEditors, useEditorStore } from '../store/useEditorStore';
 
-interface FrontmatterBarProps {
-  markdown: string;
-  parsedDoc?: ParsedFrontmatter;
-  onChange: (nextMarkdown: string) => void;
+const kinds = {
+  text: { label: '文本', icon: Type },
+  number: { label: '数字', icon: Hash },
+  boolean: { label: '布尔值', icon: ToggleLeft },
+  date: { label: '日期', icon: CalendarDays },
+  list: { label: '列表', icon: List },
+};
+const options = Object.entries(kinds).map(([value, { label }]) => ({ value, label }));
+type Field = { name: string; kind: PropertyKind; input: string; original?: string };
+type Edit = { field: Field } | { yaml: string };
+export type PropertyRequest = { tabId: string; edit?: Edit };
+type ListProps = { parsed: ParsedFrontmatter; open: (edit: Edit) => void };
+
+function PropertyList({ parsed, open }: ListProps) {
+  const entries = Object.entries(parsed.data);
+  const source = () => open({ yaml: parsed.rawYaml });
+  if (parsed.parseError) return (
+    <VStack gap={2}>
+      <HStack gap={2} vAlign="center" role="alert">
+        <Icon icon={CircleAlert} color="error" size="sm" />
+        <Text type="supporting" wordBreak="break-word">{parsed.parseError}</Text>
+      </HStack>
+      <Button label="编辑 YAML 源码" size="sm" onClick={source} />
+    </VStack>
+  );
+  return (
+    <VStack gap={1}>
+      {!entries.length && <VStack paddingBlock={3}><Text color="secondary">当前文档暂无属性</Text></VStack>}
+      {entries.map(([name, value]) => {
+        const kind = propertyKind(value);
+        const display = Array.isArray(value) ? value.join('、') : String(value);
+        const edit = () => kind ? open({ field: {
+          name, original: name, kind, input: Array.isArray(value) ? value.join('\n') : String(value),
+        } }) : source();
+        const label = kind ? '编辑「' + name + '」' : '在 YAML 源码中编辑「' + name + '」';
+        return (
+          <HStack key={name} gap={2} vAlign="center">
+            <Icon icon={kind ? kinds[kind].icon : Code} color="secondary" size="sm" />
+            <VStack width="28%" style={{ minWidth: 0 }}><Text maxLines={1} color="secondary">{name}</Text></VStack>
+            <StackItem size="fill" style={{ minWidth: 0 }}>
+              <Text maxLines={1} wordBreak="break-word">{kind ? display || '—' : '在源码中编辑'}</Text>
+            </StackItem>
+            <IconButton label={label} tooltip={label} size="sm" variant="ghost"
+              icon={<Icon icon={kind ? Pencil : Code} size="sm" />} onClick={edit} />
+          </HStack>
+        );
+      })}
+      {!!entries.length && <Divider />}
+      <HStack>
+        <Button label="添加属性" icon={<Icon icon={Plus} size="sm" />} size="sm" variant="ghost"
+          onClick={() => open({ field: { name: '', input: '', kind: 'text' } })} />
+      </HStack>
+    </VStack>
+  );
 }
 
-export const FrontmatterBar = memo(function FrontmatterBar({
-  markdown,
-  parsedDoc,
-  onChange,
-}: FrontmatterBarProps) {
-  const [isExpanded, setIsExpanded] = useState(true);
-  const [isAdding, setIsAdding] = useState(false);
-  const [newKey, setNewKey] = useState('');
-  const [newValue, setNewValue] = useState('');
-
-  const parsed = useMemo(
-    () => parsedDoc ?? parseFrontmatter(markdown),
-    [parsedDoc, markdown],
-  );
-  const entries = Object.entries(parsed.data);
-
-  const [draft, setDraft] = useState<{ key: string; input: string; invalid: boolean } | null>(null);
-  const handleUpdateField = (key: string, input: string) => {
-    try {
-      const value = parseProperty(input, parsed.data[key]);
-      onChange(editProperty(parsed, key, value));
-      setDraft({ key, input, invalid: false });
-    } catch {
-      setDraft({ key, input, invalid: true });
-    }
-  };
-
-  const handleAddField = () => {
-    const key = newKey.trim();
-    if (!key || parsed.parseError || Object.prototype.hasOwnProperty.call(parsed.data, key)) return;
-    onChange(editProperty(parsed, key, parseProperty(newValue, undefined)));
-    setNewKey('');
-    setNewValue('');
-    setIsAdding(false);
-    setIsExpanded(true);
-  };
-
-  if (!parsed.hasFrontmatter && !isAdding) {
-    return (
-      <HStack hAlign="end" padding={0}>
-        <Button
-          label="添加 YAML Frontmatter"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={TagIcon} size="xsm" />}
-          onClick={() => {
-            setIsAdding(true);
-            setIsExpanded(true);
-          }}
-        />
-      </HStack>
-    );
-  }
-
+export function FrontmatterBar({ parsed, open, expanded }: ListProps & { expanded: boolean }) {
+  const [visible, setVisible] = useState(expanded);
+  if (!parsed.hasFrontmatter) return null;
   return (
-    <Card variant="muted" padding={3}>
-      <VStack gap={2}>
-        <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
-          <Button
-            label={`YAML Frontmatter (${entries.length})`}
-            variant="ghost"
-            size="sm"
-            icon={
-              <Icon
-                icon={isExpanded ? ChevronDownIcon : ChevronRightIcon}
-                size="xsm"
-              />
-            }
-            onClick={() => setIsExpanded((v) => !v)}
-          />
-          <HStack gap={1} vAlign="center">
-            <IconButton
-              label="添加属性"
-              isDisabled={Boolean(parsed.parseError)}
-              tooltip="添加属性"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={PlusIcon} size="xsm" />}
-              onClick={() => {
-                setIsExpanded(true);
-                setIsAdding((v) => !v);
-              }}
-            />
-          </HStack>
-        </HStack>
-
-        {parsed.parseError && (
-          <Text type="supporting" color="accent">
-            YAML 解析提示：{parsed.parseError}（可在源码模式下修复）
-          </Text>
-        )}
-
-        {isExpanded && !parsed.parseError && (
-          <>
-            <Divider />
-            <VStack gap={2}>
-              {entries.map(([key, value]) => (
-                <HStack key={key} gap={2} vAlign="center" wrap="wrap"
-                  onBlur={() => setDraft(null)}>
-                  <StackItem style={{ flex: "0 1 7.5rem", minWidth: 0 }}>
-                    <Text type="supporting" weight="medium" color="secondary" maxLines={1}>
-                      {key}
-                    </Text>
-                  </StackItem>
-                  <StackItem size="fill" style={{ flex: "1 1 10rem", minWidth: 0 }}>
-                    <TextInput
-                      label={key}
-                      isLabelHidden
-                      size="sm"
-                      width="100%"
-                      value={draft?.key === key ? draft.input : formatProperty(value)}
-                      onChange={(val) => handleUpdateField(key, val)}
-                      isReadOnly={typeof value === 'string' && value.includes('\n')}
-                      status={draft?.key === key && draft.invalid
-                        ? { type: 'error', message: '请输入原类型的 JSON 值，失焦后会恢复原值' }
-                        : undefined}
-                      placeholder="输入属性值"
-                    />
-                  </StackItem>
-                  <IconButton
-                    label={`删除 ${key}`}
-                    tooltip="删除属性"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Icon icon={TrashIcon} size="xsm" />}
-                    onClick={() => onChange(editProperty(parsed, key))}
-                  />
-                </HStack>
-              ))}
-
-              {isAdding && (
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <StackItem style={{ flex: "0 1 7.5rem", minWidth: 0 }}>
-                    <TextInput
-                      label="属性名"
-                      isLabelHidden
-                      size="sm"
-                      width="100%"
-                      placeholder="属性名 (如 tags)"
-                      value={newKey}
-                      onChange={setNewKey}
-                    />
-                  </StackItem>
-                  <StackItem size="fill" style={{ flex: "1 1 10rem", minWidth: 0 }}>
-                    <TextInput
-                      label="属性值"
-                      isLabelHidden
-                      size="sm"
-                      width="100%"
-                      placeholder="属性值"
-                      value={newValue}
-                      onChange={setNewValue}
-                    />
-                  </StackItem>
-                  <Button
-                    label="添加"
-                    variant="primary"
-                    size="sm"
-                    isDisabled={!newKey.trim() || Object.prototype.hasOwnProperty.call(parsed.data, newKey.trim())}
-                    onClick={handleAddField}
-                  />
-                  <Button
-                    label="取消"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setIsAdding(false)}
-                  />
-                </HStack>
-              )}
-            </VStack>
-          </>
-        )}
-      </VStack>
-    </Card>
+    <VStack gap={2}>
+      <HStack vAlign="center" gap={1}>
+        <Button label={parsed.parseError ? '文档属性' : '文档属性（' + Object.keys(parsed.data).length + '）'}
+          variant="ghost" size="sm" aria-expanded={visible}
+          icon={<Icon icon={visible ? ChevronDown : ChevronRight} size="sm" />}
+          onClick={() => setVisible(!visible)} />
+        {parsed.parseError && <Icon icon={CircleAlert} color="error" size="sm" />}
+      </HStack>
+      {visible && <PropertyList parsed={parsed} open={open} />}
+      <Divider />
+    </VStack>
   );
-});
+}
+
+function FieldForm({ field, update, submit }: {
+  field: Field; update: (field: Field) => void; submit: () => void;
+}) {
+  const { input, kind } = field;
+  const change = (input: string) => update({ ...field, input });
+  return (
+    <VStack gap={3}>
+      <HStack gap={2} vAlign="end">
+        <StackItem size="fill" style={{ minWidth: 0 }}>
+          <TextInput label="属性名称" width="100%" value={field.name} hasAutoFocus={!field.original}
+            onChange={name => update({ ...field, name })} onEnter={submit} />
+        </StackItem>
+        <Selector label="类型" value={kind} options={options} isDisabled={field.original !== undefined}
+          onChange={kind => update({ ...field, kind: kind as PropertyKind, input: kind === 'boolean' ? 'false' : '' })} />
+      </HStack>
+      {kind === 'boolean' ? (
+        <Switch label="属性值" value={input === 'true'} onChange={checked => change(String(checked))} />
+      ) : kind === 'list' || input.includes('\n') ? (
+        <TextArea width="100%" label="属性值" description={kind === 'list' ? '每行填写一项' : undefined}
+          value={input} onChange={change} rows={5} />
+      ) : (
+        <TextInput label="属性值" width="100%" value={input} onChange={change} onEnter={submit}
+          hasAutoFocus={!!field.original} placeholder={kind === 'date' ? 'YYYY-MM-DD' : undefined} />
+      )}
+    </VStack>
+  );
+}
+
+interface PanelProps {
+  parsed: ParsedFrontmatter;
+  tabId: string;
+  request: PropertyRequest | null;
+  setRequest: (request: PropertyRequest | null) => void;
+}
+
+export function DocumentProperties({ parsed, tabId, request, setRequest }: PanelProps) {
+  const [draft, setDraft] = useState<Edit>();
+  const [error, setError] = useState('');
+  const [discard, setDiscard] = useState(false);
+  const edit = draft ?? request?.edit;
+  const field = edit && 'field' in edit ? edit.field : undefined;
+  const source = edit && 'yaml' in edit ? edit.yaml : undefined;
+  const title = source !== undefined ? 'YAML 源码' : field ? field.original === undefined ? '添加属性' : '编辑属性' : '文档属性';
+  const dirty = draft && JSON.stringify(draft) !== JSON.stringify(request?.edit);
+
+  function show(next: PropertyRequest | null) {
+    setError('');
+    setDraft(undefined);
+    setDiscard(false);
+    setRequest(next);
+  }
+  function toggle(open: boolean) {
+    if (discard || open === !!request) return;
+    if (!open && dirty) setDiscard(true);
+    else show(open ? { tabId } : null);
+  }
+  function apply(remove = false) {
+    if (!remove && !dirty && field?.original !== undefined) return show({ tabId });
+    try {
+      flushEditors(tabId);
+      const store = useEditorStore.getState();
+      const tab = store.tabs.find(t => t.id === tabId);
+      if (!tab || store.activeTabId !== tabId) return;
+      const current = parseFrontmatter(tab.content);
+      if (current.rawYaml !== parsed.rawYaml) throw new Error('属性已变更，请重新打开后编辑');
+      const before = tab.content.slice(0, tab.content.length - current.body.length);
+      let after = before;
+      if (field) {
+        const key = field.name.trim();
+        if (!remove && key !== field.original && Object.prototype.hasOwnProperty.call(current.data, key)) throw new Error('属性名称已存在');
+        const next = remove ? editProperty(current, field.original!)
+          : editProperty(current, key, propertyValue(field.kind, field.input), field.original);
+        after = next.slice(0, next.length - current.body.length);
+      } else if (source !== undefined) {
+        const header = yamlHeader(source);
+        if (source !== current.rawYaml) after = header;
+      }
+      if (after !== before && !getEditorActionTarget(tabId, store.viewMode)?.editHeader(before, after))
+        throw new Error('编辑器尚未就绪，请稍后重试');
+      show({ tabId });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '无法更新文档属性');
+    }
+  }
+  const content = (
+    <VStack gap={3}>
+      {source !== undefined ? (
+        <TextArea label="YAML 源码" isLabelHidden width="100%" value={source} rows={10}
+          placeholder="title: 文档标题" hasAutoFocus onChange={yaml => { setDraft({ yaml }); setError(''); }}
+          status={error ? { type: 'error', message: error } : undefined} />
+      ) : field ? (
+        <FieldForm field={field} update={field => { setDraft({ field }); setError(''); }} submit={() => apply()} />
+      ) : (
+        <VStack style={{ maxHeight: 'min(56dvh, 32rem)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+          <PropertyList parsed={parsed} open={edit => show({ tabId, edit })} />
+        </VStack>
+      )}
+      {error && field && <HStack gap={2} vAlign="center" role="alert">
+        <Icon icon={CircleAlert} color="error" size="sm" /><Text type="supporting">{error}</Text>
+      </HStack>}
+      {edit && (
+        <HStack vAlign="center" gap={2}>
+          <StackItem size="fill">
+            {field?.original !== undefined && <IconButton label="删除属性" tooltip="删除属性" variant="ghost"
+              icon={<Icon icon={Trash2} size="sm" />} onClick={() => apply(true)} />}
+          </StackItem>
+          <Button label="取消" onClick={() => show({ tabId })} />
+          <Button label="应用" variant="primary" isDisabled={!!field && !field.name.trim()} onClick={() => apply()} />
+        </HStack>
+      )}
+    </VStack>
+  );
+  return (
+    <>
+      <Dialog isOpen={!!request && !discard} onOpenChange={toggle} width="min(32rem, 90vw)">
+        <DialogHeader title={title} onOpenChange={toggle} endContent={!edit && !parsed.parseError && (
+          <Button label="YAML 源码" size="sm" variant="ghost" icon={<Icon icon={Code} size="sm" />}
+            onClick={() => show({ tabId, edit: { yaml: parsed.rawYaml } })} />
+        )} />
+        <VStack padding={4}>{content}</VStack>
+      </Dialog>
+      <AlertDialog isOpen={discard} onOpenChange={setDiscard} title="放弃未应用的修改？"
+        description="关闭后将丢失本次对文档属性的修改。" cancelLabel="继续编辑" actionLabel="放弃修改"
+        onAction={() => show(null)} />
+    </>
+  );
+}

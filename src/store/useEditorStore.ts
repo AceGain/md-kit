@@ -100,7 +100,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoResizeSidebar: true,
   showTreeGuides: false,
   showOtherFiles: false,
-  showFrontmatter: true,
+  propertyDisplay: 'collapsed',
   showOutline: true,
   showEditorToolbar: true,
   showSourceLineNumbers: true,
@@ -114,10 +114,13 @@ function loadStoredSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    const stored = JSON.parse(raw);
+    const { showFrontmatter, ...stored } = JSON.parse(raw);
     return {
       ...DEFAULT_SETTINGS,
       ...stored,
+      propertyDisplay: ['expanded', 'collapsed', 'hidden'].includes(stored.propertyDisplay)
+        ? stored.propertyDisplay
+        : typeof showFrontmatter === 'boolean' ? (showFrontmatter ? 'expanded' : 'hidden') : 'collapsed',
       markdown: { ...DEFAULT_SETTINGS.markdown, ...stored.markdown },
     };
   } catch {

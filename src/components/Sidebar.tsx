@@ -68,13 +68,13 @@ const SETTINGS_NAV_ITEMS: {
     label: '外观与主题',
     icon: SwatchIcon,
     keywords:
-      '外观 主题 配色 深色 浅色 画布 宽度 侧边栏 菜单栏 自动调整 文件树 引导线 连接线 大纲 toc frontmatter yaml',
+      '外观 主题 配色 深色 浅色 画布 宽度 侧边栏 菜单栏 自动调整 文件树 引导线 连接线 大纲 toc',
   },
   {
     key: 'editor',
-    label: '编辑器体验',
+    label: '编辑器',
     icon: PencilSquareIcon,
-    keywords: '编辑器 工具栏 保存 格式 字号 行高 行号 源码 同步滚动 分屏 光标 拼写检查 markdown 扩展 拓展 milkdown katex latex 数学公式 mermaid 图表 gfm 表格 任务列表 codemirror 代码高亮 本地相对路径图片 yaml frontmatter 属性栏',
+    keywords: '编辑器 工具栏 保存 格式 字号 行高 行号 源码 同步滚动 分屏 光标 拼写检查 markdown 扩展 拓展 milkdown katex latex 数学公式 mermaid 图表 gfm 表格 任务列表 codemirror 代码高亮 本地相对路径图片 yaml frontmatter 文档属性 显示方式',
   },
   {
     key: 'workspace',

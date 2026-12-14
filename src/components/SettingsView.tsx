@@ -186,30 +186,44 @@ export function SettingsView() {
                     labelSpacing="spread"
                   />
                 </VStack>
-                <Divider />
-
-                <VStack style={rowPadding}>
-                  <Switch
-                    label="显示 YAML Frontmatter 属性栏"
-                    description={settings.markdown.frontmatter
-                      ? '在文档顶部以结构化表单形式展示和编辑 YAML 元数据'
-                      : '请先在「编辑器体验」中启用 YAML Frontmatter 扩展'}
-                    isDisabled={!settings.markdown.frontmatter}
-                    value={settings.markdown.frontmatter && settings.showFrontmatter}
-                    onChange={(val) => updateSettings({ showFrontmatter: val })}
-                    labelPosition="start"
-                    labelSpacing="spread"
-                  />
-                </VStack>
-                <Divider />
               </VStack>
             </VStack>
           )}
 
           {activeNav === 'editor' && (
             <VStack gap={6}>
-              <Heading level={2}>编辑器体验</Heading>
+              <Heading level={2}>编辑器</Heading>
               <VStack gap={0}>
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="显示编辑工具栏"
+                    description="在文档上方显示保存、撤销、格式和插入操作"
+                    value={settings.showEditorToolbar}
+                    onChange={(value) => updateSettings({ showEditorToolbar: value })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+                <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
+                  <VStack gap={0.5}>
+                    <Text type="body" weight="semibold">文档属性显示方式</Text>
+                    <Text type="supporting" color="secondary">
+                      {settings.markdown.frontmatter ? '控制已有 YAML 属性在预览和分屏文档顶部的显示方式' : '请先启用 YAML Frontmatter 扩展'}
+                    </Text>
+                  </VStack>
+                  <Selector label="文档属性显示方式" isLabelHidden isDisabled={!settings.markdown.frontmatter}
+                    value={settings.propertyDisplay}
+                    onChange={(value) => {
+                      if (value === 'expanded' || value === 'collapsed' || value === 'hidden') updateSettings({ propertyDisplay: value });
+                    }}
+                    options={[
+                      { value: 'expanded', label: '展开' },
+                      { value: 'collapsed', label: '折叠（推荐）' },
+                      { value: 'hidden', label: '隐藏' },
+                    ]} />
+                </HStack>
+                <Divider />
                 <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
                   <VStack gap={0.5}>
                     <Text type="body" weight="semibold">
@@ -250,18 +264,6 @@ export function SettingsView() {
                     options={LINE_HEIGHT_OPTIONS}
                   />
                 </HStack>
-                <Divider />
-
-                <VStack style={rowPadding}>
-                  <Switch
-                    label="显示编辑工具栏"
-                    description="在文档上方显示保存、撤销、格式和插入操作"
-                    value={settings.showEditorToolbar}
-                    onChange={(value) => updateSettings({ showEditorToolbar: value })}
-                    labelPosition="start"
-                    labelSpacing="spread"
-                  />
-                </VStack>
                 <Divider />
 
                 <VStack style={rowPadding}>

@@ -19,9 +19,10 @@ import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
 
 interface SearchDialogProps {
   isDark: boolean;
+  onProperties: () => void;
 }
 
-export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogProps) {
+export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }: SearchDialogProps) {
   const showToast = useToast();
 
   const isSearchOpen = useEditorStore((s) => s.isSearchOpen);
@@ -37,6 +38,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
 
   const tabs = useEditorStore(selectTabLabels);
+  const inEditor = useEditorStore(s => s.activeView === 'editor' && !!s.activeTabId);
   const recentFiles = useEditorStore((s) => s.recentFiles);
   const viewMode = useEditorStore((s) => s.viewMode);
   const settings = useEditorStore((s) => s.settings);
@@ -87,9 +89,9 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
         label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
         auxiliaryData: { group: '视图' },
       },
-      ...(settings.markdown.frontmatter ? [{
-        id: 'cmd:toggle-frontmatter',
-        label: settings.showFrontmatter ? '隐藏 YAML Frontmatter 面板' : '显示 YAML Frontmatter 面板',
+      ...(settings.markdown.frontmatter && inEditor ? [{
+        id: 'cmd:properties',
+        label: '文档属性（YAML Frontmatter）',
         auxiliaryData: { group: '视图' },
       }] : []),
       {
@@ -131,7 +133,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     settings.showOutline,
     settings.showEditorToolbar,
     settings.markdown.frontmatter,
-    settings.showFrontmatter,
+    inEditor,
     settings.showSourceLineNumbers,
     settings.splitScrollSync,
     isDark,
@@ -157,8 +159,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     else if (id === 'cmd:mode-source') setViewMode('source');
     else if (id === 'cmd:toggle-outline')
       updateSettings({ showOutline: !settings.showOutline });
-    else if (id === 'cmd:toggle-frontmatter')
-      updateSettings({ showFrontmatter: !settings.showFrontmatter });
+    else if (id === 'cmd:properties') onProperties();
     else if (id === 'cmd:toggle-line-numbers')
       updateSettings({ showSourceLineNumbers: !settings.showSourceLineNumbers });
     else if (id === 'cmd:toggle-split-sync')

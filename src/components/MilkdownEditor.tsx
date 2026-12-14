@@ -6,7 +6,7 @@ import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
 import { editorViewCtx, markdownSourceKey, parserCtx, remarkCtx, serializerCtx, sourceParserCtx, transactionOriginMeta } from '@milkdown/kit/core';
 import { computeDocDiff } from '@milkdown/kit/prose';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import { callCommand, insert, setMarkdown } from '@milkdown/kit/utils';
+import { callCommand, insert, setMarkdown, $prose } from '@milkdown/kit/utils';
 import {
   toggleStrongCommand, toggleEmphasisCommand, toggleInlineCodeCommand,
   toggleBulletListCommand, toggleOrderedListCommand, toggleBlockquoteCommand,
@@ -15,7 +15,9 @@ import {
 } from '@milkdown/kit/preset/commonmark';
 import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
 import { undo, redo, undoDepth, redoDepth, closeHistory } from '@milkdown/kit/prose/history';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { Step, StepResult } from '@milkdown/kit/prose/transform';
+import { parseFrontmatter } from '../lib/frontmatter';
+import { Plugin, TextSelection } from '@milkdown/kit/prose/state';
 import { focusEditorActions, publishEditorActions, registerEditorActions, type EditorAction, type ActionPayload } from '../lib/editorActions';
 import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/previewMarkdown';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
@@ -211,6 +213,22 @@ function observeToolHints(root: HTMLElement, publish: (hints: ToolHint[]) => voi
   return () => observer.disconnect();
 }
 
+// A header has no ProseMirror positions. Record only its prefix in the native
+// history so undo/redo stays ordered with body edits without reparsing the body.
+class HeaderStep extends Step {
+  readonly before: string;
+  readonly after: string;
+  constructor(before: string, after: string) {
+    super();
+    this.before = before;
+    this.after = after;
+  }
+  apply(doc: ProseNode) { return StepResult.ok(doc); }
+  invert() { return new HeaderStep(this.after, this.before); }
+  map() { return this; }
+  toJSON() { return { stepType: 'header', before: this.before, after: this.after }; }
+}
+
 function createSession(
   initial: MilkdownEditorProps,
   showToast: ReturnType<typeof useToast>,
@@ -401,6 +419,24 @@ function createSession(
   }
 
   const created = (async () => {
+    crepe.editor.use($prose(() => new Plugin({
+      appendTransaction(transactions) {
+        for (const tr of transactions) {
+          for (const step of tr.steps) {
+            if (!(step instanceof HeaderStep)) continue;
+            const store = useEditorStore.getState();
+            const tab = store.tabs.find(t => t.id === props.docKey);
+            if (!tab) continue;
+            const { body } = parseFrontmatter(tab.content, false);
+            // A later source edit may already have replaced this header.
+            if (tab.content.slice(0, tab.content.length - body.length) !== step.before) continue;
+            store.updateTabContent(tab.id, step.after + body, tab.revision);
+            queueMicrotask(publishEditorActions);
+          }
+        }
+        return null;
+      },
+    })));
     await configureMarkdownExtensions(crepe.editor, extensions);
     await crepe.create();
     ready = true;
@@ -419,6 +455,12 @@ function createSession(
       disconnectHints = observeToolHints(root, publishHints);
       const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
       unregisterActions = registerEditorActions(props.docKey, 'preview', {
+        editHeader: (before, after) => {
+          if (view.composing) return false;
+          view.dispatch(closeHistory(view.state.tr).step(new HeaderStep(before, after)));
+          view.dispatch(closeHistory(view.state.tr));
+          return true;
+        },
         selectedText: () => view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '\n'),
         status: () => {
           const { state } = view;

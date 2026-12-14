@@ -52,15 +52,32 @@ export function parseFrontmatter(markdown: string, readValues = true): ParsedFro
   }
 }
 
-function readProperties(rawYaml: string) {
+function readDocument(rawYaml: string) {
   // The closing fence consumes one newline that belongs to the last YAML
   // scalar. Preserve it for literal blocks with explicit chomping (|+ or >+).
   const doc = parseDocument(rawYaml + '\n', { stringKeys: true });
   const problem = doc.errors[0] ?? doc.warnings[0];
-  if (problem) throw problem;
-  if (doc.contents && !isMap(doc.contents)) throw new Error('属性需要是键值对');
+  if (problem) {
+    const line = Math.min(problem.linePos?.[0].line ?? 1, rawYaml.split('\n').length);
+    const messages: Record<string, string> = {
+      DUPLICATE_KEY: '属性名称重复',
+      BAD_INDENT: '请检查缩进和括号是否匹配',
+      MISSING_CHAR: '请检查引号或括号是否闭合',
+      MULTILINE_IMPLICIT_KEY: '属性名称不能跨行，请检查冒号和缩进',
+      BLOCK_AS_IMPLICIT_KEY: '请检查属性名称和缩进',
+      UNEXPECTED_TOKEN: '请检查标点、引号和缩进',
+      TAB_AS_INDENT: '请使用空格缩进',
+    };
+    throw new Error('第 ' + line + ' 行，' + (messages[problem.code] ?? problem.message.split(' at line ')[0]));
+  }
+  if (doc.contents && !isMap(doc.contents)) throw new Error('第 1 行，文档属性需要使用键值对');
+  return doc;
+}
+
+function readProperties(rawYaml: string) {
+  const doc = readDocument(rawYaml);
   visit(doc, (_, node) => {
-    if (isAlias(node) || (isScalar(node) && typeof node.value === 'number' &&
+    if (isAlias(node) || (isScalar(node) && node.tag) || (isScalar(node) && typeof node.value === 'number' &&
         (!Number.isFinite(node.value) || Math.abs(node.value) > Number.MAX_SAFE_INTEGER))) {
       throw new Error('此 YAML 包含需要在源码中编辑的值');
     }
@@ -68,49 +85,74 @@ function readProperties(rawYaml: string) {
   return doc;
 }
 
-export function formatProperty(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value);
+// Keep the entire body, including its leading blank lines, outside each edit.
+export function yamlHeader(raw: string): string {
+  if (!raw.trim()) return '';
+  const fence = raw.split(/\r?\n/).findIndex(line => /^---\s*$/.test(line));
+  if (fence >= 0) throw new Error('第 ' + (fence + 1) + ' 行，请只填写两条分隔线之间的属性');
+  const doc = readDocument(raw);
+  // Reject unresolved aliases and excessive alias expansion.
+  try { doc.toJS(); } catch {
+    throw new Error('无法解析 YAML 引用，请检查锚点和别名');
+  }
+  return '---\n' + raw + '\n---\n';
 }
 
-export function parseProperty(input: string, previous: unknown): unknown {
-  if (previous === undefined) {
-    try { return JSON.parse(input); } catch { return input; }
-  }
-  if (typeof previous === 'string') return input;
-  const next = JSON.parse(input);
-  if (typeof previous !== typeof next || Array.isArray(previous) !== Array.isArray(next) ||
-      (previous === null) !== (next === null) ||
-      (typeof next === 'number' && !Number.isFinite(next))) {
-    throw new Error('属性类型不匹配');
-  }
-  return next;
+export type PropertyKind = 'text' | 'number' | 'boolean' | 'date' | 'list';
+export function propertyKind(value: unknown): PropertyKind | null {
+  if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'date' : 'text';
+  if (typeof value === 'number') return 'number';
+  if (typeof value === 'boolean') return 'boolean';
+  if (Array.isArray(value) && value.every(item => typeof item === 'string' && !item.includes('\n'))) return 'list';
+  return null;
 }
 
-// Edit the YAML tree in place, retaining comments and scalar styles, including
-// comments on individual members of nested arrays and objects.
-export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unknown) {
-  if (parsed.parseError) throw new Error(parsed.parseError);
-  const doc = readProperties(parsed.rawYaml);
-  function patch(path: (string | number)[], next: unknown) {
-    const node = doc.getIn(path, true);
-    if (isMap(node) && next && typeof next === 'object' && !Array.isArray(next)) {
-      for (const pair of [...node.items]) {
-        const name = String(pair.key);
-        if (!Object.prototype.hasOwnProperty.call(next, name)) node.delete(name);
-      }
-      for (const [k, v] of Object.entries(next)) patch([...path, k], v);
-    } else if (isSeq(node) && Array.isArray(next)) {
-      node.items.splice(next.length);
-      next.forEach((v, i) => patch([...path, i], v));
-    } else {
-      doc.setIn(path, next);
+export function propertyValue(kind: PropertyKind, input: string) {
+  switch (kind) {
+    case 'number': {
+      const number = Number(input);
+      if (!input.trim() || !Number.isFinite(number) || Math.abs(number) > Number.MAX_SAFE_INTEGER)
+        throw new Error('请输入有效范围内的数字');
+      return number;
     }
+    case 'date': {
+      const date = new Date(input);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input) || !Number.isFinite(date.getTime()) ||
+        date.toISOString().slice(0, 10) !== input) throw new Error('请按 YYYY-MM-DD 填写有效日期');
+      return input;
+    }
+    case 'boolean': return input === 'true';
+    case 'list': return input === '' ? [] : input.split('\n');
+    default: return input;
   }
-  if (value === undefined) doc.delete(key);
-  else patch([key], value);
+}
+
+// Edit an existing pair in place to preserve its position, quoting and comments.
+export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unknown, original = key) {
+  if (parsed.parseError) throw new Error(parsed.parseError);
+  if (!key.trim()) throw new Error('请输入属性名称');
+  const doc = readProperties(parsed.rawYaml);
+  if (original !== key && doc.has(key)) throw new Error('属性名称已存在');
+  if (value === undefined) doc.delete(original);
+  else {
+    if (original !== key && doc.has(original) && isMap(doc.contents)) {
+      const pair = doc.contents.items.find(({ key }) => isScalar(key) && key.value === original);
+      if (!pair || !isScalar(pair.key)) throw new Error('请在 YAML 源码中修改该属性');
+      pair.key.value = key;
+    }
+    const node = doc.get(key, true);
+    if (isSeq(node) && Array.isArray(value)) {
+      node.items.splice(value.length);
+      value.forEach((v, i) => node.set(i, v));
+    } else doc.set(key, value);
+  }
   const yaml = doc.toString({ lineWidth: 0 }).replace(/\n$/, '');
   if (yaml === '{}') return parsed.body;
-  return '---\n' + yaml + '\n---\n' + (parsed.hasFrontmatter ? '' : '\n') + parsed.body;
+  const header = yamlHeader(yaml);
+  // Fail closed if a styled value lost precision or changed type on serialization.
+  const actual = readProperties(yaml).toJS();
+  if (JSON.stringify(actual) !== JSON.stringify(doc.toJS())) throw new Error('请在 YAML 源码中修改该属性');
+  return header + parsed.body;
 }
 
 export function extractOutlineFromParsed(

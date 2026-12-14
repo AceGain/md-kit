@@ -87,7 +87,7 @@ test('empty URLs and unsupported actions do not mutate source', () => {
   assert.equal(markdownAction('text', 0, 4, 'undo'), null);
 });
 test('split toolbar routes to the last focused editor of the current tab', () => {
-  const target = () => ({ run: () => true, selectedText: () => '', status: () => ({ canUndo: false, canRedo: false, bold: false, italic: false, strikethrough: false }) });
+  const target = () => ({ editHeader: () => true, run: () => true, selectedText: () => '', status: () => ({ canUndo: false, canRedo: false, bold: false, italic: false, strikethrough: false }) });
   const source = target();
   const preview = target();
   const other = target();

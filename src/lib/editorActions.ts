@@ -8,6 +8,7 @@ export interface ActionPayload { url: string; text: string }
 export interface EditorActionTarget {
   run: (action: EditorAction, payload?: ActionPayload) => boolean;
   selectedText: () => string;
+  editHeader: (before: string, after: string) => boolean;
   status: () => { canUndo: boolean; canRedo: boolean; bold: boolean; italic: boolean; strikethrough: boolean };
 }
 

@@ -444,6 +444,19 @@ export const SourceEditor = memo(function SourceEditor({
         }
         return { canUndo: undoDepth(view.state) > 0, canRedo: redoDepth(view.state) > 0, bold, italic, strikethrough };
       },
+      editHeader: (before, after) => {
+        if (view.composing || view.state.sliceDoc(0, before.length) !== before) return false;
+        const diff = computeMinimalDiff(before, after);
+        if (!diff) return true;
+        const changes = view.state.changes(diff);
+        view.dispatch({
+          changes,
+          selection: view.state.selection.map(changes, 1),
+          annotations: [Transaction.userEvent.of('input.properties'), isolateHistory.of('full')],
+        });
+        flushEmitNow();
+        return true;
+      },
       run: (action, payload) => {
         if (view.composing) return false;
         view.focus();
@@ -538,7 +551,7 @@ export const SourceEditor = memo(function SourceEditor({
     if (!diff) return;
 
     const scroller = view.scrollDOM;
-    let anchorLineNum: number | null = null;
+    let anchorPos: number | null = null;
     let anchorLineOffsetInViewport = 0;
     const scrollerRect = scroller.getBoundingClientRect();
     const probePos = view.posAtCoords({
@@ -549,7 +562,7 @@ export const SourceEditor = memo(function SourceEditor({
       const lineInfo = view.state.doc.lineAt(probePos);
       const coords = view.coordsAtPos(lineInfo.from);
       if (coords) {
-        anchorLineNum = lineInfo.number;
+        anchorPos = view.state.changes(diff).mapPos(lineInfo.from, 1);
         anchorLineOffsetInViewport = coords.top - scrollerRect.top;
       }
     }
@@ -564,14 +577,13 @@ export const SourceEditor = memo(function SourceEditor({
       isSyncingExternalRef.current = false;
     }
 
-    if (anchorLineNum !== null) {
-      const targetLine = anchorLineNum;
+    if (anchorPos !== null) {
+      const targetPos = anchorPos;
       const targetOffset = anchorLineOffsetInViewport;
       requestAnimationFrame(() => {
         const currentView = viewRef.current;
         if (!currentView) return;
-        const clamped = Math.max(1, Math.min(currentView.state.doc.lines, targetLine));
-        const info = currentView.state.doc.line(clamped);
+        const info = currentView.state.doc.lineAt(Math.min(currentView.state.doc.length, targetPos));
         const coords = currentView.coordsAtPos(info.from);
         if (!coords) return;
         const nextRect = currentView.scrollDOM.getBoundingClientRect();

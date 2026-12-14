@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseFrontmatter, editProperty, propertyKind, propertyValue, yamlHeader } from '../src/lib/frontmatter.ts';
+import { parseBlocks } from '../src/lib/markdownBlocks.ts';
+
+test('inserting and removing the last field leaves the exact original body and line mapping', () => {
+  for (const body of ['# Title\n\nbody', '\n\n# Title\n', '']) {
+    const next = editProperty(parseFrontmatter(body), 'title', '文档');
+    const parsed = parseFrontmatter(next);
+    assert.equal(parsed.body, body);
+    assert.equal(editProperty(parsed, 'title'), body);
+    if (body) assert.equal(parseBlocks(next, parsed).headings[0].line, next.split('#')[0].split('\n').length);
+  }
+});
+
+test('field edits preserve comments, quoting, position and complex structures', () => {
+  const raw = "# doc\ntitle: 'old' # title\ntags:\n  - first # tag\n  - second\nextra:\n  deep: [a, b]\ntext: |+\n  end\n";
+  const parsed = parseFrontmatter(yamlHeader(raw) + '# Body');
+  const renamed = parseFrontmatter(editProperty(parsed, 'name', 'new', 'title'));
+  const edited = parseFrontmatter(editProperty(renamed, 'tags', ['one', 'two']));
+  assert.match(edited.rawYaml, /# doc\nname: 'new' # title/);
+  assert.match(edited.rawYaml, /one # tag/);
+  assert.deepEqual(Object.keys(edited.data), ['name', 'tags', 'extra', 'text']);
+  assert.deepEqual(edited.data.extra, parsed.data.extra);
+  assert.equal(edited.data.text, parsed.data.text);
+  assert.equal(edited.body, '# Body');
+  assert.throws(() => editProperty(parsed, 'tags', 'other', 'title'), /已存在/);
+});
+
+test('invalid source cannot introduce another fence, duplicate keys or ill-formed YAML', () => {
+  assert.equal(yamlHeader(''), '');
+  for (const invalid of ['title: [invalid', 'title: x\n---\n# headline', 'a: 1\na: 2']) {
+    assert.throws(() => yamlHeader(invalid), /第 \d+ 行/);
+  }
+  assert.throws(() => yamlHeader('- only a sequence'));
+  const header = yamlHeader('defaults: &base {x: 1}\nmeta: *base');
+  const parsed = parseFrontmatter(header + 'text');
+  assert.ok(parsed.parseError);
+  assert.throws(() => editProperty(parsed, 'meta', 'ignore'));
+  assert.equal(yamlHeader(parsed.rawYaml), header);
+});
+
+test('typed fields reject invalid dates and non-finite numbers and leave nested collections in source', () => {
+  assert.equal(propertyValue('date', '2024-02-29'), '2024-02-29');
+  assert.throws(() => propertyValue('date', '2025-02-29'));
+  assert.throws(() => propertyValue('number', 'Infinity'));
+  assert.equal(propertyValue('number', '0'), 0);
+  assert.equal(propertyValue('boolean', 'false'), false);
+  assert.deepEqual(propertyValue('list', 'a,b\nc'), ['a,b', 'c']);
+  assert.equal(propertyKind([{ a: 1 }]), null);
+  assert.equal(propertyKind([1, 'a']), null);
+  assert.equal(propertyKind('2025-10-01'), 'date');
+});
