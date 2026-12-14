@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { diskFormat, diskText } from '../lib/lineEndings.ts';
 import { WELCOME_MARKDOWN } from '../lib/sampleDoc.ts';
 import {
   copyEntryTo,
@@ -535,7 +536,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
     flushEditors(get().activeTabId);
-    const content = raw.replace(/\r\n/g, '\n');
+    const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     const name = getFileNameFromPath(filePath);
     const tab: DocumentTab = {
       id: `tab-${Date.now()}-${++tabCounter}`,
@@ -543,7 +544,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       filePath,
       content,
       savedContent: content,
-      eol: raw.includes('\r\n') ? '\r\n' : '\n',
+      ...diskFormat(raw),
       revision: 1,
       updatedAt: Date.now(),
     };
@@ -589,15 +590,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const path = (!forceSaveAs && current.filePath) ||
         await saveMarkdownFileDialog(current.title || 'Untitled.md');
       if (!path) return null;
+      const encoded = diskText(current, snapshot.content);
+      const text = typeof encoded === 'string' ? encoded : await encoded;
+      const latest = get().tabs.find((tab) => tab.id === tabId);
+      if (!latest || latest.filePath !== current.filePath) return null;
       if (get().tabs.some((tab) => tab.id !== tabId && tab.filePath &&
           normalizeFsPath(tab.filePath) === normalizeFsPath(path))) {
         throw new Error('目标文件已在其他标签中打开');
       }
-
-      const text = snapshot.eol === '\r\n'
-        ? snapshot.content.replace(/\n/g, '\r\n')
-        : snapshot.content;
       await writeTextFile(path, text);
+      const format = diskFormat(text, current.eol);
       const name = getFileNameFromPath(path);
       set((state) => {
         const recentFiles = [
@@ -612,7 +614,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         return {
           tabs: state.tabs.map((tab) =>
             tab.id === tabId && tab.filePath === current.filePath
-              ? { ...tab, title: name, filePath: path, savedContent: snapshot.content }
+              ? { ...tab, title: name, filePath: path, savedContent: snapshot.content, ...format }
               : tab,
           ),
           recentFiles,

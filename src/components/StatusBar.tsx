@@ -68,9 +68,9 @@ export const StatusBar = memo(function StatusBar() {
       totalChars: activeTab.content.length,
       indentSize: detectIndentSize(activeTab.content),
       language: detectLanguage(activeTab.title, activeTab.filePath),
-      eolLabel: activeTab.eol === '\r\n' ? 'Windows (CRLF)' : 'Unix (LF)',
+      eolLabel: activeTab.mixedEol ? '混合换行' : activeTab.eol === '\r' ? 'CR' : activeTab.eol === '\r\n' ? 'Windows (CRLF)' : 'Unix (LF)',
     };
-  }, [activeTab?.content, activeTab?.title, activeTab?.filePath, activeTab?.eol]);
+  }, [activeTab?.content, activeTab?.title, activeTab?.filePath, activeTab?.eol, activeTab?.mixedEol]);
 
   const activeWorkspace = useMemo(() => {
     if (!activeTab || workspaces.length === 0) return null;

@@ -41,7 +41,10 @@ export interface DocumentTab {
   /** Last saved raw markdown for dirty checking */
   savedContent: string;
   /** Editors work in LF. Restore the original separator on disk. */
-  eol: '\n' | '\r\n';
+  eol: '\n' | '\r\n' | '\r';
+  /** Original UTF-8 text including BOM and line endings, for safe replacement. */
+  savedDisk?: string;
+  mixedEol?: boolean;
   /** Monotonic content version, independent of the active view. */
   revision: number;
   updatedAt: number;
