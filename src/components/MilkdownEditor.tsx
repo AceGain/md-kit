@@ -1,4 +1,5 @@
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Crepe } from '@milkdown/crepe';
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
@@ -168,6 +169,38 @@ interface MilkdownEditorProps {
 // the first layout effect forces layout before the editor has any content.
 const usedScrollers = new WeakSet<HTMLElement>();
 
+type ToolHint = { anchorRef: { current: HTMLElement }; content: string };
+
+// Crepe mounts the controls lazily. Observe only direct children of the
+// editor shell and toolbars, never changes inside the document.
+function observeToolHints(root: HTMLElement, publish: (hints: ToolHint[]) => void) {
+  const editor = root.querySelector('.milkdown')!;
+  const observer = new MutationObserver(collect);
+  function collect() {
+    const hints: ToolHint[] = [];
+    const strips = editor.querySelectorAll(':scope > .milkdown-toolbar, :scope > .milkdown-block-handle');
+    for (const strip of strips) {
+      observer.observe(strip, { childList: true });
+      for (const item of strip.querySelectorAll<HTMLElement>('[data-toolbar-item], .operation-item')) {
+        // Reuse Crepe's localized shortcut, suppressing the browser tooltip.
+        if (item.title) {
+          item.dataset.mdkitHint = item.title;
+          item.removeAttribute('title');
+        }
+        const content = item.classList.contains('operation-item')
+          ? (item.classList.contains('add') ? '插入内容块' : '拖动内容块')
+          : item.dataset.mdkitHint ?? item.ariaLabel;
+        if (!content) continue;
+        hints.push({ anchorRef: { current: item }, content });
+      }
+    }
+    publish(hints);
+  }
+  observer.observe(editor, { childList: true });
+  collect();
+  return () => observer.disconnect();
+}
+
 function createSession(
   initial: MilkdownEditorProps,
   showToast: ReturnType<typeof useToast>,
@@ -215,6 +248,14 @@ function createSession(
       [Crepe.Feature.Latex]: extensions.math,
     },
     featureConfigs: {
+      [Crepe.Feature.Toolbar]: {
+        boldLabel: '加粗',
+        italicLabel: '斜体',
+        strikethroughLabel: '删除线',
+        codeLabel: '行内代码',
+        latexLabel: '行内公式',
+        linkLabel: '插入链接',
+      },
       [Crepe.Feature.BlockEdit]: {
         listGroup: extensions.taskLists ? undefined : { taskList: null },
         blockHandle: {
@@ -356,9 +397,14 @@ function createSession(
     requestAnimationFrame(layout);
   })();
 
-  function attach(host: HTMLElement) {
+  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void) {
     attached = true;
     host.appendChild(root);
+    let disposed = false;
+    let disconnectHints: (() => void) | undefined;
+    void created.then(() => {
+      if (!disposed) disconnectHints = observeToolHints(root, publishHints);
+    });
     const scroller = host.closest<HTMLElement>('.mdkit-editor-scroll, .mdkit-split-preview-scroll');
     if (scroller) {
       if (scrollTop || usedScrollers.has(scroller)) scroller.scrollTop = scrollTop;
@@ -379,6 +425,8 @@ function createSession(
     root.addEventListener('focusout', flush);
     requestAnimationFrame(layout);
     return () => {
+      disposed = true;
+      disconnectHints?.();
       unregister();
       flush();
       attached = false;
@@ -416,6 +464,8 @@ useEditorStore.subscribe(({ tabs }, prev) => {
 
 export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditorProps) {
   const host = useRef<HTMLElement | null>(null);
+  const [hints, setHints] = useState<ToolHint[]>([]);
+  const [hintVersion, resetHints] = useState(0);
   const showToast = useToast();
   const extensions = useEditorStore((s) => s.settings.markdown);
   useLayoutEffect(() => {
@@ -426,7 +476,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       session = createSession(props, showToast, extensions);
       sessions.set(props.docKey, session);
     }
-    return session.attach(host.current!);
+    return session.attach(host.current!, setHints);
   }, [props.docKey, showToast, extensions]);
 
   useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props]);
@@ -436,6 +486,13 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       ref={host}
       className="mdkit-milkdown-host"
       data-theme={props.isDark ? 'dark' : 'light'}
+      onKeyDownCapture={(event) => {
+        // ProseMirror consumes Escape before Astryx's document listener.
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing &&
+            hints.some(({ anchorRef }) => anchorRef.current.matches(':hover, :focus'))) {
+          resetHints((version) => version + 1);
+        }
+      }}
       onClick={(event) => {
         const anchor = (event.target as HTMLElement).closest('a');
         const href = anchor?.getAttribute('href');
@@ -443,7 +500,10 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
           event.preventDefault();
           void openExternalLink(href);
         }
-      }}
-    />
+      }}>
+      {hints.map(({ anchorRef, content }) => (
+        <Tooltip key={hintVersion + content} anchorRef={anchorRef} content={content} />
+      ))}
+    </section>
   );
 });
