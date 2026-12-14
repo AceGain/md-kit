@@ -23,7 +23,7 @@ import {
   FolderOpenIcon,
   DocumentTextIcon,
 } from '@heroicons/react/24/outline';
-import { neutralTheme } from './themes/neutral/neutralTheme';
+import { neutralTheme } from './themes/neutral/neutral.js';
 import {
   MAIN_PANEL_MIN_WIDTH,
   SIDEBAR_AUTO_MAX_WIDTH,
