@@ -1,0 +1,308 @@
+import { createBlockParser, parseBlocks } from '../src/lib/markdownBlocks.ts';
+import assert from 'node:assert/strict';
+import { test, beforeEach } from 'node:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { editProperty, extractOutlineFromMarkdown, parseFrontmatter, propertyKind, propertyValue } from '../src/lib/frontmatter.ts';
+import { dirtyTabs, registerEditor, useEditorStore as store, watchAutoSave } from '../src/store/useEditorStore.ts';
+
+globalThis.window = globalThis;
+globalThis.isTauri = true;
+const state = store.getState;
+const current = () => state().tabs.find(t => t.id === state().activeTabId);
+const edit = text => state().updateTabContent(current().id, text, current().revision);
+
+beforeEach(() => {
+  store.setState(store.getInitialState(), true);
+  mockIPC(() => null);
+});
+
+test('flush before switching and ignore stale or closed document callbacks', () => {
+  const { id, revision } = current();
+  const dispose = registerEditor(id, () => state().updateTabContent(id, 'last input', revision));
+  state().createNewTab();
+  dispose();
+  const template = current().content;
+  state().updateTabContent(id, 'stale preview', revision);
+  assert.equal(state().tabs[0].content, 'last input');
+  assert.equal(current().content, template);
+  assert.equal(dirtyTabs().length, 2);
+  state().requestCloseTab(id);
+  assert.equal(state().pendingCloseTabId, id);
+  state().closeTab(id);
+  state().updateTabContent(id, 'too late', revision + 1);
+  assert.equal(current().content, template);
+});
+
+test('save completion only marks the snapshot as saved and close rechecks it', async () => {
+  const gate = Promise.withResolvers();
+  mockIPC(cmd => cmd === 'read_text_file' ? '' : gate.promise);
+  await state().openFileByPath('a.md');
+  edit('A');
+  const saving = state().saveActiveFile();
+  edit('AB');
+  gate.resolve();
+  await saving;
+  assert.equal(current().savedContent, 'A');
+  state().requestCloseTab(current().id);
+  assert.equal(state().pendingCloseTabId, current().id);
+  await state().saveActiveFile();
+  state().requestCloseTab(current().id);
+  assert.equal(state().tabs.length, 1);
+});
+
+test('sequential saves, failed write, cancelled Save As and workspace refresh', async () => {
+  const writes = [];
+  let scans = 0;
+  let path = null;
+  let fail = false;
+  const gate = Promise.withResolvers();
+  mockIPC((cmd, args) => {
+    if (cmd === 'read_text_file') return '';
+    if (cmd === 'read_dir_tree') { scans++; return []; }
+    if (cmd === 'plugin:dialog|save') return path;
+    if (cmd === 'write_text_file') {
+      if (fail) throw new Error('disk');
+      writes.push(args.content);
+      return gate.promise;
+    }
+  });
+  store.setState({ workspaces: [{ path: '/work', tree: [] }] });
+  await state().openFileByPath('/work/a.md');
+  edit('A');
+  const one = state().saveActiveFile();
+  edit('AB');
+  const two = state().saveActiveFile();
+  assert.deepEqual(writes, ['A']);
+  gate.resolve();
+  await Promise.all([one, two]);
+  assert.deepEqual(writes, ['A', 'AB']);
+  assert.equal(scans, 0);
+  edit('ABC');
+  fail = true;
+  await assert.rejects(state().saveActiveFile(), /disk/);
+  assert.equal(await state().saveActiveFile(true), null);
+  assert.equal(current().savedContent, 'AB');
+  fail = false;
+  path = '/work/b.md';
+  await state().saveActiveFile(true);
+  assert.equal(scans, 1);
+  assert.equal(current().filePath, path);
+});
+
+test('auto-save follows the original file across tab switches, preserving line endings', async () => {
+  const writes = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'read_text_file') return args.path === 'a.md' ? 'first\r\nsecond\r\n' : 'first\nsecond';
+    if (cmd === 'write_text_file') writes.push({ path: args.path, content: args.content });
+  });
+  state().updateSettings({ autoSave: true });
+  const errors = [];
+  const stop = watchAutoSave(message => errors.push(message));
+  try {
+    for (const file of ['a.md', 'b.md']) {
+      await state().openFileByPath(file);
+      edit('X' + current().content);
+    }
+    state().createNewTab();
+    await new Promise(resolve => setTimeout(resolve, 1650));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(writes, [
+      { path: 'a.md', content: 'Xfirst\r\nsecond\r\n' },
+      { path: 'b.md', content: 'Xfirst\nsecond' },
+    ]);
+  } finally { stop(); }
+});
+
+test('old search responses cannot overwrite newer queries or restore cleared results', async () => {
+  const requests = new Map();
+  store.setState({ workspaces: [{ path: '/work' }] });
+  mockIPC((_, { query }) => {
+    const gate = Promise.withResolvers();
+    requests.set(query, gate);
+    return gate.promise;
+  });
+  const old = state().runWorkspaceSearch('old');
+  const latest = state().runWorkspaceSearch('new');
+  requests.get('new').resolve([{ path: 'new.md', line: 59 }]);
+  await latest;
+  requests.get('old').resolve([]);
+  await old;
+  assert.equal(state().searchHits[0].path, 'new.md');
+  const pending = state().runWorkspaceSearch('pending');
+  state().setSearchQuery('');
+  requests.get('pending').resolve([{ path: 'obsolete.md' }]);
+  await pending;
+  assert.deepEqual(state().searchHits, []);
+  assert.equal(state().isSearching, false);
+});
+
+test('YAML preserves comments, data types, comma-containing elements and body', () => {
+  let text = '---\n# notes\nn: 100 # units\nobj: {name: Alice}\nlist: ["a,b", "c"]\nflag: "false"\n---\n\nBody\n';
+  text = editProperty(parseFrontmatter(text), 'obj', {name: 'Bob'});
+  for (const [k, input] of Object.entries({n: '101', list: 'a,b\nz', flag: 'true'})) {
+    const parsed = parseFrontmatter(text);
+    text = editProperty(parsed, k, propertyValue(propertyKind(parsed.data[k]), input));
+  }
+  assert.match(text, /# notes/);
+  assert.match(text, /# units/);
+  assert.equal(parseFrontmatter(text).body, '\nBody\n');
+  assert.deepEqual(parseFrontmatter(text).data, {n: 101, obj: {name: 'Bob'}, list: ['a,b','z'], flag: 'true'});
+  assert.throws(() => editProperty(parseFrontmatter('---\nbroken: [\n---\nBody'), 'new', 'x'));
+  assert.throws(() => propertyValue('number', 'abc'));
+});
+
+test('source headings keep raw line numbers, setext headings, duplicates and C#', () => {
+  const md = '---\nx: 1\n---\nTitle\n=====\n\n# C#\n~~~~\n~~~\n# fake\n~~~~\n## Title ##\n';
+  const headings = extractOutlineFromMarkdown(md);
+  assert.deepEqual(headings.map(h => [h.label, h.line, h.level]), [
+    ['Title', 4, 1], ['C#', 7, 1], ['Title', 12, 2],
+  ]);
+  assert.equal(new Set(headings.map(h => h.id)).size, 3);
+  assert.deepEqual(extractOutlineFromMarkdown('Plain text'), []);
+});
+
+test('auto-save failure reports the error and leaves the document dirty', async () => {
+  mockIPC(cmd => {
+    if (cmd === 'read_text_file') return 'before';
+    throw new Error('disk full');
+  });
+  await state().openFileByPath('fail.md');
+  state().updateSettings({ autoSave: true });
+  const errors = [];
+  const stop = watchAutoSave(message => errors.push(message));
+  try {
+    edit('after');
+    await new Promise(resolve => setTimeout(resolve, 1650));
+    assert.match(errors[0], /fail.md.*disk full/);
+    assert.equal(current().savedContent, 'before');
+    assert.equal(dirtyTabs()[0].content, 'after');
+  } finally { stop(); }
+});
+
+test('closing after an undo waits for the earlier write to settle', async () => {
+  const gate = Promise.withResolvers();
+  mockIPC(cmd => cmd === 'read_text_file' ? 'before' : gate.promise);
+  await state().openFileByPath('a.md');
+  edit('after');
+  const writing = state().saveActiveFile();
+  edit('before');
+  const id = current().id;
+  state().requestCloseTab(id);
+  assert.equal(current().id, id);
+  gate.resolve();
+  await writing;
+  assert.equal(state().pendingCloseTabId, id);
+  assert.equal(current().savedContent, 'after');
+});
+
+test('editing one property preserves the trailing lines of a literal YAML block', () => {
+  const parsed = parseFrontmatter('---\nn: 1\nm: |+\n  text\n\n\n---\nBody');
+  const updated = editProperty(parsed, 'n', 2);
+  assert.deepEqual(parseFrontmatter(updated).data, { n: 2, m: 'text\n\n\n' });
+});
+
+test('reusing the line map never hides a heading, syntax or line number change', () => {
+  const cached = createBlockParser();
+  const check = text => {
+    const front = parseFrontmatter(text);
+    const result = cached(text, front);
+    assert.deepEqual(result, parseBlocks(text, front));
+    return result;
+  };
+  const doc = '# Header\n\n' + 'A line of text.\n\n'.repeat(400) + 'Next\n====\n';
+  const first = check(doc);
+  assert.equal(check(doc.replace('A line','中文 line')), first);
+  assert.equal(check(doc), first);
+  assert.equal(check(doc.replace(/text\.\n\nNext/, 'new.\n\nNext')), first);
+  for (const change of ['# Heading', '1. item', 'a\n===', 'a\nb', '', '> quote', '  a', '---', '<!--']) {
+    check(doc.replace('A line of text.', change));
+    check(doc);
+  }
+  check('---\nx: 1\n---\n' + doc);
+  check('---\nx: 1\ny: 2\n---\n' + doc);
+  check(doc.replace('Header', 'Other'));
+  check(doc.replace('Next', 'Changed'));
+  check(doc.replace('====', '----'));
+  check('one\n');
+  check('one');
+  check('a\n\n');
+  check('ab\n\n');
+});
+
+test('mixed LF, CRLF and CR and UTF-8 BOM survive saves, inserts, deletes and reopening', async () => {
+  let disk = '\uFEFFalpha\r\nbeta\ngamma\rdelta';
+  mockIPC((cmd, args) => {
+    if (cmd === 'read_text_file') return disk;
+    if (cmd === 'write_text_file') {
+      assert.equal(args.expected, disk);
+      disk = args.content;
+    }
+  });
+  await state().openFileByPath('mixed.md');
+  assert.equal(current().content, 'alpha\nbeta\ngamma\ndelta');
+  await state().saveActiveFile();
+  assert.equal(disk, '\uFEFFalpha\r\nbeta\ngamma\rdelta');
+  edit('X' + current().content);
+  await state().saveActiveFile();
+  assert.equal(disk, '\uFEFFXalpha\r\nbeta\ngamma\rdelta');
+  edit('Xalpha\nadded\nbeta\ngamma\ndelta');
+  await state().saveActiveFile();
+  assert.equal(disk, '\uFEFFXalpha\r\nadded\r\nbeta\ngamma\rdelta');
+  edit('Xalpha\nadded\ngamma\ndelta');
+  await state().saveActiveFile();
+  assert.equal(disk, '\uFEFFXalpha\r\nadded\r\ngamma\rdelta');
+  state().closeTab(current().id);
+  await state().openFileByPath('mixed.md');
+  assert.equal(current().content, 'Xalpha\nadded\ngamma\ndelta');
+});
+
+test('queued saves compare the previous disk bytes and a conflict keeps edits dirty', async () => {
+  let disk = 'A\r\nB\nC\r\n';
+  mockIPC((cmd, args) => {
+    if (cmd === 'read_text_file') return disk;
+    if (cmd === 'write_text_file') {
+      if (args.expected !== undefined && args.expected !== disk) throw Error('conflict');
+      disk = args.content;
+    }
+    if (cmd === 'plugin:dialog|save') return 'copy.md';
+  });
+  await state().openFileByPath('file.md');
+  edit('A1\nB\nC\n');
+  const first = state().saveActiveFile();
+  edit('A1\nB2\nC\n');
+  await Promise.all([first, state().saveActiveFile()]);
+  assert.equal(disk, 'A1\r\nB2\nC\r\n');
+  disk = 'external';
+  edit('A1\nB2\nC3\n');
+  await assert.rejects(state().saveActiveFile(), /conflict/);
+  assert.equal(disk, 'external');
+  assert.notEqual(current().content, current().savedContent);
+  assert.equal(await state().saveActiveFile(true), 'copy.md');
+  assert.equal(disk, 'A1\r\nB2\nC3\r\n');
+});
+
+test('unchanged legacy CR and empty BOM files round-trip', async () => {
+  for (const raw of ['A\rB\r', '\uFEFF', '\uFEFFx\r\n\r\n', 'A\nB\r\nC\n']) {
+    let written;
+    mockIPC((cmd, args) => {
+      if (cmd === 'read_text_file') return raw;
+      if (cmd === 'write_text_file') written = args.content;
+    });
+    await state().openFileByPath('cr.md');
+    edit('X' + current().content);
+    await state().saveActiveFile();
+    assert.equal(written, raw.startsWith('\uFEFF') ? '\uFEFFX' + raw.slice(1) : 'X' + raw);
+    state().closeTab(current().id);
+  }
+});
+
+test('editing repeated lines retains each separator even for large mixed files', async () => {
+  const {diskFormat, diskText} = await import('../src/lib/lineEndings.ts');
+  for (const raw of ['same\r\nsame\nsame\r\n', 'same\r\nsame\nsame\r'.repeat(1500)]) {
+    const input={...diskFormat(raw),savedContent:raw.replace(/\r\n?/g,'\n')};
+    for (const index of [0,1,2]) {
+      const expected=raw.split(/(\r\n?|\n)/).map((token,i)=>i===index*2?'X'+token:token).join('');
+      assert.equal(await diskText(input,expected.replace(/\r\n?/g,'\n')),expected);
+    }
+  }
+});

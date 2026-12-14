@@ -396,6 +396,111 @@ fn save_image_asset(
     store_image(&base, &assets_dir, &filename, &bytes, true)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+    fn save_document(
+        path: &Path,
+        expected: Option<&str>,
+        write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+    ) -> io::Result<()> {
+        document_save::save_document(path, expected, b"", |f, _| write(f))
+    }
+
+    #[test]
+    fn replace_document_preserves_bytes_and_cleans_up_on_partial_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("笔记.md");
+        let text = "\u{feff}title\r\nalpha\nbeta\r";
+        save_document(&path, None, |f| f.write_all(text.as_bytes())).unwrap();
+        let result = save_document(&path, Some(text), |f| {
+            f.write_all(b"partial")?;
+            Err(io::Error::other("simulated write failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        save_document(&path, Some(text), |f| f.write_all(b"complete")).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"complete");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn external_edit_delete_or_new_file_collision_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.md");
+        fs::write(&path, "original").unwrap();
+        assert!(
+            save_document(&path, Some("original"), |f| {
+                f.write_all(b"changed")?;
+                fs::write(&path, "external")
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"external");
+        fs::remove_file(&path).unwrap();
+        assert!(save_document(&path, Some("external"), |_| Ok(())).is_err());
+        assert!(!path.exists());
+        assert!(save_document(&path, None, |_| fs::write(&path, "new")).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn read_only_file_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("readonly.md");
+        fs::write(&path, "original").unwrap();
+        let original = fs::metadata(&path).unwrap().permissions();
+        let mut permissions = original.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        let result = save_document(&path, None, |f| f.write_all(b"overwrite"));
+        fs::set_permissions(&path, original).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_replace_failure_leaves_the_original_and_no_temp_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locked.md");
+        fs::write(&path, "original").unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        let result = save_document(&path, Some("original"), |f| f.write_all(b"overwrite"));
+        drop(lock);
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn images_follow_config_and_survive_draft_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("md-kit test");
+        let image = store_image(&base, "./images", "a.png", &[1, 2], false).unwrap();
+        assert_eq!(image, "./images/a.png");
+        let doc = Some(base.join("first.md").to_string_lossy().into_owned());
+        let path = resolve_asset_path(doc.clone(), image).unwrap();
+        assert_eq!(fs::read(path).unwrap(), [1, 2]);
+        let draft = store_image(&base, "sub/images", "draft.png", &[3], true).unwrap();
+        assert!(draft.ends_with("/md-kit%20test/sub/images/draft.png"));
+        // resolveImageUrl decodes the Markdown link before invoking Rust.
+        let path = resolve_asset_path(doc, draft.replace("%20", " ")).unwrap();
+        assert_eq!(fs::read(path).unwrap(), [3]);
+        for invalid in ["", ".", "../other", "a/../b", "/tmp", "C:\\outside"] {
+            assert!(store_image(&base, invalid, "a.png", &[0], false).is_err());
+        }
+    }
+}
+
 fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>, depth: usize) {
     if depth > 8 || hits.len() >= 100 {
         return;
