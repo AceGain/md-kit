@@ -1,31 +1,74 @@
-import { memo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
+import { OverflowList } from '@astryxdesign/core/OverflowList';
 import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Divider } from '@astryxdesign/core/Divider';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
-  Save, Undo2, Redo2, Bold, Italic, Strikethrough, List, ListOrdered,
-  Link, Image, Plus, PanelTopClose,
+  Save, FilePenLine, Undo2, Redo2, Bold, Italic, Strikethrough, List, ListOrdered,
+  Link, Image, Table2, TextQuote, SquareCode, Code, Sigma, Workflow, Minus,
+  Ellipsis, ListChecks, FileSliders, PanelTopClose, type LucideIcon,
 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
+import { withShortcut } from '../lib/shortcuts';
 import { isTauriRuntime } from '../lib/tauri';
 import {
   editorActionsVersion, getEditorActionTarget, subscribeEditorActions,
   type EditorAction, type EditorActionTarget,
 } from '../lib/editorActions';
 
-export const EditorToolbar = memo(function EditorToolbar() {
+interface Tool {
+  action: EditorAction;
+  label: string;
+  icon: LucideIcon;
+  extension?: 'taskLists' | 'tables' | 'math' | 'mermaid';
+}
+
+const groups: { tools: Tool[]; keepTogether?: boolean }[] = [
+  { tools: [
+    { action: 'bold', label: '加粗', icon: Bold },
+    { action: 'italic', label: '斜体', icon: Italic },
+    { action: 'strikethrough', label: '删除线', icon: Strikethrough },
+  ] },
+  { tools: [
+    { action: 'hr', label: '分割线', icon: Minus },
+    { action: 'blockquote', label: '引用', icon: TextQuote },
+  ] },
+  { tools: [
+    { action: 'bulletList', label: '无序列表', icon: List },
+    { action: 'orderedList', label: '有序列表', icon: ListOrdered },
+    { action: 'taskList', label: '任务列表', icon: ListChecks, extension: 'taskLists' },
+  ] },
+  { tools: [
+    { action: 'link', label: '插入链接', icon: Link },
+    { action: 'image', label: '插入图片', icon: Image },
+    { action: 'table', label: '表格', icon: Table2, extension: 'tables' },
+  ] },
+  { keepTogether: true, tools: [
+    { action: 'inlineCode', label: '行内代码', icon: Code },
+    { action: 'codeBlock', label: '代码块', icon: SquareCode },
+  ] },
+  { tools: [
+    { action: 'math', label: '公式', icon: Sigma, extension: 'math' },
+    { action: 'mermaid', label: 'Mermaid 图表', icon: Workflow, extension: 'mermaid' },
+  ] },
+];
+
+export const EditorToolbar = memo(function EditorToolbar({
+  canvasViewport, onProperties,
+}: { canvasViewport: HTMLElement | null; onProperties: () => void }) {
   const showToast = useToast();
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
   const extensions = useEditorStore((s) => s.settings.markdown);
+  const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
   const updateSettings = useEditorStore((s) => s.updateSettings);
   useSyncExternalStore(subscribeEditorActions, editorActionsVersion);
@@ -79,63 +122,162 @@ export const EditorToolbar = memo(function EditorToolbar() {
     });
   };
 
+  const available = groups.flatMap(({ tools, keepTogether }, groupIndex) => {
+    const enabled = tools.filter(({ extension }) => !extension || extensions[extension]);
+    if (!enabled.length) return [];
+    const slots = keepTogether ? [enabled] : enabled.map(tool => [tool]);
+    return slots.map((tools, index) => ({ tools, divider: groupIndex > 0 && index === 0 }));
+  });
+  const toolbar = useRef<HTMLDivElement>(null);
+  const lane = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [menuHeight, setMenuHeight] = useState<number>();
+  const [iconsOnly, setIconsOnly] = useState(false);
+  const fileButtonStyle = iconsOnly ? undefined : { paddingInline: 'var(--spacing-1-5)' };
+  const [insets, setInsets] = useState({ marginInlineStart: 0, marginInlineEnd: 0 });
+  useLayoutEffect(() => {
+    const row = toolbar.current!;
+    const space = lane.current!;
+    if (!canvasViewport) return;
+    // Use the rendered writing column, including its width preset. Split mode
+    // has a single toolbar for the two panes. The outline is outside the stage.
+    const selector = viewMode === 'source' ? '.cm-content'
+      : viewMode === 'split' ? '.mdkit-split-stage' : '.mdkit-milkdown-host';
+    const canvas = canvasViewport.querySelector<HTMLElement>(selector) ?? canvasViewport;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const canvasBounds = canvas.getBoundingClientRect();
+      const bounds = space.getBoundingClientRect();
+      const rowBounds = row.getBoundingClientRect();
+      setMenuHeight(canvasViewport.clientHeight || undefined);
+      // Keep both file buttons available. Drop only their labels when the
+      // file group would otherwise crowd the editing commands off the canvas.
+      setIconsOnly(rowBounds.right - canvasBounds.left < 55 * rem);
+
+      // Align to the writing column, reserving the right edge for file actions.
+      // Keep the history buttons beside the last visible format command.
+      const start = Math.max(0, canvasBounds.left - bounds.left);
+      const end = Math.max(0, bounds.right - canvasBounds.right);
+      setCompact(bounds.width - start - end < 10 * rem);
+      setInsets(prev => prev.marginInlineStart === start && prev.marginInlineEnd === end
+        ? prev : { marginInlineStart: start, marginInlineEnd: end });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [row, space, canvasViewport, canvas]) observer.observe(element);
+    const gutters = viewMode === 'source' && canvasViewport.querySelector('.cm-gutters');
+    if (gutters) observer.observe(gutters);
+    return () => observer.disconnect();
+  }, [canvasViewport, viewMode, activeTabId]);
+  const shortcut = (action: EditorAction) =>
+    action === 'bold' || action === 'italic' || action === 'strikethrough' ? shortcuts[action] : '';
+  const activate = (action: EditorAction) => {
+    if (action === 'link' || action === 'image') openInsertDialog(action);
+    else run(action);
+  };
+
+  const headings = [
+    <DropdownMenuItem key="paragraph" label="正文" onClick={() => run('paragraph')} />,
+    ...([1, 2, 3, 4, 5, 6] as const).map(level => (
+      <DropdownMenuItem key={level} label={'标题 ' + level} onClick={() => run(`heading${level}`)} />
+    )),
+  ];
+  const historyButtons = !compact && (
+    <HStack key="history" gap={1} vAlign="center">
+      <Divider orientation="vertical" />
+      <IconButton label="撤销" tooltip="撤销 (Ctrl+Z)" variant="ghost" isDisabled={!status?.canUndo}
+        icon={<Icon icon={Undo2} size="sm" />} onClick={() => run('undo')} />
+      <IconButton label="重做" tooltip="重做 (Ctrl+Shift+Z)" variant="ghost" isDisabled={!status?.canRedo}
+        icon={<Icon icon={Redo2} size="sm" />} onClick={() => run('redo')} />
+    </HStack>
+  );
+  // History is the last item to the right of the formatting tools. Include
+  // it in the measured overflow trigger so it stays beside the menu on resize.
+  const more = (hidden: readonly { index: number }[]) => (
+    <HStack gap={1} vAlign="center">
+      <DropdownMenu
+        alignment="end"
+        menuMaxHeight={menuHeight}
+        renderTrigger={(props) => (
+          <IconButton {...props} label="更多编辑操作" tooltip="更多编辑操作"
+            variant="ghost" icon={<Icon icon={Ellipsis} size="sm" />} />
+        )}>
+        {hidden.flatMap(({ index }, position) => {
+          if (index === 0) return headings;
+          if (index > available.length) return [];
+          const { tools, divider } = available[index - 1];
+          const items = tools.map(({ action, label, icon }) => (
+            <DropdownMenuItem key={action} label={label} icon={icon}
+              endContent={shortcut(action) && <Kbd keys={shortcut(action)} />} isDisabled={!target} onClick={() => activate(action)} />
+          ));
+          if (divider && position > 0) items.unshift(<DropdownMenuDivider key={`divider-${index}`} />);
+          return items;
+        })}
+        {compact && <DropdownMenuDivider />}
+        {compact && <DropdownMenuItem label="撤销" isDisabled={!status?.canUndo} onClick={() => run('undo')} />}
+        {compact && <DropdownMenuItem label="重做" isDisabled={!status?.canRedo} onClick={() => run('redo')} />}
+      </DropdownMenu>
+      {historyButtons}
+    </HStack>
+  );
+
   return (
     <>
       <Toolbar
+        ref={toolbar}
         label="编辑工具栏"
         size="sm"
         className="mdkit-editor-toolbar"
         dividers={['bottom']}
-        onMouseDown={(event) => { event.preventDefault(); }}
+        onMouseDown={(event) => { if (event.currentTarget.contains(event.target as Node)) event.preventDefault(); }}
         startContent={
-          <HStack gap={1} vAlign="center" className="mdkit-editor-tools" width="100%">
-            <DropdownMenu button={{ label: '保存', icon: <Icon icon={Save} size="sm" />, variant: 'ghost' }}>
-              <DropdownMenuItem label="保存" endContent={<Kbd keys="Ctrl+S" />} onClick={() => void save()} />
-              <DropdownMenuItem label="另存为…" endContent={<Kbd keys="Ctrl+Shift+S" />} onClick={() => void save(true)} />
-            </DropdownMenu>
+          <>
+            <HStack ref={lane} vAlign="center" style={{ flex: '1 1 0%', minWidth: 0, contain: 'inline-size' }}>
+              <HStack gap={1} vAlign="center" style={{ minWidth: 0, ...insets }}>
+                {extensions.frontmatter && (
+                  <>
+                    <IconButton label="文档属性" aria-haspopup="dialog" onClick={onProperties}
+                      tooltip={withShortcut('文档属性（YAML Frontmatter）', shortcuts.properties)}
+                      variant="ghost" icon={<Icon icon={FileSliders} size="sm" />} />
+                    {!compact && <Divider orientation="vertical" />}
+                  </>
+                )}
+                <OverflowList
+                  gap={1}
+                  style={{ overflow: 'visible' }}
+                  overflowRenderer={more}>
+                  <DropdownMenu key="heading" button={{ label: status?.heading ? '标题 ' + status.heading : '正文', variant: 'ghost', isDisabled: !target }}>
+                    {headings}
+                  </DropdownMenu>
+                  {available.map(({ tools, divider }) => {
+                    const buttons = tools.map(({ action, label, icon }) => (
+                      <IconButton key={action} label={label} tooltip={withShortcut(label, shortcut(action))}
+                        variant={status?.[action] ? 'secondary' : 'ghost'} aria-pressed={status?.[action]}
+                        isDisabled={!target} icon={<Icon icon={icon} size="sm" />}
+                        onClick={() => activate(action)} />
+                    ));
+                    if (!divider && buttons.length === 1) return buttons[0];
+                    return (
+                      <HStack key={tools[0].action} gap={1} vAlign="center">
+                        {divider && <Divider orientation="vertical" />}
+                        {buttons}
+                      </HStack>
+                    );
+                  })}
+                  {historyButtons}
+                </OverflowList>
+              </HStack>
+            </HStack>
+            <Button label="保存" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
+              tooltip={withShortcut('保存', shortcuts.save)}
+              icon={<Icon icon={Save} size="sm" />} onClick={() => void save()} />
+            <Button label="另存为" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
+              tooltip={withShortcut('另存为', shortcuts.saveAs)}
+              icon={<Icon icon={FilePenLine} size="sm" />} onClick={() => void save(true)} />
             <Divider orientation="vertical" />
-            <IconButton label="撤销" tooltip="撤销 (Ctrl+Z)" variant="ghost" isDisabled={!status?.canUndo}
-              icon={<Icon icon={Undo2} size="sm" />} onClick={() => run('undo')} />
-            <IconButton label="重做" tooltip="重做 (Ctrl+Shift+Z)" variant="ghost" isDisabled={!status?.canRedo}
-              icon={<Icon icon={Redo2} size="sm" />} onClick={() => run('redo')} />
-            <Divider orientation="vertical" />
-            <DropdownMenu button={{ label: '正文 / 标题', variant: 'ghost', isDisabled: !target }}>
-              <DropdownMenuItem label="正文" onClick={() => run('paragraph')} />
-              {([1, 2, 3, 4, 5, 6] as const).map((level) => (
-                <DropdownMenuItem key={level} label={`标题 ${level}`} onClick={() => run(`heading${level}`)} />
-              ))}
-            </DropdownMenu>
-            <IconButton label="加粗" tooltip="加粗" variant={status?.bold ? 'secondary' : 'ghost'}
-              aria-pressed={status?.bold ?? false} isDisabled={!target}
-              icon={<Icon icon={Bold} size="sm" />} onClick={() => run('bold')} />
-            <IconButton label="斜体" tooltip="斜体" variant={status?.italic ? 'secondary' : 'ghost'}
-              aria-pressed={status?.italic ?? false} isDisabled={!target}
-              icon={<Icon icon={Italic} size="sm" />} onClick={() => run('italic')} />
-            <IconButton label="删除线" tooltip="删除线" variant={status?.strikethrough ? 'secondary' : 'ghost'}
-              aria-pressed={status?.strikethrough ?? false} isDisabled={!target}
-              icon={<Icon icon={Strikethrough} size="sm" />} onClick={() => run('strikethrough')} />
-            <IconButton label="无序列表" tooltip="无序列表" variant="ghost" isDisabled={!target}
-              icon={<Icon icon={List} size="sm" />} onClick={() => run('bulletList')} />
-            <IconButton label="有序列表" tooltip="有序列表" variant="ghost" isDisabled={!target}
-              icon={<Icon icon={ListOrdered} size="sm" />} onClick={() => run('orderedList')} />
-            <Divider orientation="vertical" />
-            <IconButton label="插入链接" tooltip="插入链接" variant="ghost" isDisabled={!target}
-              icon={<Icon icon={Link} size="sm" />} onClick={() => openInsertDialog('link')} />
-            <IconButton label="插入图片" tooltip="插入图片" variant="ghost" isDisabled={!target}
-              icon={<Icon icon={Image} size="sm" />} onClick={() => openInsertDialog('image')} />
-            <DropdownMenu button={{ label: '插入', icon: <Icon icon={Plus} size="sm" />, variant: 'ghost', isDisabled: !target }}>
-              {extensions.tables && <DropdownMenuItem label="表格" onClick={() => run('table')} />}
-              <DropdownMenuItem label="引用" onClick={() => run('blockquote')} />
-              <DropdownMenuItem label="代码块" onClick={() => run('codeBlock')} />
-              <DropdownMenuItem label="行内代码" onClick={() => run('inlineCode')} />
-              {extensions.math && <DropdownMenuItem label="公式" onClick={() => run('math')} />}
-              {extensions.mermaid && <DropdownMenuItem label="Mermaid 图表" onClick={() => run('mermaid')} />}
-              <DropdownMenuItem label="分割线" onClick={() => run('hr')} />
-            </DropdownMenu>
             <IconButton label="隐藏编辑工具栏" tooltip="隐藏工具栏（可在设置中恢复）" variant="ghost"
-              style={{ marginInlineStart: 'auto' }}
               icon={<Icon icon={PanelTopClose} size="sm" />} onClick={() => updateSettings({ showEditorToolbar: false })} />
-          </HStack>
+          </>
         }
       />
       <Dialog isOpen={dialog !== null} onOpenChange={(open) => { if (!open) setDialog(null); }} purpose="form">

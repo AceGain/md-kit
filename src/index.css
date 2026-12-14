@@ -198,9 +198,9 @@ body,
   flex-shrink: 0;
 }
 
-.mdkit-editor-tools {
-  flex-wrap: wrap;
-  min-width: 0;
+.mdkit-editor-toolbar .astryx-divider[data-orientation='vertical'] {
+  height: var(--spacing-4);
+  flex-shrink: 0;
 }
 
 .mdkit-sidebar-panel[hidden],
@@ -772,7 +772,8 @@ body,
 }
 
 .mdkit-source-host[data-centered='true'] .cm-content {
-  flex: 0 1 var(--mdkit-source-max-width, 860px);
+  /* CodeMirror can retain a narrow inline flex-basis after a resize. */
+  flex: 1 1 var(--mdkit-source-max-width);
   width: 100%;
   max-width: var(--mdkit-source-max-width, 860px);
 }

@@ -13,7 +13,7 @@ import {
   wrapInHeadingCommand, turnIntoTextCommand, createCodeBlockCommand,
   insertHrCommand, insertImageCommand, setLinkCommand,
 } from '@milkdown/kit/preset/commonmark';
-import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
+import { insertTableCommand, toggleTaskListCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
 import { undo, redo, undoDepth, redoDepth, closeHistory } from '@milkdown/kit/prose/history';
 import { Step, StepResult } from '@milkdown/kit/prose/transform';
 import { parseFrontmatter } from '../lib/frontmatter';
@@ -468,7 +468,19 @@ function createSession(
           const hasMark = (name: string) => state.selection.empty
             ? marks.some((mark) => mark.type.name === name)
             : state.doc.rangeHasMark(state.selection.from, state.selection.to, state.schema.marks[name]);
+          const { $from } = state.selection;
+          let list = '';
+          let blockquote = false;
+          for (let i = $from.depth; i > 0; i--) {
+            const node = $from.node(i);
+            if (node.type.name === 'blockquote') blockquote = true;
+            if (!list && node.type.name === 'list_item') list = node.attrs.checked != null
+              ? 'taskList' : $from.node(i - 1).type.name;
+          }
           return {
+            heading: $from.parent.type.name === 'heading' ? $from.parent.attrs.level : 0,
+            taskList: list === 'taskList', bulletList: list === 'bullet_list', orderedList: list === 'ordered_list',
+            blockquote, codeBlock: $from.parent.type.name === 'code_block', inlineCode: hasMark('inlineCode'),
             canUndo: undoDepth(state) > 0, canRedo: redoDepth(state) > 0,
             bold: hasMark('strong'),
             italic: hasMark('emphasis'),
@@ -488,6 +500,9 @@ function createSession(
             case 'italic': changed = crepe.editor.action(callCommand(toggleEmphasisCommand.key)); break;
             case 'strikethrough': changed = crepe.editor.action(callCommand(toggleStrikethroughCommand.key)); break;
             case 'inlineCode': changed = crepe.editor.action(callCommand(toggleInlineCodeCommand.key)); break;
+            case 'taskList':
+              if (!extensions.taskLists) return false;
+              changed = crepe.editor.action(callCommand(toggleTaskListCommand.key)); break;
             case 'bulletList': changed = crepe.editor.action(callCommand(toggleBulletListCommand.key)); break;
             case 'orderedList': changed = crepe.editor.action(callCommand(toggleOrderedListCommand.key)); break;
             case 'blockquote': changed = crepe.editor.action(callCommand(toggleBlockquoteCommand.key)); break;

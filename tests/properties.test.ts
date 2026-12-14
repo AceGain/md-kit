@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFrontmatter, editProperty, propertyKind, propertyValue, yamlHeader } from '../src/lib/frontmatter.ts';
 import { parseBlocks } from '../src/lib/markdownBlocks.ts';
+import { markdownAction } from '../src/lib/markdownActions.ts';
 import { loadShortcuts, shortcutOwner } from '../src/lib/shortcuts.ts';
 
 test('inserting and removing the last field leaves the exact original body and line mapping', () => {
@@ -51,6 +52,14 @@ test('typed fields reject invalid dates and non-finite numbers and leave nested 
   assert.equal(propertyKind([{ a: 1 }]), null);
   assert.equal(propertyKind([1, 'a']), null);
   assert.equal(propertyKind('2025-10-01'), 'date');
+});
+
+test('task list conversion keeps indentation and existing checkmarks', () => {
+  const input = '- [x] done\n  1. next';
+  const task = markdownAction(input, 0, input.length, 'taskList')!.insert;
+  assert.equal(task, '- [x] done\n  - [ ] next');
+  assert.equal(markdownAction(task, 0, task.length, 'taskList')!.insert, 'done\n  next');
+  assert.equal(markdownAction(task, 0, task.length, 'bulletList')!.insert, '- done\n  - next');
 });
 
 test('new commands respect shortcuts assigned before the upgrade', () => {

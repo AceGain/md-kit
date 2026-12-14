@@ -1,7 +1,7 @@
 export type EditorAction =
   | 'undo' | 'redo' | 'bold' | 'italic' | 'strikethrough' | 'bulletList' | 'orderedList'
   | 'paragraph' | 'heading1' | 'heading2' | 'heading3' | 'heading4' | 'heading5' | 'heading6'
-  | 'link' | 'image' | 'table' | 'blockquote' | 'codeBlock' | 'inlineCode'
+  | 'taskList' | 'link' | 'image' | 'table' | 'blockquote' | 'codeBlock' | 'inlineCode'
   | 'math' | 'mermaid' | 'hr';
 
 export interface ActionPayload { url: string; text: string }
@@ -9,7 +9,7 @@ export interface EditorActionTarget {
   run: (action: EditorAction, payload?: ActionPayload) => boolean;
   selectedText: () => string;
   editHeader: (before: string, after: string) => boolean;
-  status: () => { canUndo: boolean; canRedo: boolean; bold: boolean; italic: boolean; strikethrough: boolean };
+  status: () => { canUndo: boolean; canRedo: boolean; heading?: number } & Partial<Record<EditorAction, boolean>>;
 }
 
 type EditorKind = 'source' | 'preview';

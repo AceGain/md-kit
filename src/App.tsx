@@ -1252,7 +1252,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                 header={hasOpenDocument ? (
                   <VStack gap={0}>
                     <EditorTabs />
-                    {settings.showEditorToolbar && <EditorToolbar />}
+                    {settings.showEditorToolbar && (
+                      <EditorToolbar
+                        canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
+                        onProperties={() => openProperties()}
+                      />
+                    )}
                     {properties}
                   </VStack>
                 ) : undefined}

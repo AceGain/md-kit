@@ -53,13 +53,15 @@ export function markdownAction(text: string, from: number, to: number, action: E
     const content = label(payload.text || selected || (action === 'image' ? '图片说明' : '链接文字'));
     return replace(`${action === 'image' ? '!' : ''}[${content}](${destination(payload.url)})`);
   }
-  if (action === 'paragraph' || action.startsWith('heading') || action === 'bulletList' || action === 'orderedList' || action === 'blockquote') {
+  if (action === 'paragraph' || action.startsWith('heading') || action === 'bulletList' || action === 'orderedList' || action === 'taskList' || action === 'blockquote') {
     const start = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1;
     const last = to > from && text[to - 1] === '\n' ? to - 1 : to;
     const lineEnd = text.indexOf('\n', last);
     const end = lineEnd < 0 ? text.length : lineEnd;
     const lines = text.slice(start, end).split('\n');
-    const pattern = action === 'bulletList' ? /^(\s*)[-+*] / : action === 'orderedList' ? /^(\s*)\d+[.)] / : /^(\s*)> ?/;
+    const pattern = action === 'taskList' ? /^(\s*)(?:[-+*]|\d+[.)])\s+\[[ xX]\]\s+/
+      : action === 'bulletList' ? /^(\s*)[-+*] (?!\[[ xX]\] )/
+      : action === 'orderedList' ? /^(\s*)\d+[.)] (?!\[[ xX]\] )/ : /^(\s*)> ?/;
     const toggleOff = !action.startsWith('heading') && action !== 'paragraph' && lines.every((line) => pattern.test(line));
     const insert = lines.map((line, index) => {
       if (action === 'paragraph' || action.startsWith('heading')) {
@@ -68,8 +70,9 @@ export function markdownAction(text: string, from: number, to: number, action: E
       }
       if (toggleOff) return line.replace(pattern, '$1');
       if (action === 'blockquote') return '> ' + line;
-      return line.replace(/^(\s*)(?:[-+*]|\d+[.)])\s+/, '$1')
-        .replace(/^(\s*)/, `$1${action === 'bulletList' ? '- ' : `${index + 1}. `}`);
+      if (action === 'taskList' && pattern.test(line)) return line;
+      return line.replace(/^(\s*)(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '$1')
+        .replace(/^(\s*)/, `$1${action === 'taskList' ? '- [ ] ' : action === 'bulletList' ? '- ' : `${index + 1}. `}`);
     }).join('\n');
     return { from: start, to: end, insert, anchor: start, head: start + insert.length };
   }

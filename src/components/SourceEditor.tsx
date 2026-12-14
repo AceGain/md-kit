@@ -431,18 +431,35 @@ export const SourceEditor = memo(function SourceEditor({
         return view.state.sliceDoc(from, to);
       },
       status: () => {
+        let heading = 0;
+        let inlineCode = false;
+        let blockquote = false;
+        let codeBlock = false;
+        let list = '';
         let bold = false;
         let italic = false;
         let strikethrough = false;
-        let node = syntaxTree(view.state).resolveInner(view.state.selection.main.from, 1);
+        const { from } = view.state.selection.main;
+        const line = view.state.doc.lineAt(from);
+        const side = line.to === from && line.from < from ? -1 : 1;
+        let node = syntaxTree(view.state).resolveInner(from, side);
         for (;;) {
+          heading ||= Number(/^(?:ATX|Setext)Heading([1-6])$/.exec(node.name)?.[1] ?? 0);
+          inlineCode ||= node.name === 'InlineCode';
+          codeBlock ||= node.name === 'FencedCode' || node.name === 'CodeBlock';
+          blockquote ||= node.name === 'Blockquote';
+          if (!list && node.name === 'ListItem' && useEditorStore.getState().settings.markdown.taskLists &&
+            /^(?:[-+*]|\d+[.)])\s+\[[ xX]\]/.test(view.state.sliceDoc(node.from, Math.min(node.from + 24, node.to)))) list = 'TaskList';
+          if (!list && (node.name === 'BulletList' || node.name === 'OrderedList')) list = node.name;
           bold ||= node.name === 'StrongEmphasis';
           italic ||= node.name === 'Emphasis';
           strikethrough ||= node.name === 'Strikethrough';
           if (!node.parent) break;
           node = node.parent;
         }
-        return { canUndo: undoDepth(view.state) > 0, canRedo: redoDepth(view.state) > 0, bold, italic, strikethrough };
+        return { heading, blockquote, inlineCode, codeBlock,
+          bulletList: list === 'BulletList', orderedList: list === 'OrderedList', taskList: list === 'TaskList',
+          canUndo: undoDepth(view.state) > 0, canRedo: redoDepth(view.state) > 0, bold, italic, strikethrough };
       },
       editHeader: (before, after) => {
         if (view.composing || view.state.sliceDoc(0, before.length) !== before) return false;
