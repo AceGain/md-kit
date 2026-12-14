@@ -16,7 +16,7 @@ status: draft
 
 ## 核心功能一览
 
-- [x] **YAML Frontmatter**：文档顶部属性可视化编辑，保存时自动同步标准 YAML 头部
+- [x] **YAML Frontmatter**：点击工具栏中的「文档属性」查看或编辑 YAML
 - [x] **GFM 表格与任务列表**：支持直接增删行列与勾选任务状态
 - [x] **LaTeX 数学公式**：支持行内公式 $E = mc^2$ 与独立公式块
 - [x] **Mermaid 图表**：代码块指定 \`mermaid\` 即刻实时渲染架构图与流程图
@@ -45,7 +45,7 @@ $$
 \`\`\`mermaid
 flowchart LR
   A["本地 .md 文件"] --> B["Frontmatter 解析"]
-  B --> C["YAML 属性栏"]
+  B --> C["文档属性弹窗"]
   B --> D["Milkdown WYSIWYG"]
   D <--> E["CodeMirror 源码模式"]
   D --> F["右侧大纲 TOC"]
