@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -14,7 +15,8 @@ import { Center } from '@astryxdesign/core/Center';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
-import { useHotkeys, useMediaQuery } from '@astryxdesign/core/hooks';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { readShortcut, shortcutOwner, type ShortcutId } from './lib/shortcuts';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
   PlusIcon,
@@ -63,6 +65,7 @@ import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
+import { getEditorActionTarget } from './lib/editorActions';
 import { DocumentProperties, FrontmatterBar, type PropertyRequest } from './components/FrontmatterBar';
 import { MilkdownEditor } from './components/MilkdownEditor';
 import {
@@ -956,74 +959,52 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [saveActiveFile, showToast],
   );
 
-  useHotkeys([
-    {
-      keys: 'ctrl+k',
-      onPress: () => setCommandPaletteOpen(true),
-      allowInInputs: true,
-    },
-    {
-      keys: 'meta+k',
-      onPress: () => setCommandPaletteOpen(true),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+n',
-      onPress: () => createNewTab(),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+o',
-      onPress: () => void openFileViaDialog(),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+shift+o',
-      onPress: () => void openWorkspaceFolder(),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+s',
-      onPress: () => handleSaveShortcut(false),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+shift+s',
-      onPress: () => handleSaveShortcut(true),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+w',
-      onPress: () => {
-        if (activeTabId) requestCloseTab(activeTabId);
-      },
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+/',
-      onPress: () => {
-        const nextMode =
-          viewMode === 'wysiwyg'
-            ? 'split'
-            : viewMode === 'split'
-              ? 'source'
-              : 'wysiwyg';
-        setViewMode(nextMode);
-      },
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+shift+f',
-      onPress: () => setSearchOpen(true),
-      allowInInputs: true,
-    },
-    {
-      keys: 'ctrl+,',
-      onPress: () =>
-        setActiveView(activeView === 'settings' ? 'editor' : 'settings'),
-      allowInInputs: true,
-    },
-  ]);
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
+    const keys = readShortcut(event);
+    const id = keys && shortcutOwner(settings.shortcuts, keys);
+    const editing = event.target instanceof Element && event.target.closest('.cm-content, .ProseMirror') &&
+      !event.target.closest('input, textarea, .mdkit-milkdown-host .cm-editor');
+    if (!id) {
+      if (editing && (keys === 'Ctrl+B' || keys === 'Ctrl+I' || keys === 'Ctrl+Alt+X')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if ((id === 'bold' || id === 'italic' || id === 'strikethrough') && !editing) return;
+    if (id === 'properties' && (!frontmatter || activeView !== 'editor' || !activeTabId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    const commands: Record<ShortcutId, () => void> = {
+      palette: () => setCommandPaletteOpen(true),
+      properties: () => openProperties(),
+      bold: () => getEditorActionTarget(activeTabId, viewMode)?.run('bold'),
+      italic: () => getEditorActionTarget(activeTabId, viewMode)?.run('italic'),
+      strikethrough: () => getEditorActionTarget(activeTabId, viewMode)?.run('strikethrough'),
+      new: createNewTab,
+      openFile: () => void openFileViaDialog(),
+      openFolder: () => void openWorkspaceFolder(),
+      save: () => handleSaveShortcut(false),
+      saveAs: () => handleSaveShortcut(true),
+      close: () => { if (activeTabId) requestCloseTab(activeTabId); },
+      cycleView: () => setViewMode(
+        viewMode === 'wysiwyg' ? 'split' : viewMode === 'split' ? 'source' : 'wysiwyg',
+      ),
+      search: () => setSearchOpen(true),
+      settings: () => setActiveView(activeView === 'settings' ? 'editor' : 'settings'),
+    };
+    commands[id]();
+  });
+
+  useEffect(() => {
+    // Match before CodeMirror or Milkdown handles the same combination.
+    const onKeyDown = (event: KeyboardEvent) => handleShortcut(event);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, []);
 
   const handleSourceChange = useCallback(
     (value: string) => {

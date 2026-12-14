@@ -1,3 +1,5 @@
+import type { Shortcuts } from '../lib/shortcuts';
+
 export interface FileNode {
   path: string;
   name: string;
@@ -78,6 +80,7 @@ export interface MarkdownExtensions {
 }
 
 export interface AppSettings {
+  shortcuts: Shortcuts;
   markdown: MarkdownExtensions;
   colorMode: ColorMode;
   fontSize: number;

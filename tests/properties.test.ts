@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFrontmatter, editProperty, propertyKind, propertyValue, yamlHeader } from '../src/lib/frontmatter.ts';
 import { parseBlocks } from '../src/lib/markdownBlocks.ts';
+import { loadShortcuts, shortcutOwner } from '../src/lib/shortcuts.ts';
 
 test('inserting and removing the last field leaves the exact original body and line mapping', () => {
   for (const body of ['# Title\n\nbody', '\n\n# Title\n', '']) {
@@ -50,4 +51,12 @@ test('typed fields reject invalid dates and non-finite numbers and leave nested 
   assert.equal(propertyKind([{ a: 1 }]), null);
   assert.equal(propertyKind([1, 'a']), null);
   assert.equal(propertyKind('2025-10-01'), 'date');
+});
+
+test('new commands respect shortcuts assigned before the upgrade', () => {
+  const bindings = loadShortcuts({ save: 'Ctrl+;', settings: 'Ctrl+Shift+X' });
+  assert.equal(shortcutOwner(bindings, 'Ctrl+;'), 'save');
+  assert.equal(shortcutOwner(bindings, 'Ctrl+Shift+X'), 'settings');
+  assert.equal(bindings.properties, '');
+  assert.equal(bindings.strikethrough, '');
 });

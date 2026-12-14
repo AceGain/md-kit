@@ -16,6 +16,7 @@ import {
   DocumentTextIcon,
 } from '@heroicons/react/24/outline';
 import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
+import { withShortcut } from '../lib/shortcuts';
 
 interface SearchDialogProps {
   isDark: boolean;
@@ -62,13 +63,14 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
   }, [searchQuery, isSearchOpen, runWorkspaceSearch]);
 
   const commandItems = useMemo(() => {
+    const { shortcuts } = settings;
     const baseCommands = [
-      { id: 'cmd:new', label: '新建 Markdown 文档 (Ctrl+N)', auxiliaryData: { group: '命令' } },
-      { id: 'cmd:open-file', label: '打开本地文件… (Ctrl+O)', auxiliaryData: { group: '命令' } },
-      { id: 'cmd:open-folder', label: '打开工作区文件夹… (Ctrl+Shift+O)', auxiliaryData: { group: '命令' } },
-      { id: 'cmd:save', label: '保存当前文档 (Ctrl+S)', auxiliaryData: { group: '命令' } },
-      { id: 'cmd:save-as', label: '另存为… (Ctrl+Shift+S)', auxiliaryData: { group: '命令' } },
-      { id: 'cmd:search', label: '在工作区中全文搜索 (Ctrl+Shift+F)', auxiliaryData: { group: '命令' } },
+      { id: 'cmd:new', label: withShortcut('新建 Markdown 文档', shortcuts.new), auxiliaryData: { group: '命令' } },
+      { id: 'cmd:open-file', label: withShortcut('打开本地文件…', shortcuts.openFile), auxiliaryData: { group: '命令' } },
+      { id: 'cmd:open-folder', label: withShortcut('打开工作区文件夹…', shortcuts.openFolder), auxiliaryData: { group: '命令' } },
+      { id: 'cmd:save', label: withShortcut('保存当前文档', shortcuts.save), auxiliaryData: { group: '命令' } },
+      { id: 'cmd:save-as', label: withShortcut('另存为…', shortcuts.saveAs), auxiliaryData: { group: '命令' } },
+      { id: 'cmd:search', label: withShortcut('在工作区中全文搜索', shortcuts.search), auxiliaryData: { group: '命令' } },
       {
         id: 'cmd:mode-wysiwyg',
         label: '切换为所见即所得预览模式',
@@ -91,7 +93,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
       },
       ...(settings.markdown.frontmatter && inEditor ? [{
         id: 'cmd:properties',
-        label: '文档属性（YAML Frontmatter）',
+        label: withShortcut('文档属性（YAML Frontmatter）', shortcuts.properties),
         auxiliaryData: { group: '视图' },
       }] : []),
       {
@@ -109,7 +111,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
         label: isDark ? '切换为浅色主题' : '切换为深色主题',
         auxiliaryData: { group: '视图' },
       },
-      { id: 'cmd:settings', label: '打开偏好设置 (Ctrl+,)', auxiliaryData: { group: '系统' } },
+      { id: 'cmd:settings', label: withShortcut('打开偏好设置', shortcuts.settings), auxiliaryData: { group: '系统' } },
       { id: 'cmd:toggle-toolbar', label: settings.showEditorToolbar ? '隐藏编辑工具栏' : '显示编辑工具栏', auxiliaryData: { group: '视图' } },
     ];
 
@@ -131,6 +133,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
     recentFiles,
     viewMode,
     settings.showOutline,
+    settings.shortcuts,
     settings.showEditorToolbar,
     settings.markdown.frontmatter,
     inEditor,

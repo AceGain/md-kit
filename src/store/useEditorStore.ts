@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { diskFormat, diskText } from '../lib/lineEndings.ts';
 import { WELCOME_MARKDOWN } from '../lib/sampleDoc.ts';
+import { DEFAULT_SHORTCUTS, loadShortcuts } from '../lib/shortcuts.ts';
 import {
   copyEntryTo,
   createDirectory,
@@ -84,6 +85,7 @@ function loadStoredSidebarManualWidth(): number | null {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
+  shortcuts: DEFAULT_SHORTCUTS,
   markdown: {
     tables: true,
     taskLists: true,
@@ -121,6 +123,7 @@ function loadStoredSettings(): AppSettings {
       propertyDisplay: ['expanded', 'collapsed', 'hidden'].includes(stored.propertyDisplay)
         ? stored.propertyDisplay
         : typeof showFrontmatter === 'boolean' ? (showFrontmatter ? 'expanded' : 'hidden') : 'collapsed',
+      shortcuts: loadShortcuts(stored.shortcuts),
       markdown: { ...DEFAULT_SETTINGS.markdown, ...stored.markdown },
     };
   } catch {

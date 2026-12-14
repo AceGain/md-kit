@@ -163,7 +163,7 @@ export const TitleBar = memo(function TitleBar({
               variant="ghost"
               size="sm"
               icon={<Icon icon={MagnifyingGlassIcon} size="sm" />}
-              endContent={<Kbd keys="Ctrl+K" />}
+              endContent={settings.shortcuts.palette ? <Kbd keys={settings.shortcuts.palette} /> : undefined}
               onClick={() => setCommandPaletteOpen(true)}
             />
           </HStack>

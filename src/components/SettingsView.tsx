@@ -11,7 +11,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Kbd } from '@astryxdesign/core/Kbd';
+import { ShortcutSettings } from './ShortcutSettings';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
   SIDEBAR_FIXED_DEFAULT_WIDTH,
@@ -57,19 +57,6 @@ const LINE_HEIGHT_OPTIONS = [
   { label: '1.5（紧凑）', value: '1.5' },
   { label: '1.75（舒适）', value: '1.75' },
   { label: '2.0（宽松）', value: '2' },
-];
-
-const SHORTCUTS: { action: string; keys: string }[] = [
-  { action: '命令面板', keys: 'Ctrl+K' },
-  { action: '新建 Markdown 文档', keys: 'Ctrl+N' },
-  { action: '打开本地文件', keys: 'Ctrl+O' },
-  { action: '打开工作区文件夹', keys: 'Ctrl+Shift+O' },
-  { action: '保存当前文档', keys: 'Ctrl+S' },
-  { action: '另存为', keys: 'Ctrl+Shift+S' },
-  { action: '关闭当前标签页', keys: 'Ctrl+W' },
-  { action: '所见即所得 / 源码切换', keys: 'Ctrl+/' },
-  { action: '工作区全文搜索', keys: 'Ctrl+Shift+F' },
-  { action: '打开偏好设置', keys: 'Ctrl+,' },
 ];
 
 const rowPadding: CSSProperties = {
@@ -343,7 +330,7 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="自动保存已关联本地路径的文档"
-                    description="停止输入 1.5 秒后自动写回磁盘（未命名草稿仍需手动 Ctrl+S 指定路径）"
+                    description="停止输入 1.5 秒后自动写回磁盘，未命名草稿仍需手动保存并指定路径。"
                     value={settings.autoSave}
                     onChange={(val) => updateSettings({ autoSave: val })}
                     labelPosition="start"
@@ -451,22 +438,7 @@ export function SettingsView() {
             </VStack>
           )}
 
-          {activeNav === 'shortcuts' && (
-            <VStack gap={6}>
-              <Heading level={2}>快捷键一览</Heading>
-              <VStack gap={0}>
-                {SHORTCUTS.map((item) => (
-                  <VStack key={item.action} gap={0}>
-                    <HStack hAlign="between" vAlign="center" style={rowPadding}>
-                      <Text type="body">{item.action}</Text>
-                      <Kbd keys={item.keys} />
-                    </HStack>
-                    <Divider />
-                  </VStack>
-                ))}
-              </VStack>
-            </VStack>
-          )}
+          {activeNav === 'shortcuts' && <ShortcutSettings />}
         </LayoutContent>
       }
     />

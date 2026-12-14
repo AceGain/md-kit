@@ -12,9 +12,11 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
+import { withShortcut } from '../lib/shortcuts';
 
 export const EditorTabs = memo(function EditorTabs() {
   const tabs = useEditorStore(selectTabLabels);
+  const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const selectTab = useEditorStore((s) => s.selectTab);
   const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
@@ -47,7 +49,7 @@ export const EditorTabs = memo(function EditorTabs() {
                   endContent={
                     <HStack gap={1} vAlign="center">
                       {isDirty && <StatusDot variant="accent" label="未保存" />}
-                      <Tooltip content="关闭标签页 (Ctrl+W)" placement="below">
+                      <Tooltip content={withShortcut('关闭标签页', shortcuts.close)} placement="below">
                         <StackItem
                           role="button"
                           tabIndex={0}
@@ -76,7 +78,7 @@ export const EditorTabs = memo(function EditorTabs() {
         </StackItem>
         <IconButton
           label="新建标签页"
-          tooltip="新建文档 (Ctrl+N)"
+          tooltip={withShortcut('新建文档', shortcuts.new)}
           variant="ghost"
           size="sm"
           icon={<Icon icon={PlusIcon} size="xsm" />}

@@ -84,9 +84,9 @@ const SETTINGS_NAV_ITEMS: {
   },
   {
     key: 'shortcuts',
-    label: '快捷键一览',
+    label: '快捷键',
     icon: CommandLineIcon,
-    keywords: '快捷键 热键 ctrl 命令面板 搜索 保存 源码',
+    keywords: '快捷键 自定义 组合键 热键 按键 绑定 ctrl 命令面板 搜索 保存 源码',
   },
 ];
 
