@@ -5,15 +5,9 @@ use std::path::{Component, Path, PathBuf};
 use tauri::Manager;
 
 mod document_save;
+mod workspace;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileNode {
-    pub path: String,
-    pub name: String,
-    pub is_dir: bool,
-    pub children: Option<Vec<FileNode>>,
-}
+use workspace::{IGNORED_DIRS, is_markdown_file};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,79 +16,6 @@ pub struct SearchHit {
     pub name: String,
     pub line: usize,
     pub snippet: String,
-}
-
-const IGNORED_DIRS: &[&str] = &[
-    ".git",
-    "node_modules",
-    "target",
-    "dist",
-    ".next",
-    ".vscode",
-    ".idea",
-    "__pycache__",
-];
-
-fn is_markdown_file(path: &Path) -> bool {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some(ext) => matches!(
-            ext.to_lowercase().as_str(),
-            "md" | "markdown" | "mdx" | "mdown" | "mkd" | "txt"
-        ),
-        None => false,
-    }
-}
-
-fn scan_dir(dir: &Path, depth: usize) -> Result<Vec<FileNode>, String> {
-    if depth > 8 {
-        return Ok(Vec::new());
-    }
-    let entries = fs::read_dir(dir).map_err(|e| format!("Failed to read dir: {e}"))?;
-    let mut dirs = Vec::new();
-    let mut files = Vec::new();
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-
-        if name.starts_with('.') {
-            continue;
-        }
-
-        if path.is_dir() {
-            if IGNORED_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            let children = scan_dir(&path, depth + 1).unwrap_or_default();
-            dirs.push(FileNode {
-                path: path.to_string_lossy().to_string(),
-                name,
-                is_dir: true,
-                children: Some(children),
-            });
-        } else if is_markdown_file(&path) {
-            files.push(FileNode {
-                path: path.to_string_lossy().to_string(),
-                name,
-                is_dir: false,
-                children: None,
-            });
-        }
-    }
-
-    dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    dirs.extend(files);
-    Ok(dirs)
-}
-
-#[tauri::command]
-fn read_dir_tree(root: String) -> Result<Vec<FileNode>, String> {
-    let path = Path::new(&root);
-    if !path.is_dir() {
-        return Err("Selected path is not a directory".to_string());
-    }
-    scan_dir(path, 0)
 }
 
 #[tauri::command]
@@ -144,6 +65,9 @@ fn create_markdown_file(parent_dir: String, name: String) -> Result<String, Stri
         format!("{clean}.md")
     };
     let target = parent.join(&final_name);
+    if !is_markdown_file(&target) {
+        return Err("新建文档仅支持 .md、.markdown、.mdx、.mdown、.mkd 或 .txt 后缀".into());
+    }
     if target.exists() {
         return Err(format!("文件「{final_name}」已存在"));
     }
@@ -378,8 +302,7 @@ fn normalize_path(path: &Path) -> PathBuf {
 
 #[tauri::command]
 fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, String> {
-    let decoded = src.replace("%20", " ");
-    let trimmed = decoded.trim();
+    let trimmed = src.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
     }
@@ -489,12 +412,13 @@ fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>
         if name.starts_with('.') {
             continue;
         }
-        if path.is_dir() {
+        let Ok(ty) = entry.file_type() else { continue };
+        if ty.is_dir() {
             if IGNORED_DIRS.contains(&name.as_str()) {
                 continue;
             }
             search_dir_recursive(&path, query_lower, hits, depth + 1);
-        } else if is_markdown_file(&path) {
+        } else if ty.is_file() && is_markdown_file(&path) {
             if let Ok(content) = fs::read_to_string(&path) {
                 for (idx, line) in content.lines().enumerate() {
                     if line.to_lowercase().contains(query_lower) {
@@ -545,7 +469,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            read_dir_tree,
+            workspace::read_dir_tree,
+            workspace::open_workspace_attachment,
             read_text_file,
             write_text_file,
             create_markdown_file,

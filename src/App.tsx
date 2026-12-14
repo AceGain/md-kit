@@ -202,10 +202,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   splitScrollSyncRef.current = settings.splitScrollSync;
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
 
-  // Restore persisted workspace folders on startup
+  // Restore workspace folders on startup and rescan when the file filter changes.
   useEffect(() => {
     void loadAllWorkspaces();
-  }, [loadAllWorkspaces]);
+  }, [loadAllWorkspaces, settings.showOtherFiles]);
 
   // Publish active heading ID to Zustand ONLY when it actually changes
   const publishActiveHeading = useCallback(

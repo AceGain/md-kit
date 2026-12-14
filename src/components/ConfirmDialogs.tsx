@@ -479,7 +479,7 @@ export function ConfirmDialogs() {
         title={pendingDeleteEntry?.isDir ? '删除目录？' : '删除文件？'}
         description={
           pendingDeleteEntry
-            ? `确定要永久删除「${pendingDeleteEntry.name}」（${pendingDeleteEntry.path}）吗？此操作无法撤销。`
+            ? `确定要永久删除「${pendingDeleteEntry.name}」（${pendingDeleteEntry.path}）吗？${pendingDeleteEntry.isDir ? '目录下的所有文件和子目录都会被删除，包括文件树中未显示的内容。' : ''}此操作无法撤销。`
             : ''
         }
         cancelLabel="取消"

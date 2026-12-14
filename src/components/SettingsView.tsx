@@ -350,6 +350,18 @@ export function SettingsView() {
                 </VStack>
                 <Divider />
 
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="显示其他文件"
+                    description="工作空间默认只显示 Markdown 和 TXT 文档。开启后也显示图片、PDF 等文件，全文搜索仍只查找文档。"
+                    value={settings.showOtherFiles}
+                    onChange={(showOtherFiles) => updateSettings({ showOtherFiles })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
                 <VStack gap={2} style={rowPadding}>
                   <HStack hAlign="between" vAlign="center" gap={4}>
                     <VStack gap={0.5}>

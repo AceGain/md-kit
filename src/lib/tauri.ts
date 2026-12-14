@@ -2,7 +2,7 @@ import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { FileNode, SearchHit } from '../types/editor';
+import type { DirectoryListing, SearchHit } from '../types/editor';
 
 export function isTauriRuntime(): boolean {
   try {
@@ -51,9 +51,14 @@ export async function saveMarkdownFileDialog(
   return target ?? null;
 }
 
-export async function readDirTree(root: string): Promise<FileNode[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<FileNode[]>('read_dir_tree', { root });
+export async function readDirTree(root: string, showOtherFiles: boolean): Promise<DirectoryListing> {
+  if (!isTauriRuntime()) return { tree: [] };
+  return invoke<DirectoryListing>('read_dir_tree', { root, showOtherFiles });
+}
+
+export async function openWorkspaceAttachment(root: string, path: string): Promise<void> {
+  if (!isTauriRuntime()) throw new Error('请在桌面应用中打开附件');
+  await invoke<void>('open_workspace_attachment', { root, path });
 }
 
 export async function readTextFile(path: string): Promise<string> {
@@ -160,9 +165,15 @@ export async function resolveImageUrl(
     return trimmed;
   }
   try {
+    let localPath = trimmed;
+    try {
+      localPath = trimmed.split('/').map(decodeURIComponent).join('/');
+    } catch {
+      // Existing local paths may contain a literal percent sign.
+    }
     const absPath = await invoke<string>('resolve_asset_path', {
       docPath,
-      src: trimmed,
+      src: localPath,
     });
     if (!absPath) return trimmed;
     return convertFileSrc(absPath);

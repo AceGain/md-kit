@@ -1,14 +1,18 @@
 export interface FileNode {
   path: string;
   name: string;
-  isDir: boolean;
-  children?: FileNode[];
+  kind: 'folder' | 'document' | 'image' | 'media' | 'office' | 'other';
+  children?: DirectoryListing;
 }
 
-export interface WorkspaceFolder {
+export interface DirectoryListing {
+  tree: FileNode[];
+}
+
+export interface WorkspaceFolder extends DirectoryListing {
   path: string;
   name: string;
-  tree: FileNode[];
+  readError?: boolean;
 }
 
 export interface SearchHit {
@@ -81,6 +85,7 @@ export interface AppSettings {
   contentWidth: ContentWidthPreset;
   autoResizeSidebar: boolean;
   showTreeGuides: boolean;
+  showOtherFiles: boolean;
   showFrontmatter: boolean;
   showOutline: boolean;
   showEditorToolbar: boolean;

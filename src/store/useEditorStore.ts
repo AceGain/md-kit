@@ -99,6 +99,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   contentWidth: 'standard',
   autoResizeSidebar: true,
   showTreeGuides: false,
+  showOtherFiles: false,
   showFrontmatter: true,
   showOutline: true,
   showEditorToolbar: true,
@@ -253,6 +254,7 @@ function createWelcomeTab(): DocumentTab {
 
 let tabCounter = 1;
 let searchGeneration = 0;
+const workspaceReads = new Map<string, symbol>();
 const writes = new Map<string, Promise<string | null>>();
 const flushers = new Map<string, Set<() => void>>();
 
@@ -865,41 +867,28 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   loadAllWorkspaces: async () => {
-    const current = get().workspaces;
-    if (current.length === 0) return;
-    const loaded = await Promise.all(
-      current.map(async (ws) => {
-        try {
-          const tree = await readDirTree(ws.path);
-          return { ...ws, tree };
-        } catch {
-          return { ...ws, tree: [] };
-        }
-      }),
-    );
-    set({ workspaces: loaded });
+    await Promise.all(get().workspaces.map((ws) => get().refreshWorkspaceTree(ws.path)));
   },
 
   refreshWorkspaceTree: async (rootPath) => {
-    if (!rootPath) {
-      await get().loadAllWorkspaces();
-      return;
-    }
-    const normTarget = normalizeFsPath(rootPath);
-    try {
-      const tree = await readDirTree(rootPath);
-      set((state) => ({
-        workspaces: state.workspaces.map((ws) =>
-          normalizeFsPath(ws.path) === normTarget ? { ...ws, tree } : ws,
-        ),
-      }));
-    } catch {
-      set((state) => ({
-        workspaces: state.workspaces.map((ws) =>
-          normalizeFsPath(ws.path) === normTarget ? { ...ws, tree: [] } : ws,
-        ),
-      }));
-    }
+    if (!rootPath) return get().loadAllWorkspaces();
+    const key = normalizeFsPath(rootPath);
+    const request = Symbol();
+    workspaceReads.set(key, request);
+    const { showOtherFiles } = get().settings;
+    const listing = await readDirTree(rootPath, showOtherFiles)
+      .then((result) => ({ ...result, readError: false }))
+      .catch(() => ({ tree: [], readError: true }));
+
+    // A newer filter, manual refresh or file operation may have started another scan.
+    if (workspaceReads.get(key) !== request) return;
+    workspaceReads.delete(key);
+    if (get().settings.showOtherFiles !== showOtherFiles) return;
+    set((state) => ({
+      workspaces: state.workspaces.map((ws) =>
+        normalizeFsPath(ws.path) === key ? { ...ws, ...listing } : ws,
+      ),
+    }));
   },
 
   setSearchQuery: (query) => {
