@@ -3,13 +3,8 @@ import { HStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
-import {
-  FolderIcon,
-  LinkIcon,
-  LinkSlashIcon,
-} from '@heroicons/react/24/outline';
+import { FolderIcon } from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
 
 function detectIndentSize(content: string): number {
@@ -46,9 +41,6 @@ export const StatusBar = memo(function StatusBar() {
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const workspaces = useEditorStore((s) => s.workspaces);
   const cursorInfo = useEditorStore((s) => s.cursorInfo);
-  const viewMode = useEditorStore((s) => s.viewMode);
-  const splitScrollSync = useEditorStore((s) => s.settings.splitScrollSync);
-  const updateSettings = useEditorStore((s) => s.updateSettings);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
@@ -61,14 +53,14 @@ export const StatusBar = memo(function StatusBar() {
         totalChars: 0,
         indentSize: 2,
         language: 'Markdown',
-        eolLabel: 'Windows (CRLF)',
+        eolLabel: 'CRLF',
       };
     }
     return {
       totalChars: activeTab.content.length,
       indentSize: detectIndentSize(activeTab.content),
       language: detectLanguage(activeTab.title, activeTab.filePath),
-      eolLabel: activeTab.mixedEol ? '混合换行' : activeTab.eol === '\r' ? 'CR' : activeTab.eol === '\r\n' ? 'Windows (CRLF)' : 'Unix (LF)',
+      eolLabel: activeTab.mixedEol ? '混合换行' : activeTab.eol === '\r' ? 'CR' : activeTab.eol === '\r\n' ? 'CRLF' : 'LF',
     };
   }, [activeTab?.content, activeTab?.title, activeTab?.filePath, activeTab?.eol, activeTab?.mixedEol]);
 
@@ -119,42 +111,13 @@ export const StatusBar = memo(function StatusBar() {
       </HStack>
 
       <HStack gap={2} vAlign="center" style={{ flexShrink: 0 }}>
-        {viewMode === 'split' && (
-          <>
-            <Button
-              className={
-                splitScrollSync
-                  ? 'mdkit-statusbar-toggle is-active'
-                  : 'mdkit-statusbar-toggle'
-              }
-              label={splitScrollSync ? '同步滚动' : '独立滚动'}
-              tooltip={
-                splitScrollSync
-                  ? '当前已开启分屏同步滚动，点击切换为独立滚动'
-                  : '当前为双栏独立滚动，点击开启分屏同步滚动'
-              }
-              variant="ghost"
-              size="sm"
-              aria-pressed={splitScrollSync}
-              icon={
-                <Icon
-                  icon={splitScrollSync ? LinkIcon : LinkSlashIcon}
-                  size="xsm"
-                />
-              }
-              onClick={() =>
-                updateSettings({ splitScrollSync: !splitScrollSync })
-              }
-            />
-            <Divider orientation="vertical" />
-          </>
-        )}
         <Text type="supporting" color="secondary" hasTabularNumbers>
           行 {cursorInfo.line} · 列 {cursorInfo.column}
         </Text>
         <Divider orientation="vertical" />
         <Text type="supporting" color="secondary" hasTabularNumbers>
-          已选择 {cursorInfo.selectedChars} 个字符 · 共 {docMeta.totalChars} 个字符
+          {cursorInfo.selectedChars > 0 && `已选 ${cursorInfo.selectedChars} / `}
+          {docMeta.totalChars} 字符
         </Text>
         <Divider orientation="vertical" />
         <Text type="supporting" color="secondary" hasTabularNumbers>

@@ -548,19 +548,6 @@ body,
   flex-shrink: 0;
 }
 
-.mdkit-statusbar .mdkit-statusbar-toggle {
-  height: 22px;
-  min-height: auto;
-  padding-inline: var(--spacing-1-5, 6px);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-text-secondary);
-}
-
-.mdkit-statusbar .mdkit-statusbar-toggle.is-active {
-  color: var(--color-text-info);
-}
-
 /* Editor tabs: 4px vertical / 8px horizontal padding per tab */
 .mdkit-editor-tabs .mdkit-editor-tab {
   padding-block: var(--spacing-1);
