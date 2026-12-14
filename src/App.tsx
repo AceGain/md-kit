@@ -1221,6 +1221,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       gap={0}
       height="100dvh"
       className="mdkit-shell"
+      onContextMenuCapture={(event) => {
+        const target = event.target;
+        // Keep native clipboard commands on text fields and editable lines.
+        // The editor roots also cover the blank padding beyond the document.
+        if (target instanceof Element && target.matches(':read-write:not(.ProseMirror, .cm-content)')) {
+          return;
+        }
+        event.preventDefault();
+      }}
       data-resizing={isResizingSidebar || isResizingSplit ? 'true' : undefined}>
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">

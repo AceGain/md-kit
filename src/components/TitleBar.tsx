@@ -278,20 +278,12 @@ export const TitleBar = memo(function TitleBar() {
     void windowStartDragging().catch(() => {});
   };
 
-  const handleTitleBarContextMenu = (e: React.MouseEvent<HTMLElement>) => {
-    if (!inTauri) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest(NON_DRAG_SELECTOR)) return;
-    e.preventDefault();
-  };
-
   return (
     <TopNav
       label="md-kit 顶部标题栏"
       className="mdkit-titlebar"
       data-window-focused={isWindowFocused ? 'true' : 'false'}
       onMouseDown={handleTitleBarMouseDown}
-      onContextMenu={handleTitleBarContextMenu}
       startContent={
         <HStack gap={2} vAlign="center">
           <img
