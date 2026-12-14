@@ -453,7 +453,8 @@ body,
 .mdkit-split-preview-scroll {
   padding: var(--spacing-4);
   scrollbar-gutter: stable;
-  contain: layout style;
+  /* Milkdown positions its fixed drop indicator in viewport coordinates. */
+  contain: style;
 }
 
 .mdkit-split-preview-inner {
@@ -695,8 +696,20 @@ body,
   border-top: var(--mdkit-caret-width) solid var(--color-text-primary);
 }
 
+/* Crepe fades the drop line twice and animates its position between blocks. */
+.mdkit-milkdown-host .milkdown .crepe-drop-cursor {
+  background-color: var(--color-accent);
+  opacity: 1;
+  transition: none;
+}
+
 .mdkit-milkdown-host .cm-content {
   caret-color: var(--color-text-primary);
+}
+
+/* CodeMirror keeps its last active line when focus returns to the document. */
+.mdkit-milkdown-host .cm-editor:not(.cm-focused) :is(.cm-activeLine, .cm-activeLineGutter) {
+  background-color: transparent;
 }
 
 .mdkit-milkdown-host .cm-editor .cm-cursor,
