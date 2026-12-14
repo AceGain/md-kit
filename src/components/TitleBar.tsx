@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useId, useState } from 'react';
+import { Fragment, memo, useEffect, useState } from 'react';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -43,55 +43,30 @@ function PanelToggleIcon({
   side: 'left' | 'right';
   isOpen: boolean;
 }) {
-  const clipId = useId();
-  const dividerX = side === 'left' ? 5.75 : 10.25;
-  const clipX = side === 'left' ? 1.75 : 10.25;
-  const clipWidth = 4;
-
   return (
     <svg
       width="16"
       height="16"
-      viewBox="0 0 16 16"
+      viewBox="0 0 24 24"
       fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
       style={{ display: 'block' }}>
-      {isOpen && (
-        <defs>
-          <clipPath id={clipId}>
-            <rect x={clipX} y="2.25" width={clipWidth} height="11.5" rx="1.25" />
-          </clipPath>
-        </defs>
-      )}
-      {isOpen && (
-        <g
-          clipPath={`url(#${clipId})`}
-          stroke="currentColor"
-          strokeWidth="1.15"
-          strokeLinecap="round">
-          <line x1={clipX - 1} y1="1.5" x2={clipX + clipWidth + 1} y2="4.5" />
-          <line x1={clipX - 1} y1="4.5" x2={clipX + clipWidth + 1} y2="7.5" />
-          <line x1={clipX - 1} y1="7.5" x2={clipX + clipWidth + 1} y2="10.5" />
-          <line x1={clipX - 1} y1="10.5" x2={clipX + clipWidth + 1} y2="13.5" />
-        </g>
-      )}
-      <rect
-        x="1.75"
-        y="2.25"
-        width="12.5"
-        height="11.5"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="1.25"
-      />
-      <line
-        x1={dividerX}
-        y1="2.25"
-        x2={dividerX}
-        y2="13.75"
-        stroke="currentColor"
-        strokeWidth="1.25"
-      />
+      <g transform={side === 'right' ? 'translate(24 0) scale(-1 1)' : undefined}>
+        {isOpen && (
+          <path
+            d="M8.25 3.75H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h3.75Z"
+            fill="currentColor"
+            fillOpacity={0.35}
+            stroke="none"
+          />
+        )}
+        <rect x="2.25" y="3.75" width="19.5" height="16.5" rx="2.25" />
+        <path d="M8.25 3.75v16.5" />
+      </g>
     </svg>
   );
 }
@@ -365,7 +340,7 @@ export const TitleBar = memo(function TitleBar() {
               label="命令 / 搜索"
               variant="ghost"
               size="sm"
-              icon={<Icon icon={MagnifyingGlassIcon} size="xsm" />}
+              icon={<Icon icon={MagnifyingGlassIcon} size="sm" />}
               endContent={<Kbd keys="Ctrl+K" />}
               onClick={() => setCommandPaletteOpen(true)}
             />
@@ -421,7 +396,7 @@ export const TitleBar = memo(function TitleBar() {
                   variant={isActive ? 'secondary' : 'ghost'}
                   size="sm"
                   aria-pressed={isActive}
-                  icon={<Icon icon={mode.icon} size="xsm" />}
+                  icon={<Icon icon={mode.icon} size="sm" />}
                   onClick={() => setViewMode(mode.value)}
                 />
               );
@@ -486,7 +461,7 @@ export const TitleBar = memo(function TitleBar() {
                 tooltip="最小化"
                 variant="ghost"
                 size="sm"
-                icon={<Icon icon={MinusIcon} size="xsm" />}
+                icon={<Icon icon={MinusIcon} size="sm" />}
                 onClick={() => void windowMinimize()}
               />
               <IconButton
@@ -497,7 +472,7 @@ export const TitleBar = memo(function TitleBar() {
                 icon={
                   <Icon
                     icon={isMaximized ? Square2StackIcon : StopIcon}
-                    size="xsm"
+                    size="sm"
                   />
                 }
                 onClick={() =>
@@ -510,7 +485,7 @@ export const TitleBar = memo(function TitleBar() {
                 tooltip="关闭"
                 variant="ghost"
                 size="sm"
-                icon={<Icon icon={XMarkIcon} size="xsm" />}
+                icon={<Icon icon={XMarkIcon} size="sm" />}
                 onClick={() => void windowClose()}
               />
             </>
