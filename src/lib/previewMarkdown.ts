@@ -192,43 +192,85 @@ function editContainer(raw: string, before: Node, after: Node, codec: BlockCodec
   return text + raw.slice(start);
 }
 
-// In GFM, a data row occupies exactly one line. Validate the changed
-// rows with the original header and alignment. Unchanged rows share their
-// old nodes and retain their raw bytes. Keep the amount of parse work bounded.
-function editTableRows(raw: string, before: Node, after: Node, codec: BlockCodec) {
-  if (before.childCount !== after.childCount || !before.child(0).eq(after.child(0))) return null;
-  const indices: number[] = [];
-  for (let i = 1; i < before.childCount; i++) {
-    if (before.child(i).eq(after.child(i))) continue;
-    if (indices.length >= 8) return null;
-    indices.push(i);
+// A literal change in a delimited cell cannot change the GFM grammar.
+// Match by column and original spelling. Leave syntax, escapes, empty cells,
+// and formatting changes to the parser, including in otherwise simple batches.
+function editPlainRow(line: string, before: Node, after: Node) {
+  if (line.includes('\\') ||
+      before.childCount !== after.childCount || !before.sameMarkup(after)) return null;
+  const cells = line.split('|');
+  const start = cells[0].trim() ? 0 : 1;
+  const end = start + before.childCount;
+  if (cells.length !== end && !(cells.length === end + 1 && !cells[end].trim())) return null;
+  for (let column = 0; column < before.childCount; column++) {
+    const old = before.child(column);
+    const next = after.child(column);
+    if (old.eq(next)) continue;
+    if (!old.sameMarkup(next) || old.childCount !== 1 || next.childCount !== 1) return null;
+    const a = old.child(0);
+    const b = next.child(0);
+    if (!a.sameMarkup(b) || a.childCount !== 1 || b.childCount !== 1) return null;
+    const from = a.child(0);
+    const to = b.child(0);
+    if (!from.text || !to.text || from.marks.length || to.marks.length ||
+        !from.sameMarkup(to) || !/^[\p{L}\p{N} ]+$/u.test(to.text) || to.text.trim() !== to.text) return null;
+    const raw = cells[start + column];
+    if (raw.trim() !== from.text || !/^[\p{L}\p{N} \t]+$/u.test(raw)) return null;
+    cells[start + column] = raw.replace(from.text, to.text);
   }
-  if (!indices.length) return null;
+  return cells.join('|');
+}
 
+// Parse only the header, separator and rows that need a Markdown parser.
+// A header text change also has to round-trip with the same column metadata.
+function editTableRows(raw: string, before: Node, after: Node, codec: BlockCodec, hasReferences: boolean) {
+  if (before.childCount !== after.childCount) return null;
   const lines = raw.split('\n');
   if (lines.length !== before.childCount + 1) return null;
-  const rows = indices.map(i => lines[i + 1]);
-  // Retain a leading pipe, so edits cannot introduce a block boundary.
-  if (!rows.every(row => row.startsWith('|'))) return null;
-  const head = lines[0] + '\n' + lines[1] + '\n';
-  const compact = head + rows.join('\n');
+  const indices = [0];
+  const rows = [lines[0], lines[1]];
+  const firstRow = lines[2];
+  for (let i = 1; i < before.childCount; i++) {
+    const old = before.child(i);
+    const next = after.child(i);
+    if (old.eq(next)) continue;
+    const line = lines[i + 1];
+    const literal = editPlainRow(line, old, next);
+    if (literal != null) {
+      lines[i + 1] = literal;
+      continue;
+    }
+    if (!line.startsWith('|')) return null;
+    indices.push(i);
+    rows.push(line);
+  }
+  if (indices.length === 1) {
+    if (before.child(0).eq(after.child(0))) return lines.join('\n');
+    // Milkdown adds an empty row when parsing just the header and delimiter.
+    // Keep an actual row in the sample, using its spelling before this edit.
+    if (before.childCount < 2) return null;
+    indices.push(1);
+    rows.push(firstRow);
+  }
+
+  const compact = rows.join('\n');
   const sample = codec.parse(compact);
   const table = sample.firstChild;
   if (sample.childCount !== 1 || !table || !table.sameMarkup(before) ||
-      table.childCount !== indices.length + 1 || !table.child(0).eq(before.child(0))) return null;
-  let content = table.content;
+      table.childCount !== indices.length) return null;
   for (const [j, i] of indices.entries()) {
-    if (!table.child(j + 1).eq(before.child(i))) return null;
-    content = content.replaceChild(j + 1, after.child(i));
+    if (!table.child(j).eq(before.child(i))) return null;
   }
-  const target = table.copy(content);
+  const target = table.type.create(table.attrs, indices.map(i => after.child(i)), table.marks);
   const candidate = editContainer(compact, table, target, codec);
-  if (!candidate?.startsWith(head)) return null;
-  const updated = candidate.slice(head.length).split('\n');
-  if (updated.length !== indices.length || !updated.every(row => row.startsWith('|'))) return null;
+  if (!candidate || (hasReferences && candidate.includes('['))) return null;
+  const updated = candidate.split('\n');
+  if (updated.length !== rows.length || updated[1] !== lines[1] ||
+      !updated.slice(2).every(row => row.startsWith('|'))) return null;
   const parsed = codec.parse(candidate);
   if (parsed.childCount !== 1 || !target.eq(parsed.child(0))) return null;
-  indices.forEach((i, j) => { lines[i + 1] = updated[j]; });
+  lines[0] = updated[0];
+  for (let j = 1; j < indices.length; j++) lines[indices[j] + 1] = updated[j + 1];
   return lines.join('\n');
 }
 
@@ -293,7 +335,10 @@ export function patchPreviewBlock(
   }
 
   const { from, to } = block;
-  if ((from > 0 && markdown.slice(from - 2, from) !== '\n\n') ||
+  // A single initial blank line is common after removing YAML frontmatter.
+  // It separates the first block from the start of the body, not another block.
+  const leadingBlank = from === 1 && markdown[0] === '\n';
+  if ((from > 0 && !leadingBlank && markdown.slice(from - 2, from) !== '\n\n') ||
       (to < markdown.length && !markdown.startsWith('\n\n', to) && markdown.slice(to) !== '\n')) {
     return null;
   }
@@ -306,8 +351,8 @@ export function patchPreviewBlock(
         old.type.name === 'table')) {
       const updated = old.type.name === 'code_block'
         ? editLiteralCode(raw, old, node)
-        : editTableRows(raw, old, node, codec);
-      if (updated != null && (old.type.name === 'code_block' || !detached.length || !updated.includes('['))) {
+        : editTableRows(raw, old, node, codec, detached.length > 0);
+      if (updated != null) {
         return replaceSourceBlock(source, index, node, markdown.slice(0, from) + updated + markdown.slice(to));
       }
     }

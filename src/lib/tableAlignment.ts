@@ -1,6 +1,7 @@
 import { editorStateOptionsCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { keepTableAlignPlugin } from '@milkdown/kit/preset/gfm';
+import type { Node } from '@milkdown/kit/prose/model';
 import { Plugin, type Transaction } from '@milkdown/kit/prose/state';
 import { ReplaceStep } from '@milkdown/kit/prose/transform';
 
@@ -17,6 +18,29 @@ function textOnly(tr: Transaction) {
   });
 }
 
+// Rectangular pastes may replace entire cells or rows. If their positions,
+// types and attributes are unchanged, the column alignment is already valid.
+function sameTableLayout(before: Node, after: Node) {
+  if (before.childCount !== after.childCount) return false;
+  for (let i = 0; i < before.childCount; i++) {
+    const table = before.child(i);
+    const next = after.child(i);
+    if (table === next) continue;
+    if (table.type.name !== 'table' || !table.sameMarkup(next) ||
+        table.childCount !== next.childCount) return false;
+    for (let row = 0; row < table.childCount; row++) {
+      const a = table.child(row);
+      const b = next.child(row);
+      if (a === b) continue;
+      if (!a.sameMarkup(b) || a.childCount !== b.childCount) return false;
+      for (let col = 0; col < a.childCount; col++) {
+        if (!a.child(col).sameMarkup(b.child(col))) return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function configureTableAlignment(ctx: Ctx) {
   ctx.update(editorStateOptionsCtx, previous => options => {
     const state = previous(options);
@@ -30,7 +54,8 @@ export function configureTableAlignment(ctx: Ctx) {
       return new Plugin({
         ...plugin.spec,
         appendTransaction(transactions, before, after) {
-          if (before.doc === after.doc || transactions.every(textOnly)) return null;
+          if (before.doc === after.doc || transactions.every(textOnly) ||
+              sameTableLayout(before.doc, after.doc)) return null;
           return append.call(this, transactions, before, after);
         },
       });
