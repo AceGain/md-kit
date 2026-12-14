@@ -103,7 +103,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoResizeSidebar: true,
   showTreeGuides: false,
   showOtherFiles: false,
-  propertyDisplay: 'collapsed',
   showOutline: true,
   showEditorToolbar: true,
   showSourceLineNumbers: true,
@@ -117,13 +116,11 @@ function loadStoredSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    const { showFrontmatter, ...stored } = JSON.parse(raw);
+    // Ignore legacy preview bar preferences when loading existing settings.
+    const { showFrontmatter: _show, propertyDisplay: _display, ...stored } = JSON.parse(raw);
     return {
       ...DEFAULT_SETTINGS,
       ...stored,
-      propertyDisplay: ['expanded', 'collapsed', 'hidden'].includes(stored.propertyDisplay)
-        ? stored.propertyDisplay
-        : typeof showFrontmatter === 'boolean' ? (showFrontmatter ? 'expanded' : 'hidden') : 'collapsed',
       shortcuts: loadShortcuts(stored.shortcuts),
       markdown: { ...DEFAULT_SETTINGS.markdown, ...stored.markdown },
     };

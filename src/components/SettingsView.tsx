@@ -194,25 +194,6 @@ export function SettingsView() {
                 <Divider />
                 <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
                   <VStack gap={0.5}>
-                    <Text type="body" weight="semibold">文档属性显示方式</Text>
-                    <Text type="supporting" color="secondary">
-                      {settings.markdown.frontmatter ? '控制已有 YAML 属性在预览和分屏文档顶部的显示方式' : '请先启用 YAML Frontmatter 扩展'}
-                    </Text>
-                  </VStack>
-                  <Selector label="文档属性显示方式" isLabelHidden isDisabled={!settings.markdown.frontmatter}
-                    value={settings.propertyDisplay}
-                    onChange={(value) => {
-                      if (value === 'expanded' || value === 'collapsed' || value === 'hidden') updateSettings({ propertyDisplay: value });
-                    }}
-                    options={[
-                      { value: 'expanded', label: '展开' },
-                      { value: 'collapsed', label: '折叠（推荐）' },
-                      { value: 'hidden', label: '隐藏' },
-                    ]} />
-                </HStack>
-                <Divider />
-                <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
-                  <VStack gap={0.5}>
                     <Text type="body" weight="semibold">
                       正文字号
                     </Text>

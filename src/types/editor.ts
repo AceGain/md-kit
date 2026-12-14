@@ -90,7 +90,6 @@ export interface AppSettings {
   autoResizeSidebar: boolean;
   showTreeGuides: boolean;
   showOtherFiles: boolean;
-  propertyDisplay: 'expanded' | 'collapsed' | 'hidden';
   showOutline: boolean;
   showEditorToolbar: boolean;
   showSourceLineNumbers: boolean;

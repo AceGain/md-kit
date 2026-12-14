@@ -66,7 +66,7 @@ import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { getEditorActionTarget } from './lib/editorActions';
-import { DocumentProperties, FrontmatterBar, type PropertyRequest } from './components/FrontmatterBar';
+import { DocumentProperties, type PropertyRequest } from './components/DocumentProperties';
 import { MilkdownEditor } from './components/MilkdownEditor';
 import {
   SourceEditor,
@@ -194,7 +194,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const [propertyRequest, setPropertyRequest] = useState<PropertyRequest | null>(null);
   const { frontmatter } = settings.markdown;
-  const showFrontmatter = frontmatter && settings.propertyDisplay !== 'hidden';
   const parsedDoc = useMemo(
     () => (activeTab ? parseFrontmatter(activeTab.content, frontmatter) : null),
     [activeTab?.content, frontmatter],
@@ -485,7 +484,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     viewMode,
     hasOpenDocument,
     effectiveHeadings,
-    showFrontmatter,
     settings.fontSize,
     settings.lineHeight,
     settings.contentWidth,
@@ -608,7 +606,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     sourceScrollEl,
     splitPreviewScrollEl,
     hasOpenDocument,
-    showFrontmatter,
     settings.fontSize,
     settings.lineHeight,
     splitRatio,
@@ -934,20 +931,16 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     setPropertyRequest(null);
   }, [activeTabId, frontmatter, activeView]);
 
-  function openProperties(edit?: PropertyRequest['edit']) {
+  function openProperties() {
     if (!activeTabId || !frontmatter) return;
     flushEditors(activeTabId);
-    setPropertyRequest({ tabId: activeTabId, edit });
+    setPropertyRequest({ tabId: activeTabId });
   }
   const properties = frontmatter && activeTab && parsedDoc ? (
     <DocumentProperties key={activeTab.id} parsed={parsedDoc} tabId={activeTab.id}
       request={propertyRequest?.tabId === activeTab.id ? propertyRequest : null}
       setRequest={setPropertyRequest} />
   ) : null;
-  const propertyBar = showFrontmatter && parsedDoc?.hasFrontmatter && activeTab && (
-    <FrontmatterBar key={activeTab.id + settings.propertyDisplay} parsed={parsedDoc}
-      open={openProperties} expanded={settings.propertyDisplay === 'expanded'} />
-  );
 
   const handleSaveShortcut = useCallback(
     (saveAs = false) => {
@@ -988,7 +981,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     if (event.repeat) return;
     const commands: Record<ShortcutId, () => void> = {
       palette: () => setCommandPaletteOpen(true),
-      properties: () => openProperties(),
+      properties: openProperties,
       bold: () => getEditorActionTarget(activeTabId, viewMode)?.run('bold'),
       italic: () => getEditorActionTarget(activeTabId, viewMode)?.run('italic'),
       strikethrough: () => getEditorActionTarget(activeTabId, viewMode)?.run('strikethrough'),
@@ -1267,7 +1260,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                     {settings.showEditorToolbar && (
                       <EditorToolbar
                         canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
-                        onProperties={() => openProperties()}
+                        onProperties={openProperties}
                       />
                     )}
                     {properties}
@@ -1376,7 +1369,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             activeSplitPaneRef.current = 'preview';
                           }}>
                           <VStack gap={4} className="mdkit-split-preview-inner">
-                            {propertyBar}
                             <MilkdownEditor
                               key={activeTab.id}
                               bodyMarkdown={parsedDoc.body}
@@ -1410,7 +1402,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                       </VStack>
                     ) : (
                       <VStack gap={4} style={editorCanvasStyle}>
-                        {propertyBar}
                         <MilkdownEditor
                           key={activeTab.id}
                           bodyMarkdown={parsedDoc.body}
@@ -1451,7 +1442,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       </HStack>
 
       {/* Layer 2: 上层浮层与临时反馈 (Dialog / CommandPalette / Toast) */}
-      <SearchDialog isDark={isDark} onProperties={() => openProperties()} />
+      <SearchDialog isDark={isDark} onProperties={openProperties} />
       <ConfirmDialogs />
     </VStack>
   );

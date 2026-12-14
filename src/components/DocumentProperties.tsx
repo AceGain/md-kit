@@ -12,7 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import {
-  CalendarDays, ChevronDown, ChevronRight, CircleAlert, Code,
+  CalendarDays, CircleAlert, Code,
   Hash, List, Pencil, Plus, ToggleLeft, Trash2, Type,
 } from 'lucide-react';
 import {
@@ -74,24 +74,6 @@ function PropertyList({ parsed, open }: ListProps) {
         <Button label="添加属性" icon={<Icon icon={Plus} size="sm" />} size="sm" variant="ghost"
           onClick={() => open({ field: { name: '', input: '', kind: 'text' } })} />
       </HStack>
-    </VStack>
-  );
-}
-
-export function FrontmatterBar({ parsed, open, expanded }: ListProps & { expanded: boolean }) {
-  const [visible, setVisible] = useState(expanded);
-  if (!parsed.hasFrontmatter) return null;
-  return (
-    <VStack gap={2}>
-      <HStack vAlign="center" gap={1}>
-        <Button label={parsed.parseError ? '文档属性' : '文档属性（' + Object.keys(parsed.data).length + '）'}
-          variant="ghost" size="sm" aria-expanded={visible}
-          icon={<Icon icon={visible ? ChevronDown : ChevronRight} size="sm" />}
-          onClick={() => setVisible(!visible)} />
-        {parsed.parseError && <Icon icon={CircleAlert} color="error" size="sm" />}
-      </HStack>
-      {visible && <PropertyList parsed={parsed} open={open} />}
-      <Divider />
     </VStack>
   );
 }
