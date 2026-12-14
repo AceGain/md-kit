@@ -921,6 +921,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   setSearchQuery: (query) => {
+    if (query === get().searchQuery) return;
     searchGeneration++;
     set({ searchQuery: query, searchHits: [], isSearching: Boolean(query.trim()) });
   },
@@ -935,40 +936,46 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
     set({ isSearching: true });
     try {
+      const needle = query.trim().toLowerCase();
+      flushEditors(get().activeTabId);
+      const inScope = ({ filePath }: DocumentTab) => !workspaces.length ||
+        (filePath !== null && workspaces.some(ws => isSameOrInsidePath(filePath, ws.path)));
+      const excluded = get().tabs.filter(inScope).flatMap(tab => tab.filePath ? [tab.filePath] : []);
+      // Exclude open documents before the backend applies its result limit.
+      const results = await Promise.all(workspaces.map(ws =>
+        searchWorkspaceFiles(ws.path, query, excluded).catch(() => [] as SearchHit[])));
+      if (generation !== searchGeneration) return;
+      // The editor can change while the native directory scan is pending.
+      flushEditors(get().activeTabId);
+      const open = get().tabs.filter(inScope);
       const hits: SearchHit[] = [];
-      if (workspaces.length > 0) {
-        const results = await Promise.all(
-          workspaces.map((ws) =>
-            searchWorkspaceFiles(ws.path, query).catch(() => [] as SearchHit[]),
-          ),
-        );
-        const seen = new Set<string>();
-        for (const group of results) {
-          for (const hit of group) {
-            const key = `${hit.path}:${hit.line}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              hits.push(hit);
-            }
+      const seen = new Set<string>();
+      const add = (hit: SearchHit) => {
+        const key = normalizeFsPath(hit.path) + ':' + hit.line;
+        if (seen.has(key)) return;
+        seen.add(key);
+        hits.push(hit);
+      };
+      for (const tab of open) {
+        const path = tab.filePath ?? tab.id;
+        let line = 0;
+        for (const text of tab.content.split('\n')) {
+          line++;
+          if (text.toLowerCase().includes(needle)) {
+            add({ path, name: tab.title, line, snippet: text.trim().slice(0, 120) });
+            if (hits.length === 100) break;
           }
         }
-      } else {
-        const qLower = query.toLowerCase();
-        for (const tab of get().tabs) {
-          tab.content.split(/\r?\n/).forEach((line, idx) => {
-            if (line.toLowerCase().includes(qLower)) {
-              hits.push({
-                path: tab.filePath ?? tab.id,
-                name: tab.title,
-                line: idx + 1,
-                snippet: line.trim().slice(0, 120),
-              });
-            }
-          });
+        if (hits.length === 100) break;
+      }
+      const paths = new Set(open.map(tab => normalizeFsPath(tab.filePath ?? tab.id)));
+      for (const group of results) {
+        for (const hit of group) {
+          if (hits.length === 100) break;
+          if (!paths.has(normalizeFsPath(hit.path))) add(hit);
         }
       }
-      if (generation !== searchGeneration) return;
-      set({ searchHits: hits.slice(0, 100), isSearching: false });
+      set({ searchHits: hits, isSearching: false });
     } catch {
       if (generation !== searchGeneration) return;
       set({ searchHits: [], isSearching: false });

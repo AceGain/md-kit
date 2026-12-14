@@ -3,6 +3,9 @@ use std::fs;
 use std::path::Path;
 use tauri_plugin_opener::OpenerExt;
 
+// Bound recursion for directory scans and the nested IPC response.
+pub(super) const MAX_DEPTH: usize = 32;
+
 pub(super) const IGNORED_DIRS: &[&str] = &[
     ".git",
     "node_modules",
@@ -63,12 +66,14 @@ struct FileNode {
 
 #[derive(Default, Serialize)]
 pub(super) struct DirectoryListing {
+    truncated: bool,
     tree: Vec<FileNode>,
 }
 
 fn scan_dir(dir: &Path, depth: usize, show_other_files: bool) -> Result<DirectoryListing, String> {
     let mut listing = DirectoryListing::default();
-    if depth > 8 {
+    if depth > MAX_DEPTH {
+        listing.truncated = true;
         return Ok(listing);
     }
     let entries = fs::read_dir(dir).map_err(|e| format!("无法读取目录：{e}"))?;
@@ -83,8 +88,13 @@ fn scan_dir(dir: &Path, depth: usize, show_other_files: bool) -> Result<Director
             if IGNORED_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            let listing = scan_dir(&path, depth + 1, show_other_files).unwrap_or_default();
-            (EntryKind::Folder, Some(listing))
+            let children =
+                scan_dir(&path, depth + 1, show_other_files).unwrap_or_else(|_| DirectoryListing {
+                    truncated: true,
+                    tree: vec![],
+                });
+            listing.truncated |= children.truncated;
+            (EntryKind::Folder, Some(children))
         } else if ty.is_file() {
             let kind = file_kind(&path);
             if !show_other_files && kind != EntryKind::Document {

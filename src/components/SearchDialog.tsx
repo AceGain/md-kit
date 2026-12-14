@@ -15,7 +15,8 @@ import {
   MagnifyingGlassIcon,
   DocumentTextIcon,
 } from '@heroicons/react/24/outline';
-import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
+import { flushEditors, selectTabLabels, useEditorStore } from '../store/useEditorStore';
+import { normalizeFsPath } from '../lib/workspaceFiles';
 import { withShortcut } from '../lib/shortcuts';
 
 interface SearchDialogProps {
@@ -187,8 +188,18 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
       const existing = tabs.find((t) => t.id === hitPath || t.filePath === hitPath);
       if (existing) selectTab(existing.id);
       else await openFileByPath(hitPath);
-      const { activeTabId, viewMode } = useEditorStore.getState();
-      if (!activeTabId) return;
+      flushEditors(useEditorStore.getState().activeTabId);
+      const { activeTabId, viewMode, tabs: currentTabs, searchQuery: currentQuery, isSearchOpen } = useEditorStore.getState();
+      if (!activeTabId || !isSearchOpen || currentQuery !== searchQuery) return;
+      const active = currentTabs.find(tab => tab.id === activeTabId);
+      if (!active || (active.id !== hitPath &&
+          (!active.filePath || normalizeFsPath(active.filePath) !== normalizeFsPath(hitPath)))) return;
+      const text = active.content.split('\n')[line - 1];
+      if (!text?.toLowerCase().includes(searchQuery.trim().toLowerCase())) {
+        showToast({ body: '文档已变化，正在刷新搜索结果' });
+        await runWorkspaceSearch(searchQuery);
+        return;
+      }
       // Line numbers refer to raw Markdown, including YAML and fenced code.
       if (viewMode === 'wysiwyg') setViewMode('source');
       useEditorStore.setState({ searchTarget: { tabId: activeTabId, line } });
@@ -224,7 +235,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
             <HStack hAlign="between" vAlign="center">
               <Text type="supporting" color="secondary">
                 {workspaces.length > 0
-                  ? `范围：${workspaces.map((w) => w.name).join('、')}`
+                  ? `范围：${workspaces.map(w => w.name).join('、')}${workspaces.some(w => w.truncated) ? '（部分目录过深或无法读取）' : ''}`
                   : '提示：打开本地文件夹可对整个目录执行 Rust 全文检索'}
               </Text>
               {searchQuery.trim() && (

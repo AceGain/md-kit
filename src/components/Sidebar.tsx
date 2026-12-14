@@ -543,7 +543,7 @@ export const Sidebar = memo(function Sidebar() {
     return orderedWorkspaces.map((ws) => ({
       id: `ws:${ws.path}`,
       label: <Text maxLines={1}>{ws.name}</Text>,
-      description: ws.readError ? '无法读取目录' : undefined,
+      description: ws.readError ? '无法读取目录' : ws.truncated ? '部分目录过深或无法读取' : undefined,
       startContent: <Icon icon={FolderIcon} size="xsm" />,
       isExpanded: false,
       endContent: (

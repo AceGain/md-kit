@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -7,7 +8,7 @@ use tauri::Manager;
 mod document_save;
 mod workspace;
 
-use workspace::{IGNORED_DIRS, is_markdown_file};
+use workspace::{IGNORED_DIRS, MAX_DEPTH, is_markdown_file};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -499,8 +500,27 @@ mod tests {
     }
 }
 
+fn search_key(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/").to_lowercase()
+    } else {
+        path.into_owned()
+    }
+}
+
 fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>, depth: usize) {
-    if depth > 8 || hits.len() >= 100 {
+    search_dir_excluding(dir, query_lower, hits, depth, &HashSet::new());
+}
+
+fn search_dir_excluding(
+    dir: &Path,
+    query_lower: &str,
+    hits: &mut Vec<SearchHit>,
+    depth: usize,
+    excluded: &HashSet<String>,
+) {
+    if depth > MAX_DEPTH || hits.len() >= 100 {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -520,21 +540,33 @@ fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>
             if IGNORED_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            search_dir_recursive(&path, query_lower, hits, depth + 1);
+            search_dir_excluding(&path, query_lower, hits, depth + 1, excluded);
         } else if ty.is_file() && is_markdown_file(&path) {
-            if let Ok(content) = fs::read_to_string(&path) {
-                for (idx, line) in content.lines().enumerate() {
-                    if line.to_lowercase().contains(query_lower) {
-                        let snippet: String = line.trim().chars().take(120).collect();
-                        hits.push(SearchHit {
-                            path: path.to_string_lossy().to_string(),
-                            name: name.clone(),
-                            line: idx + 1,
-                            snippet,
-                        });
-                        if hits.len() >= 100 {
-                            return;
-                        }
+            if !excluded.is_empty() && excluded.contains(&search_key(&path)) {
+                continue;
+            }
+            let Ok(content) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let text = content.strip_prefix('\u{feff}').unwrap_or(&content);
+            let normalized;
+            let text = if text.contains('\r') {
+                normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+                &normalized
+            } else {
+                text
+            };
+            for (idx, line) in text.lines().enumerate() {
+                if line.to_lowercase().contains(query_lower) {
+                    let snippet: String = line.trim().chars().take(120).collect();
+                    hits.push(SearchHit {
+                        path: path.to_string_lossy().to_string(),
+                        name: name.clone(),
+                        line: idx + 1,
+                        snippet,
+                    });
+                    if hits.len() >= 100 {
+                        return;
                     }
                 }
             }
@@ -543,13 +575,23 @@ fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>
 }
 
 #[tauri::command]
-fn search_workspace(root: String, query: String) -> Result<Vec<SearchHit>, String> {
+fn search_workspace(
+    root: String,
+    query: String,
+    exclude: Option<Vec<String>>,
+) -> Result<Vec<SearchHit>, String> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Ok(Vec::new());
     }
     let mut hits = Vec::new();
-    search_dir_recursive(Path::new(&root), &q, &mut hits, 0);
+    let root = Path::new(&root);
+    if let Some(paths) = exclude.filter(|paths| !paths.is_empty()) {
+        let excluded = paths.iter().map(|p| search_key(Path::new(p))).collect();
+        search_dir_excluding(root, &q, &mut hits, 0, &excluded);
+    } else {
+        search_dir_recursive(root, &q, &mut hits, 0);
+    }
     Ok(hits)
 }
 

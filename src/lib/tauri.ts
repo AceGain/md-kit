@@ -140,9 +140,10 @@ export async function moveEntryTo(
 export async function searchWorkspaceFiles(
   root: string,
   query: string,
+  exclude: string[] = [],
 ): Promise<SearchHit[]> {
   if (!isTauriRuntime()) return [];
-  return invoke<SearchHit[]>('search_workspace', { root, query });
+  return invoke<SearchHit[]>('search_workspace', { root, query, exclude });
 }
 
 export async function resolveImageUrl(

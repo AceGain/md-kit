@@ -8,6 +8,7 @@ export interface FileNode {
 }
 
 export interface DirectoryListing {
+  truncated?: boolean;
   tree: FileNode[];
 }
 
