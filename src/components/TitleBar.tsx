@@ -201,11 +201,11 @@ export const TitleBar = memo(function TitleBar() {
             label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
             onClick: () => updateSettings({ showOutline: !settings.showOutline }),
           },
-          {
+          ...(settings.markdown.frontmatter ? [{
             label: settings.showFrontmatter ? '隐藏 YAML 属性栏' : '显示 YAML 属性栏',
             onClick: () =>
               updateSettings({ showFrontmatter: !settings.showFrontmatter }),
-          },
+          }] : []),
           {
             label: settings.showSourceLineNumbers ? '隐藏源码行号' : '显示源码行号',
             onClick: () =>

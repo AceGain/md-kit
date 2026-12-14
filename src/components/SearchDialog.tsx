@@ -87,11 +87,11 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
         label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
         auxiliaryData: { group: '视图' },
       },
-      {
+      ...(settings.markdown.frontmatter ? [{
         id: 'cmd:toggle-frontmatter',
         label: settings.showFrontmatter ? '隐藏 YAML Frontmatter 面板' : '显示 YAML Frontmatter 面板',
         auxiliaryData: { group: '视图' },
-      },
+      }] : []),
       {
         id: 'cmd:toggle-line-numbers',
         label: settings.showSourceLineNumbers ? '隐藏源码行号' : '显示源码行号',
@@ -128,6 +128,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark }: SearchDialogP
     recentFiles,
     viewMode,
     settings.showOutline,
+    settings.markdown.frontmatter,
     settings.showFrontmatter,
     settings.showSourceLineNumbers,
     settings.splitScrollSync,

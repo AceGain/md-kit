@@ -13,7 +13,7 @@ export interface ParsedFrontmatter {
 const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const EMPTY_FRONTMATTER_REGEX = /^---\r?\n---(?:\r?\n|$)/;
 
-export function parseFrontmatter(markdown: string): ParsedFrontmatter {
+export function parseFrontmatter(markdown: string, readValues = true): ParsedFrontmatter {
   if (EMPTY_FRONTMATTER_REGEX.test(markdown)) {
     const match = markdown.match(EMPTY_FRONTMATTER_REGEX)!;
     return {
@@ -38,6 +38,8 @@ export function parseFrontmatter(markdown: string): ParsedFrontmatter {
 
   const rawYaml = match[1];
   const body = markdown.slice(match[0].length);
+  // Keep the header outside the editable body even when YAML is disabled.
+  if (!readValues) return { hasFrontmatter: true, rawYaml, data: {}, body, parseError: null };
 
   try {
     const doc = readProperties(rawYaml);

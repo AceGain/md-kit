@@ -10,15 +10,14 @@ import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/pre
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { configureTableAlignment } from '../lib/tableAlignment';
-import { configurePastedHtml } from '../lib/pastedHtml';
+import { configureMarkdownExtensions } from '../lib/markdownExtensions';
 import { renderMermaidDiagram } from '../lib/mermaidRenderer';
 import {
   openExternalLink,
   resolveImageUrl,
   saveUploadedImage,
 } from '../lib/tauri';
-import type { CursorInfo } from '../types/editor';
+import type { CursorInfo, MarkdownExtensions } from '../types/editor';
 
 // An isolated paragraph cannot change its neighbors. Use Milkdown's own source
 // positions and parser, falling back to the full parser for structural changes.
@@ -169,7 +168,11 @@ interface MilkdownEditorProps {
 // the first layout effect forces layout before the editor has any content.
 const usedScrollers = new WeakSet<HTMLElement>();
 
-function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeof useToast>) {
+function createSession(
+  initial: MilkdownEditorProps,
+  showToast: ReturnType<typeof useToast>,
+  extensions: MarkdownExtensions,
+) {
   const root = document.createElement('section');
   let props = initial;
   let attached = false;
@@ -199,6 +202,7 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
     defaultValue: body,
     preserveSource: true,
     features: {
+      // LaTeX and Mermaid use the code block view even without syntax colors.
       [Crepe.Feature.CodeMirror]: true,
       [Crepe.Feature.ListItem]: true,
       [Crepe.Feature.LinkTooltip]: true,
@@ -207,17 +211,18 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
       [Crepe.Feature.BlockEdit]: true,
       [Crepe.Feature.Toolbar]: true,
       [Crepe.Feature.Placeholder]: true,
-      [Crepe.Feature.Table]: true,
-      [Crepe.Feature.Latex]: true,
+      [Crepe.Feature.Table]: extensions.tables,
+      [Crepe.Feature.Latex]: extensions.math,
     },
     featureConfigs: {
       [Crepe.Feature.BlockEdit]: {
+        listGroup: extensions.taskLists ? undefined : { taskList: null },
         blockHandle: {
           getOffset: () => 8,
         },
       },
       [Crepe.Feature.Placeholder]: {
-        text: '开始写作，或输入 / 插入标题、表格、代码块、公式、Mermaid 图表…',
+        text: '开始写作，或输入 / 查看可插入的内容',
         mode: 'block',
       },
       [Crepe.Feature.Latex]: {
@@ -226,7 +231,7 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
         },
       },
       [Crepe.Feature.CodeMirror]: {
-        languages,
+        languages: extensions.codeHighlight ? languages : [],
         theme: props.isDark ? oneDark : [],
         copyText: '复制',
         searchPlaceholder: '搜索编程语言…',
@@ -236,7 +241,7 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
         previewOnlyByDefault: true,
         previewToggleText: (previewOnly) => (previewOnly ? '编辑源码' : '隐藏源码'),
         renderPreview: (language, content, applyPreview) => {
-          if (language.toLowerCase() === 'mermaid') {
+          if (extensions.mermaid && language.toLowerCase() === 'mermaid') {
             if (!content.trim()) {
               return '<p class="mdkit-mermaid-empty">输入 Mermaid 语法以实时预览图表</p>';
             }
@@ -260,9 +265,6 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
       },
     },
   });
-
-  crepe.editor.config(configureTableAlignment);
-  crepe.editor.config(configurePastedHtml);
 
   function serializeEdit(before: ProseNode) {
     return crepe.editor.action((ctx) => {
@@ -346,11 +348,13 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
     }
   }
 
-  const created = crepe.create().then(() => {
+  const created = (async () => {
+    await configureMarkdownExtensions(crepe.editor, extensions);
+    await crepe.create();
     ready = true;
     sync(props);
     requestAnimationFrame(layout);
-  });
+  })();
 
   function attach(host: HTMLElement) {
     attached = true;
@@ -386,12 +390,21 @@ function createSession(initial: MilkdownEditorProps, showToast: ReturnType<typeo
     };
   }
 
-  return { attach, sync, destroy: () => created.then(() => crepe.destroy()) };
+  return { extensions, attach, sync, destroy: () => created.then(() => crepe.destroy()) };
 }
 
 // Keep the ProseMirror selection, history and schema together. Inactive views
 // are detached from the document and released when their tab is closed.
 const sessions = new Map<string, ReturnType<typeof createSession>>();
+
+// YAML lives outside ProseMirror. Toggling its property bar or reverting
+// settings before returning to a tab should retain that tab's undo history.
+function samePreviewFeatures(a: MarkdownExtensions, b: MarkdownExtensions) {
+  return a === b || (a.tables === b.tables && a.taskLists === b.taskLists &&
+    a.math === b.math && a.mermaid === b.mermaid &&
+    a.codeHighlight === b.codeHighlight && a.relativeImages === b.relativeImages);
+}
+
 useEditorStore.subscribe(({ tabs }, prev) => {
   if (tabs.length >= prev.tabs.length) return;
   for (const [id, session] of sessions) {
@@ -404,11 +417,17 @@ useEditorStore.subscribe(({ tabs }, prev) => {
 export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditorProps) {
   const host = useRef<HTMLElement | null>(null);
   const showToast = useToast();
+  const extensions = useEditorStore((s) => s.settings.markdown);
   useLayoutEffect(() => {
-    const session = sessions.get(props.docKey) ?? createSession(props, showToast);
-    sessions.set(props.docKey, session);
+    // Detached tabs can still have a parser built with the old settings.
+    let session = sessions.get(props.docKey);
+    if (!session || !samePreviewFeatures(session.extensions, extensions)) {
+      void session?.destroy();
+      session = createSession(props, showToast, extensions);
+      sessions.set(props.docKey, session);
+    }
     return session.attach(host.current!);
-  }, [props.docKey, showToast]);
+  }, [props.docKey, showToast, extensions]);
 
   useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props]);
 

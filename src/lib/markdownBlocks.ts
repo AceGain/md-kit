@@ -1,5 +1,7 @@
 import type { ParsedFrontmatter } from './frontmatter';
-import type { OutlineHeading } from '../types/editor';
+import type { MarkdownExtensions, OutlineHeading } from '../types/editor';
+
+type BlockFeatures = Pick<MarkdownExtensions, 'tables' | 'math'>;
 
 export type MarkdownBlockKind =
   | 'heading'
@@ -57,6 +59,7 @@ function isTableStart(lines: string[], idx: number): boolean {
 export function parseBlocks(
   rawMarkdown: string,
   parsed: ParsedFrontmatter,
+  { tables, math }: BlockFeatures = { tables: true, math: true },
 ): ParsedMarkdownBlocks {
   const { body, hasFrontmatter } = parsed;
   const bodyLines = body.split(/\r?\n/);
@@ -131,7 +134,7 @@ export function parseBlocks(
     }
 
     // Display LaTeX math block ($$ ... $$)
-    if (/^\s*\$\$/.test(line)) {
+    if (math && /^\s*\$\$/.test(line)) {
       const start = i;
       const trimmed = line.trim();
       if (trimmed.length > 2 && trimmed.endsWith('$$')) {
@@ -175,7 +178,7 @@ export function parseBlocks(
     }
 
     // GFM Table
-    if (isTableStart(bodyLines, i)) {
+    if (tables && isTableStart(bodyLines, i)) {
       const start = i;
       i += 2;
       while (
@@ -252,7 +255,7 @@ export function parseBlocks(
             !FENCE_REGEX.test(curr) &&
             !HR_REGEX.test(curr) &&
             !/^\s*>/.test(curr) &&
-            !isTableStart(bodyLines, i))
+            !(tables && isTableStart(bodyLines, i)))
         ) {
           lastContentLine = i;
           i += 1;
@@ -285,11 +288,11 @@ export function parseBlocks(
       if (
         HEADING_REGEX.test(curr) ||
         FENCE_REGEX.test(curr) ||
-        /^\s*\$\$/.test(curr) ||
+        (math && /^\s*\$\$/.test(curr)) ||
         HR_REGEX.test(curr) ||
         /^\s*>/.test(curr) ||
         LIST_ITEM_REGEX.test(curr) ||
-        isTableStart(bodyLines, i)
+        (tables && isTableStart(bodyLines, i))
       ) {
         break;
       }
@@ -333,7 +336,7 @@ function sameParagraphLayout(before: string, after: string) {
 }
 
 // Keep only the most recent body for this view, never a document history.
-export function createBlockParser() {
+export function createBlockParser(features?: BlockFeatures) {
   let previous: { body: string; prefix: string; result: ParsedMarkdownBlocks } | undefined;
   return (raw: string, parsed: ParsedFrontmatter) => {
     const prefix = raw.slice(0, raw.length - parsed.body.length);
@@ -342,7 +345,7 @@ export function createBlockParser() {
       previous.body = parsed.body;
       return previous.result;
     }
-    const result = parseBlocks(raw, parsed);
+    const result = parseBlocks(raw, parsed, features);
     const headings = previous?.result.headings;
     if (headings && headings.length === result.headings.length && headings.every((h, i) => {
       const next = result.headings[i];

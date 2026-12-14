@@ -63,7 +63,18 @@ export type SettingsSection = 'appearance' | 'editor' | 'workspace' | 'shortcuts
 export type RecentSortOrder = 'recent' | 'name-asc' | 'name-desc';
 export type WorkspaceSortOrder = 'added' | 'name-asc' | 'name-desc';
 
+export interface MarkdownExtensions {
+  tables: boolean;
+  taskLists: boolean;
+  math: boolean;
+  mermaid: boolean;
+  codeHighlight: boolean;
+  relativeImages: boolean;
+  frontmatter: boolean;
+}
+
 export interface AppSettings {
+  markdown: MarkdownExtensions;
   colorMode: ColorMode;
   fontSize: number;
   lineHeight: number;

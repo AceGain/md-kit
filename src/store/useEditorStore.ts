@@ -84,6 +84,15 @@ function loadStoredSidebarManualWidth(): number | null {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
+  markdown: {
+    tables: true,
+    taskLists: true,
+    math: true,
+    mermaid: true,
+    codeHighlight: true,
+    relativeImages: true,
+    frontmatter: true,
+  },
   colorMode: 'system',
   fontSize: 15,
   lineHeight: 1.75,
@@ -103,7 +112,12 @@ function loadStoredSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const stored = JSON.parse(raw);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...stored,
+      markdown: { ...DEFAULT_SETTINGS.markdown, ...stored.markdown },
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -431,7 +445,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   createNewTab: () => {
     flushEditors(get().activeTabId);
     const num = ++tabCounter;
-    const content = `---\ntitle: 未命名文档 ${num}\ndate: ${new Date().toISOString().slice(0, 10)}\ntags:\n  - 笔记\n---\n\n# 未命名文档 ${num}\n\n`;
+    const metadata = get().settings.markdown.frontmatter
+      ? `---\ntitle: 未命名文档 ${num}\ndate: ${new Date().toISOString().slice(0, 10)}\ntags:\n  - 笔记\n---\n\n`
+      : '';
+    const content = metadata + `# 未命名文档 ${num}\n\n`;
     const tab: DocumentTab = {
       id: `tab-${Date.now()}-${num}`,
       title: `未命名-${num}.md`,

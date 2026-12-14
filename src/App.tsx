@@ -175,14 +175,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [tabs, activeTabId],
   );
 
-  // Parse YAML frontmatter ONCE per content change
+  const showFrontmatter = settings.markdown.frontmatter && settings.showFrontmatter;
   const parsedDoc = useMemo(
-    () => (activeTab ? parseFrontmatter(activeTab.content) : null),
-    [activeTab?.content],
+    () => (activeTab ? parseFrontmatter(activeTab.content, showFrontmatter) : null),
+    [activeTab?.content, showFrontmatter],
   );
 
   // One source of truth for the outline and source line numbers in all modes.
-  const parseBlocks = useMemo(createBlockParser, []);
+  const { tables, math } = settings.markdown;
+  const parseBlocks = useMemo(() => createBlockParser({ tables, math }), [tables, math]);
   const blocks = useMemo(
     () => activeTab && parsedDoc ? parseBlocks(activeTab.content, parsedDoc) : null,
     [activeTab?.content, parsedDoc, parseBlocks],
@@ -416,7 +417,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     viewMode,
     hasOpenDocument,
     effectiveHeadings,
-    settings.showFrontmatter,
+    showFrontmatter,
     settings.fontSize,
     settings.lineHeight,
     settings.contentWidth,
@@ -530,7 +531,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     sourceScrollEl,
     splitPreviewScrollEl,
     hasOpenDocument,
-    settings.showFrontmatter,
+    showFrontmatter,
     settings.fontSize,
     settings.lineHeight,
     splitRatio,
@@ -1385,7 +1386,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             activeSplitPaneRef.current = 'preview';
                           }}>
                           <VStack gap={4} className="mdkit-split-preview-inner">
-                            {settings.showFrontmatter && (
+                            {showFrontmatter && (
                               <FrontmatterBar
                                 key={'yaml-' + activeTab.id}
                                 markdown={activeTab.content}
@@ -1426,7 +1427,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                       </VStack>
                     ) : (
                       <VStack gap={4} style={editorCanvasStyle}>
-                        {settings.showFrontmatter && (
+                        {showFrontmatter && (
                           <FrontmatterBar
                             key={'yaml-' + activeTab.id}
                             markdown={activeTab.content}

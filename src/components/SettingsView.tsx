@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import {
   VStack,
   HStack,
@@ -9,17 +9,29 @@ import { Text, Heading } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Card } from '@astryxdesign/core/Card';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
   SIDEBAR_FIXED_DEFAULT_WIDTH,
   useEditorStore,
 } from '../store/useEditorStore';
-import type { ColorMode, ContentWidthPreset } from '../types/editor';
+import type { ColorMode, ContentWidthPreset, MarkdownExtensions } from '../types/editor';
+
+const EXTENSIONS = [
+  { key: 'tables', label: 'GFM 表格', description: '将竖线分隔的文本显示为可编辑表格' },
+  { key: 'taskLists', label: '任务列表', description: '将 [ ] 和 [x] 显示为可勾选的任务框' },
+  { key: 'math', label: 'KaTeX 数学公式', description: '在预览中渲染行内和独立成行的 LaTeX 公式' },
+  { key: 'mermaid', label: 'Mermaid 实时图表', description: '将 Mermaid 代码块渲染为图表，关闭后显示代码' },
+  { key: 'codeHighlight', label: '代码块语法高亮', description: '在源码和预览中使用 CodeMirror 按编程语言为代码着色' },
+  { key: 'relativeImages', label: '本地相对路径图片', description: '以文档所在目录为基准加载图片，不影响网络图片' },
+  { key: 'frontmatter', label: 'YAML Frontmatter', description: '解析文档属性，并为新文档添加 YAML。关闭后保留已有文件的原文' },
+] as const satisfies ReadonlyArray<{
+  key: keyof MarkdownExtensions;
+  label: string;
+  description: string;
+}>;
 
 const COLOR_MODE_OPTIONS: { label: string; value: ColorMode }[] = [
   { label: '跟随系统', value: 'system' },
@@ -69,6 +81,7 @@ export function SettingsView() {
 
   const activeNav = useEditorStore((s) => s.activeSettingsSection);
   const settings = useEditorStore((s) => s.settings);
+  const enabledCount = EXTENSIONS.filter(({ key }) => settings.markdown[key]).length;
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const workspaces = useEditorStore((s) => s.workspaces);
   const recentFiles = useEditorStore((s) => s.recentFiles);
@@ -178,8 +191,11 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="显示 YAML Frontmatter 属性栏"
-                    description="在文档顶部以结构化表单形式展示和编辑 YAML 元数据"
-                    value={settings.showFrontmatter}
+                    description={settings.markdown.frontmatter
+                      ? '在文档顶部以结构化表单形式展示和编辑 YAML 元数据'
+                      : '请先在「编辑器体验」中启用 YAML Frontmatter 扩展'}
+                    isDisabled={!settings.markdown.frontmatter}
+                    value={settings.markdown.frontmatter && settings.showFrontmatter}
                     onChange={(val) => updateSettings({ showFrontmatter: val })}
                     labelPosition="start"
                     labelSpacing="spread"
@@ -277,19 +293,32 @@ export function SettingsView() {
                 <Divider />
               </VStack>
 
-              <Card variant="muted" padding={4}>
-                <VStack gap={2}>
-                  <HStack gap={2} vAlign="center">
-                    <Text type="body" weight="semibold">
-                      已启用的 Markdown 扩展能力
-                    </Text>
-                    <Badge label="Milkdown Crepe" variant="info" />
-                  </HStack>
+              <VStack gap={0}>
+                <HStack hAlign="between" vAlign="center" style={rowPadding}>
+                  <Heading level={3}>Markdown 扩展</Heading>
                   <Text type="supporting" color="secondary">
-                    GFM 表格 · 任务列表 · KaTeX LaTeX 数学公式 · Mermaid 实时图表 · CodeMirror 6 代码高亮 · 本地相对路径图片 · YAML Frontmatter
+                    已启用 {enabledCount} / {EXTENSIONS.length}
                   </Text>
-                </VStack>
-              </Card>
+                </HStack>
+                <Divider />
+                {EXTENSIONS.map(({ key, label, description }) => (
+                  <Fragment key={key}>
+                    <VStack style={rowPadding}>
+                      <Switch
+                        label={label}
+                        description={description}
+                        value={settings.markdown[key]}
+                        onChange={(value) => updateSettings({
+                          markdown: { ...settings.markdown, [key]: value },
+                        })}
+                        labelPosition="start"
+                        labelSpacing="spread"
+                      />
+                    </VStack>
+                    <Divider />
+                  </Fragment>
+                ))}
+              </VStack>
             </VStack>
           )}
 

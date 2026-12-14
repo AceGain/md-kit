@@ -244,6 +244,7 @@ export const SourceEditor = memo(function SourceEditor({
   onCursorChange,
   onScrollElementReady,
 }: SourceEditorProps) {
+  const codeHighlight = useEditorStore((s) => s.settings.markdown.codeHighlight);
   const hostRef = useRef<HTMLElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineNumbersCompartmentRef = useRef<Compartment>(new Compartment());
@@ -413,7 +414,7 @@ export const SourceEditor = memo(function SourceEditor({
       scrollPastEnd(),
       history(),
       EditorView.lineWrapping,
-      markdown({ codeLanguages: languages }),
+      markdown({ codeLanguages: codeHighlight ? languages : [] }),
       themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
       baseEditorTheme,
       flashLineField,
@@ -498,7 +499,7 @@ export const SourceEditor = memo(function SourceEditor({
       viewRef.current = null;
       view.destroy();
     };
-  }, [docKey]);
+  }, [docKey, codeHighlight]);
 
   // Hot-toggle line numbers without destroying EditorView (preserves undo stack & scroll)
   useEffect(() => {
