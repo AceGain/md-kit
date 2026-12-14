@@ -1,10 +1,12 @@
-import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
+import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { parseBlocks } from './markdownBlocks.ts';
 import type { OutlineHeading } from '../types/editor';
 
 export interface ParsedFrontmatter {
   hasFrontmatter: boolean;
   rawYaml: string;
+  fenceAtEof?: boolean;
+  numberLiterals?: Map<string, string>;
   data: Record<string, unknown>;
   body: string;
   parseError: string | null;
@@ -19,6 +21,7 @@ export function parseFrontmatter(markdown: string, readValues = true): ParsedFro
     return {
       hasFrontmatter: true,
       rawYaml: '',
+      fenceAtEof: !match[0].endsWith('\n'),
       data: {},
       body: markdown.slice(match[0].length),
       parseError: null,
@@ -37,16 +40,25 @@ export function parseFrontmatter(markdown: string, readValues = true): ParsedFro
   }
 
   const rawYaml = match[1];
+  const fenceAtEof = !match[0].endsWith('\n');
   const body = markdown.slice(match[0].length);
   // Keep the header outside the editable body even when YAML is disabled.
-  if (!readValues) return { hasFrontmatter: true, rawYaml, data: {}, body, parseError: null };
+  if (!readValues) return { hasFrontmatter: true, rawYaml, fenceAtEof, data: {}, body, parseError: null };
 
   try {
     const doc = readProperties(rawYaml);
-    return { hasFrontmatter: true, rawYaml, data: doc.toJS() ?? {}, body, parseError: null };
+    const numberLiterals = new Map<string, string>();
+    if (isMap(doc.contents)) {
+      for (const { key, value } of doc.contents.items) {
+        if (isScalar(key) && isScalar(value) && typeof value.value === 'number' && value.source) {
+          numberLiterals.set(String(key.value), value.source);
+        }
+      }
+    }
+    return { hasFrontmatter: true, rawYaml, fenceAtEof, data: doc.toJS() ?? {}, numberLiterals, body, parseError: null };
   } catch (err) {
     return {
-      hasFrontmatter: true, rawYaml, data: {}, body,
+      hasFrontmatter: true, rawYaml, fenceAtEof, data: {}, body,
       parseError: err instanceof Error ? err.message : 'Invalid YAML',
     };
   }
@@ -86,7 +98,7 @@ function readProperties(rawYaml: string) {
 }
 
 // Keep the entire body, including its leading blank lines, outside each edit.
-export function yamlHeader(raw: string): string {
+export function yamlHeader(raw: string, fenceAtEof = false): string {
   if (!raw.trim()) return '';
   const fence = raw.split(/\r?\n/).findIndex(line => /^---\s*$/.test(line));
   if (fence >= 0) throw new Error('第 ' + (fence + 1) + ' 行，请只填写两条分隔线之间的属性');
@@ -95,7 +107,7 @@ export function yamlHeader(raw: string): string {
   try { doc.toJS(); } catch {
     throw new Error('无法解析 YAML 引用，请检查锚点和别名');
   }
-  return '---\n' + raw + '\n---\n';
+  return '---\n' + raw + (fenceAtEof ? '\n---' : '\n---\n');
 }
 
 export type PropertyKind = 'text' | 'number' | 'boolean' | 'date' | 'list';
@@ -113,6 +125,7 @@ export function propertyValue(kind: PropertyKind, input: string) {
       const number = Number(input);
       if (!input.trim() || !Number.isFinite(number) || Math.abs(number) > Number.MAX_SAFE_INTEGER)
         throw new Error('请输入有效范围内的数字');
+      if (decimalKey(input.trim()) !== decimalKey(String(number))) sourceRequired();
       return number;
     }
     case 'date': {
@@ -127,31 +140,106 @@ export function propertyValue(kind: PropertyKind, input: string) {
   }
 }
 
-// Edit an existing pair in place to preserve its position, quoting and comments.
-export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unknown, original = key) {
+// Compare decimal spellings without first rounding the user's digits to a double.
+function decimalKey(input: string) {
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(input);
+  if (!match || !(match[2] || match[3])) return null;
+  const fraction = match[3] ?? '';
+  const digits = (match[2] + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const significant = digits.replace(/0+$/, '');
+  const power = Number(match[4] ?? 0) - fraction.length + digits.length - significant.length;
+  return (match[1] === '-' ? '-' : '') + significant + 'e' + power;
+}
+
+function sourceRequired(): never {
+  throw new Error('无法无损修改该属性，请在 YAML 源码中编辑');
+}
+
+// Serialize only to obtain a correctly quoted replacement. Never use the
+// printed document as the new source: parsing can already round other numbers.
+export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unknown, original = key, replaceNumber = false) {
   if (parsed.parseError) throw new Error(parsed.parseError);
   if (!key.trim()) throw new Error('请输入属性名称');
   const doc = readProperties(parsed.rawYaml);
   if (original !== key && doc.has(key)) throw new Error('属性名称已存在');
-  if (value === undefined) doc.delete(original);
-  else {
-    if (original !== key && doc.has(original) && isMap(doc.contents)) {
-      const pair = doc.contents.items.find(({ key }) => isScalar(key) && key.value === original);
-      if (!pair || !isScalar(pair.key)) throw new Error('请在 YAML 源码中修改该属性');
+  const map = isMap(doc.contents) ? doc.contents : null;
+  const pair = map?.items.find(p => isScalar(p.key) && p.key.value === original);
+  const oldKey = isScalar(pair?.key) ? pair.key.range : null;
+  const node = doc.get(original, true);
+  const oldValue = isNode(node) ? node.range : null;
+  const unchanged = !replaceNumber && value !== undefined && JSON.stringify(parsed.data[original]) === JSON.stringify(value);
+  let source = parsed.rawYaml + '\n';
+
+  if (value === undefined) {
+    if (!oldKey || !oldValue) sourceRequired();
+    if (map?.flow) {
+      const left = source.slice(0, oldKey[0]);
+      const right = source.slice(oldValue[1]);
+      source = /^\s*,/.test(right)
+        ? left + right.replace(/^\s*,[ \t]*/, '')
+        : left.replace(/,\s*$/, '') + right;
+    } else {
+      const start = source.lastIndexOf('\n', oldKey[0] - 1) + 1;
+      if (source.slice(start, oldKey[0]).trim()) sourceRequired();
+      source = source.slice(0, start) + source.slice(oldValue[2]);
+    }
+    doc.delete(original);
+  } else {
+    if (pair && original !== key) {
+      if (!isScalar(pair.key)) sourceRequired();
       pair.key.value = key;
     }
-    const node = doc.get(key, true);
-    if (isSeq(node) && Array.isArray(value)) {
-      node.items.splice(value.length);
-      value.forEach((v, i) => node.set(i, v));
-    } else doc.set(key, value);
+    if (!unchanged) {
+      if (isSeq(node) && Array.isArray(value)) {
+        node.items.splice(value.length);
+        value.forEach((v, i) => node.set(i, v));
+      } else if (isMap(node) && node.flow) {
+        doc.set(key, doc.createNode(value, { flow: true }));
+      } else doc.set(key, value);
+    }
+    const printed = doc.toString({ lineWidth: 0 });
+    const output = readProperties(printed).contents;
+    if (!isMap(output)) sourceRequired();
+    const next = output.items.find(p => isScalar(p.key) && p.key.value === key);
+    const newKey = isScalar(next?.key) ? next.key.range : null;
+    const newValue = isNode(next?.value) ? next.value.range : null;
+    if (!newKey || !newValue) sourceRequired();
+    if (!pair) {
+      if (map?.flow) {
+        if (!map.range) sourceRequired();
+        const end = map.range[1] - 1;
+        const left = source.slice(0, end);
+        const separator = /[,{]\s*$/.test(left) ? '' : ', ';
+        source = left + separator + printed.slice(newKey[0], newValue[1]) + source.slice(end);
+      } else {
+        const entry = printed.slice(newKey[0], newValue[2]);
+        source = (parsed.rawYaml ? source : '') + entry;
+      }
+    } else {
+      if (!oldKey || !oldValue) sourceRequired();
+      if (!unchanged) {
+        // Two distinct decimals may map to the same JS number. An explicit
+        // change to a representable value must still replace the old literal.
+        let replacement = replaceNumber && typeof value === 'number'
+          ? String(value) : printed.slice(newValue[0], newValue[1]);
+        // Block scalar and block sequence ranges include their final newline.
+        const hadBreak = source[oldValue[1] - 1] === '\n';
+        if (hadBreak && !replacement.endsWith('\n')) replacement += '\n';
+        if (!hadBreak && replacement.endsWith('\n')) replacement = replacement.slice(0, -1);
+        source = source.slice(0, oldValue[0]) + replacement + source.slice(oldValue[1]);
+      }
+      if (original !== key) {
+        source = source.slice(0, oldKey[0]) + printed.slice(newKey[0], newKey[1]) + source.slice(oldKey[1]);
+      }
+    }
   }
-  const yaml = doc.toString({ lineWidth: 0 }).replace(/\n$/, '');
-  if (yaml === '{}') return parsed.body;
-  const header = yamlHeader(yaml);
-  // Fail closed if a styled value lost precision or changed type on serialization.
-  const actual = readProperties(yaml).toJS();
-  if (JSON.stringify(actual) !== JSON.stringify(doc.toJS())) throw new Error('请在 YAML 源码中修改该属性');
+
+  const yaml = source.replace(/\n$/, '');
+  if (/^(?:\{\s*\})?$/.test(yaml.trim()) && map?.items.length === 0) return parsed.body;
+  const header = yamlHeader(yaml, parsed.fenceAtEof);
+  const actual = readProperties(yaml).toJS() ?? {};
+  if (JSON.stringify(actual) !== JSON.stringify(doc.toJS())) sourceRequired();
   return header + parsed.body;
 }
 

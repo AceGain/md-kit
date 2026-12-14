@@ -52,9 +52,9 @@ function PropertyList({ parsed, open }: ListProps) {
       {!entries.length && <VStack paddingBlock={3}><Text color="secondary">当前文档暂无属性</Text></VStack>}
       {entries.map(([name, value]) => {
         const kind = propertyKind(value);
-        const display = Array.isArray(value) ? value.join('、') : String(value);
+        const display = Array.isArray(value) ? value.join('、') : parsed.numberLiterals?.get(name) ?? String(value);
         const edit = () => kind ? open({ field: {
-          name, original: name, kind, input: Array.isArray(value) ? value.join('\n') : String(value),
+          name, original: name, kind, input: Array.isArray(value) ? value.join('\n') : display,
         } }) : source();
         const label = kind ? '编辑「' + name + '」' : '在 YAML 源码中编辑「' + name + '」';
         return (
@@ -166,11 +166,14 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
       if (field) {
         const key = field.name.trim();
         if (!remove && key !== field.original && Object.prototype.hasOwnProperty.call(current.data, key)) throw new Error('属性名称已存在');
+        const keepNumber = field.kind === 'number' && field.original !== undefined &&
+          current.numberLiterals?.get(field.original) === field.input;
         const next = remove ? editProperty(current, field.original!)
-          : editProperty(current, key, propertyValue(field.kind, field.input), field.original);
+          : editProperty(current, key, keepNumber ? current.data[field.original!] :
+            propertyValue(field.kind, field.input), field.original, field.kind === 'number' && !keepNumber);
         after = next.slice(0, next.length - current.body.length);
       } else if (source !== undefined) {
-        const header = yamlHeader(source);
+        const header = yamlHeader(source, current.fenceAtEof);
         if (source !== current.rawYaml) after = header;
       }
       if (after !== before && !getEditorActionTarget(tabId, store.viewMode)?.editHeader(before, after))
