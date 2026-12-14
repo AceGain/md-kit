@@ -196,9 +196,11 @@ function editContainer(raw: string, before: Node, after: Node, codec: BlockCodec
 // Match by column and original spelling. Leave syntax, escapes, empty cells,
 // and formatting changes to the parser, including in otherwise simple batches.
 function editPlainRow(line: string, before: Node, after: Node) {
-  if (line.includes('\\') ||
-      before.childCount !== after.childCount || !before.sameMarkup(after)) return null;
-  const cells = line.split('|');
+  if (before.childCount !== after.childCount || !before.sameMarkup(after)) return null;
+  // Keep escaped pipes in untouched cells. Defer ambiguous runs of
+  // backslashes to the GFM parser rather than risking a column shift.
+  if (line.includes('\\\\|')) return null;
+  const cells = line.includes('\\|') ? line.split(/(?<!\\)\|/) : line.split('|');
   const start = cells[0].trim() ? 0 : 1;
   const end = start + before.childCount;
   if (cells.length !== end && !(cells.length === end + 1 && !cells[end].trim())) return null;
@@ -246,6 +248,15 @@ function editTableRows(raw: string, before: Node, after: Node, codec: BlockCodec
   }
   if (indices.length === 1) {
     if (before.child(0).eq(after.child(0))) return lines.join('\n');
+    // A leading delimiter prevents the new first cell from introducing
+    // block syntax. The alignment separator stays byte-for-byte unchanged.
+    if (lines[0].startsWith('|')) {
+      const header = editPlainRow(lines[0], before.child(0), after.child(0));
+      if (header != null) {
+        lines[0] = header;
+        return lines.join('\n');
+      }
+    }
     // Milkdown adds an empty row when parsing just the header and delimiter.
     // Keep an actual row in the sample, using its spelling before this edit.
     if (before.childCount < 2) return null;

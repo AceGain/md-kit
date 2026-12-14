@@ -655,6 +655,18 @@ body,
   outline: none;
 }
 
+/* Keep wide tables scrollable instead of squeezing all columns into the
+   page and painting thousands of overlapping cells on each keystroke. */
+.mdkit-milkdown-host .milkdown-table-block:has(tr:first-child > :nth-child(16)) {
+  overflow-x: auto;
+}
+
+.mdkit-milkdown-host .milkdown-table-block:has(tr:first-child > :nth-child(16)) table.children {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+}
+
 .mdkit-milkdown-host .milkdown .ProseMirror ::selection {
   background-color: var(--color-info-muted);
 }
