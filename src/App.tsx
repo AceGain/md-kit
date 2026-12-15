@@ -1245,7 +1245,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       </header>
 
       {/* Layer 1B: 左侧菜单栏、拖拽分隔条与主内容区域 */}
-      <HStack ref={workspaceRowRef} className="mdkit-workspace-row" gap={0} padding={2}>
+      <HStack
+        ref={workspaceRowRef}
+        className="mdkit-workspace-row"
+        gap={0}
+        paddingInline={2}
+        paddingBlockEnd={2}>
         <aside
           id="mdkit-sidebar"
           ref={sidebarAsideRef}

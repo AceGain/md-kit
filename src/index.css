@@ -230,7 +230,6 @@ body,
   min-height: 0;
   display: flex;
   flex-direction: row;
-  padding: 8px;
   box-sizing: border-box;
 }
 
@@ -257,7 +256,7 @@ body,
 
 .mdkit-sidebar-panel[data-floating='true'] {
   position: absolute;
-  inset-block: var(--spacing-2);
+  inset-block: 0 var(--spacing-2);
   inset-inline-start: var(--spacing-2);
   height: auto;
   width: min(80%, calc(var(--spacing-10) * 8));
