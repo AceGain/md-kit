@@ -1041,11 +1041,29 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [saveActiveFile, showToast],
   );
 
+  // Hold the original order across repeated Tab presses. Releasing Ctrl
+  // starts the next cycle from the document we just switched to.
+  const tabCycle = useRef<readonly string[] | null>(null);
+  function cycleTabs(direction: number, holdControl: boolean) {
+    const { activeTabId, recentTabIds, selectTab } = useEditorStore.getState();
+    if (!activeTabId || recentTabIds.length < 2) return;
+    const order = tabCycle.current ?? recentTabIds;
+    const index = order.indexOf(activeTabId);
+    const next = order[(index + direction + order.length) % order.length];
+    if (holdControl) tabCycle.current = order;
+    selectTab(next, order);
+  }
+
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
     const keys = readShortcut(event);
     const id = keys && shortcutOwner(settings.shortcuts, keys);
+    if (id === 'recentTab' || id === 'reverseRecentTab') {
+      if (!inEditor) return;
+    } else if (event.key !== 'Shift' && event.key !== 'Control') {
+      tabCycle.current = null;
+    }
     const editing = event.target instanceof Element && event.target.closest('.cm-content, .ProseMirror') &&
       !event.target.closest('input, textarea, .mdkit-milkdown-host .cm-editor');
     if (!id) {
@@ -1072,6 +1090,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       save: () => handleSaveShortcut(false),
       saveAs: () => handleSaveShortcut(true),
       close: () => { if (activeTabId) requestCloseTab(activeTabId); },
+      recentTab: () => cycleTabs(1, event.ctrlKey),
+      reverseRecentTab: () => cycleTabs(-1, event.ctrlKey),
       cycleView: () => setViewMode(
         viewMode === 'wysiwyg' ? 'split' : viewMode === 'split' ? 'source' : 'wysiwyg',
       ),
@@ -1084,8 +1104,18 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => {
     // Match before CodeMirror or Milkdown handles the same combination.
     const onKeyDown = (event: KeyboardEvent) => handleShortcut(event);
+    const resetCycle = () => { tabCycle.current = null; };
+    const onKeyUp = (event: KeyboardEvent) => { if (!event.ctrlKey) resetCycle(); };
     document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keyup', onKeyUp, true);
+    document.addEventListener('pointerdown', resetCycle, true);
+    window.addEventListener('blur', resetCycle);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keyup', onKeyUp, true);
+      document.removeEventListener('pointerdown', resetCycle, true);
+      window.removeEventListener('blur', resetCycle);
+    };
   }, []);
 
   const handleSourceChange = useCallback(

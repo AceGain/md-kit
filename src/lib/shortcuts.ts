@@ -6,6 +6,8 @@ export const SHORTCUT_LABELS = {
   save: '保存当前文档',
   saveAs: '另存为',
   close: '关闭当前标签页',
+  recentTab: '按最近使用顺序切换标签页',
+  reverseRecentTab: '反向切换最近使用的标签页',
   cycleView: '切换预览、分屏和源码',
   search: '工作区全文搜索',
   settings: '打开或关闭设置',
@@ -27,6 +29,8 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   save: 'Ctrl+S',
   saveAs: 'Ctrl+Shift+S',
   close: 'Ctrl+W',
+  recentTab: 'Ctrl+Tab',
+  reverseRecentTab: 'Ctrl+Shift+Tab',
   cycleView: 'Ctrl+/',
   search: 'Ctrl+Shift+F',
   settings: 'Ctrl+,',
@@ -58,6 +62,7 @@ function validKeys(keys: unknown): keys is string {
   const match = /^(Ctrl\+|Cmd\+)?(Alt\+)?(Shift\+)?([^+]+)$/.exec(keys);
   if (!match) return false;
   const base = match[4];
+  if (base === 'Tab') return match[1] === 'Ctrl+' && !match[2];
   return functionKey.test(base) || (Boolean(match[1] || match[2])
     && (/^[A-Z0-9]$/.test(base) || namedKeys.has(base)));
 }

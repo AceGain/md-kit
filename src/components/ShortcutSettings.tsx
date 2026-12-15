@@ -35,7 +35,7 @@ export function ShortcutSettings() {
   }
 
   function record(event: KeyboardEvent) {
-    if (event.key === 'Tab' || event.key === 'Escape' || event.nativeEvent.isComposing) return;
+    if ((event.key === 'Tab' && !event.ctrlKey) || event.key === 'Escape' || event.nativeEvent.isComposing) return;
     const unmodified = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
     if (unmodified && (event.key === 'Enter' || event.key === ' ')) {
       if (event.target instanceof Element && event.target.closest('button')) return;

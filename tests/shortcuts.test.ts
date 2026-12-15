@@ -36,6 +36,13 @@ test('recording keeps a consistent spelling for shifted punctuation, digits and 
   assert.equal(stroke('k', { ctrlKey: false, metaKey: true }), 'Cmd+K');
 });
 
+test('Ctrl+Tab cycles documents without taking over focus traversal or Alt+Tab', () => {
+  assert.equal(shortcutOwner(DEFAULT_SHORTCUTS, stroke('Tab')!), 'recentTab');
+  assert.equal(shortcutOwner(DEFAULT_SHORTCUTS, stroke('Tab', { shiftKey: true })!), 'reverseRecentTab');
+  assert.equal(stroke('Tab', { ctrlKey: false, shiftKey: true }), null);
+  assert.equal(stroke('Tab', { ctrlKey: false, altKey: true }), null);
+});
+
 test('typing, modifier-only, IME and AltGraph events never trigger shortcuts', () => {
   assert.equal(stroke('s', { ctrlKey: false }), null);
   assert.equal(stroke('S', { ctrlKey: false, shiftKey: true }), null);
