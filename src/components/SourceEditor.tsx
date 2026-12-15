@@ -358,6 +358,21 @@ export const SourceEditor = memo(function SourceEditor({
 
     lastEmittedValueRef.current = initialValueRef.current;
 
+    // The scroller and gutters stretch to the viewport. CodeMirror's height
+    // map gives the actual wrapped document, including virtualized lines.
+    const measureWritingSpace = {
+      read(view: EditorView) {
+        const height = (view.contentHeight - view.documentPadding.bottom) / view.scaleY;
+        return Math.round(height) <= view.scrollDOM.clientHeight;
+      },
+      write(fits: boolean, view: EditorView) {
+        if (host.hasAttribute('data-fits-page') === fits) return;
+        host.toggleAttribute('data-fits-page', fits);
+        // Refresh the line number gutter's minimum height after padding changes.
+        view.requestMeasure(measureWritingSpace);
+      },
+    };
+
     const extensions = [
       lineNumbersCompartment.of(
         buildLineNumbersExtension(initialShowLineNumbersRef.current),
@@ -379,6 +394,7 @@ export const SourceEditor = memo(function SourceEditor({
         indentWithTab,
       ]),
       EditorView.updateListener.of((update) => {
+        if (update.geometryChanged) update.view.requestMeasure(measureWritingSpace);
         if (update.docChanged || update.selectionSet) publishEditorActions();
         if (update.docChanged && !isSyncingExternalRef.current) {
           pendingChange.current ??= onChangeRef.current;
@@ -427,6 +443,7 @@ export const SourceEditor = memo(function SourceEditor({
       parent: host,
     });
     viewRef.current = view;
+    view.requestMeasure(measureWritingSpace);
     const stopTracking = trackPosition(docKey, 'source', () => ({
       cursor: view.state.selection.main.head,
       scroll: view.scrollDOM.scrollTop,

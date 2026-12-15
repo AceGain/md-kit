@@ -727,6 +727,11 @@ body,
   padding-block-end: calc(var(--mdkit-writing-space) + var(--spacing-4));
 }
 
+/* Standalone CodeMirror sets inline padding-bottom via scrollPastEnd(). */
+.mdkit-source-host[data-fits-page] .cm-content {
+  padding-block-end: 0 !important;
+}
+
 .mdkit-milkdown-host .milkdown .ProseMirror:not(.virtual-cursor-enabled) {
   caret-color: var(--color-text-primary);
 }
