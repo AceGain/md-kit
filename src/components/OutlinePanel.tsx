@@ -138,7 +138,7 @@ export const OutlinePanel = memo(function OutlinePanel({
       aria-label="文档大纲"
       gap={2}
       className="mdkit-outline-inner">
-      <Text type="supporting" weight="semibold" color="secondary" maxLines={1}>
+      <Text type="supporting" weight="semibold" color="secondary" maxLines={1} style={{ flexShrink: 0 }}>
         {documentTitle}
       </Text>
       <StackItem

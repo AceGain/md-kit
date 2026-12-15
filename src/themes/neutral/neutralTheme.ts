@@ -277,6 +277,17 @@ export const neutralTheme = defineTheme({
   },
 
   components: {
+    tab: {
+      base: {
+        borderRadius: 'var(--radius-element) var(--radius-element) 0 0',
+        paddingInline: 'var(--spacing-3)',
+        minHeight: 'calc(var(--size-element-sm) + var(--spacing-2))',
+      },
+      selected: {backgroundColor: 'var(--color-background-surface)'},
+    },
+    'tab-indicator': {
+      base: {display: 'none'},
+    },
     // In dark mode, secondary text falls under 4.5:1 on the selected fill
     // and under its hover. Selected rows use the next stop that clears both.
     item: {

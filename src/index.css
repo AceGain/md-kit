@@ -35,7 +35,7 @@ body,
 .mdkit-shell :is(
   .mdkit-scrollable, .mdkit-sidenav-inner > *, .mdkit-outline-scroll,
   .astryx-layout-content:where(:not(.mdkit-split-container)), .mdkit-split-preview-scroll,
-  .astryx-tab-strip, .astryx-dialog, .astryx-dropdown-menu, [role='listbox'], textarea,
+  .astryx-dialog, .astryx-dropdown-menu, [role='listbox'], textarea,
   .cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview,
   .milkdown-code-block .preview-panel .preview, .milkdown-code-block .language-list,
   .milkdown-slash-menu .menu-groups, .milkdown-diff-added-block :is(pre, code)
@@ -97,12 +97,6 @@ body,
     --mdkit-thumb-y: initial;
   }
 
-  /* Preserve Astryx's edge fades and menu transitions. */
-  &.astryx-tab-strip {
-    scrollbar-width: auto;
-    transition: mask-image var(--duration-medium) var(--ease-standard), var(--mdkit-thumb-transition);
-  }
-
   &:is(.astryx-dropdown-menu, [role='listbox']) {
     transition: opacity var(--duration-fast) var(--ease-standard), var(--mdkit-thumb-transition);
   }
@@ -158,17 +152,6 @@ body,
   flex-shrink: 0;
 }
 
-.mdkit-titlebar-search {
-  background-color: var(--color-background-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-element);
-  color: var(--color-text-secondary);
-}
-
-.mdkit-titlebar-search:hover {
-  color: var(--color-text-primary);
-}
-
 .mdkit-view-mode-group {
   background-color: var(--color-background-surface);
   border: 1px solid var(--color-border);
@@ -188,12 +171,20 @@ body,
 }
 
 .mdkit-titlebar {
+  height: calc(var(--size-element-sm) + var(--spacing-4));
   font-size: 14px;
   line-height: 22px;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
   transition: opacity 140ms ease;
+}
+
+.mdkit-title-actions {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  /* Leave a drag target even when the tab strip overflows. */
+  padding-inline-start: var(--spacing-10);
 }
 
 .mdkit-titlebar .astryx-button {
@@ -255,15 +246,20 @@ body,
   flex-shrink: 0;
 }
 
-.mdkit-sidebar-panel[data-floating='true'] {
+.mdkit-sidebar-panel[data-floating='true'],
+.mdkit-floating-outline {
   position: absolute;
-  inset-block: 0 var(--spacing-2);
-  inset-inline-start: var(--spacing-2);
+  inset-block-start: 0;
   height: auto;
   width: min(80%, calc(var(--spacing-10) * 8));
   z-index: 20;
   border: var(--spacing-0-5) solid var(--color-border);
   box-shadow: var(--shadow-high);
+}
+
+.mdkit-sidebar-panel[data-floating='true'] {
+  inset-block-end: var(--spacing-2);
+  inset-inline-start: var(--spacing-2);
 }
 
 .mdkit-sidebar-panel > .mdkit-sidenav-inner {
@@ -281,6 +277,7 @@ body,
 }
 
 .mdkit-sidebar-panel[hidden],
+.mdkit-floating-outline[hidden],
 .mdkit-resize-sash[hidden] {
   display: none;
 }
@@ -496,6 +493,16 @@ body,
   contain: layout style;
 }
 
+.mdkit-floating-outline {
+  inset-inline-end: var(--spacing-2);
+  max-height: min(65dvh, 32rem);
+}
+
+.mdkit-floating-outline .mdkit-outline-inner {
+  height: auto;
+  max-height: inherit;
+}
+
 .mdkit-outline-inner {
   height: 100%;
   min-height: 0;
@@ -626,11 +633,27 @@ body,
   flex-shrink: 0;
 }
 
-/* Editor tabs: 4px vertical / 8px horizontal padding per tab */
-.mdkit-editor-tabs .mdkit-editor-tab {
-  padding-block: var(--spacing-1);
-  padding-inline: var(--spacing-2);
-  min-height: auto;
+.mdkit-title-tabs {
+  container-type: inline-size;
+  flex: 1 1 0%;
+  min-width: 12rem;
+}
+
+.mdkit-editor-tabs {
+  margin-block-start: var(--spacing-2);
+  overflow: clip;
+}
+
+/* Keep folded tabs measurable without reserving space in the strip. */
+.mdkit-editor-tab[aria-hidden='true'] {
+  position: absolute;
+  inset-inline-start: 0;
+  width: max-content;
+  visibility: hidden;
+}
+
+.mdkit-folded-tab-title {
+  max-width: 16rem;
 }
 
 /* Tab inline close icon button inside Astryx Tab endContent */
@@ -638,9 +661,9 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-inner, 4px);
+  width: calc(var(--spacing-4) + var(--spacing-0-5));
+  height: calc(var(--spacing-4) + var(--spacing-0-5));
+  border-radius: var(--radius-inner);
   opacity: 0.55;
   cursor: pointer;
   transition: opacity 120ms ease, background-color 120ms ease;

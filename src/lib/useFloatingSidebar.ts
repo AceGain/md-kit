@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
 const TRANSIENT_SURFACE = '[role="menu"], [role="dialog"], dialog, .astryx-popover';
 // DropdownMenu keeps its menus mounted while closed. Hidden menus must not
@@ -6,7 +6,12 @@ const TRANSIENT_SURFACE = '[role="menu"], [role="dialog"], dialog, .astryx-popov
 const hasOpenTransient = () => Array.from(document.querySelectorAll('[role="menu"], dialog[open]'))
   .some((element) => element.getClientRects().length > 0);
 
-export function useFloatingSidebar(isCollapsed: boolean, aside: RefObject<HTMLElement | null>) {
+export function useFloatingSidebar(
+  enabled: boolean,
+  aside: RefObject<HTMLElement | null>,
+  triggerId: string,
+  focusSelector = 'button, a, input, [tabindex="0"]',
+) {
   const [mode, setMode] = useState<'hover' | 'click' | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -17,13 +22,13 @@ export function useFloatingSidebar(isCollapsed: boolean, aside: RefObject<HTMLEl
   const close = useCallback(() => { clearTimers(); setMode(null); }, [clearTimers]);
 
   useEffect(() => {
-    if (!isCollapsed) close();
-  }, [isCollapsed, close]);
+    if (!enabled) close();
+  }, [enabled, close]);
   useEffect(() => clearTimers, [clearTimers]);
 
   useEffect(() => {
-    if (!isCollapsed || !mode) return;
-    const trigger = () => document.getElementById('mdkit-sidebar-trigger');
+    if (!enabled || !mode) return;
+    const trigger = () => document.getElementById(triggerId);
     const isInside = (target: EventTarget | null) => target instanceof Node &&
       (aside.current?.contains(target) || trigger()?.contains(target));
     const isTransient = (target: EventTarget | null) => target instanceof Element && target.closest(TRANSIENT_SURFACE);
@@ -53,23 +58,32 @@ export function useFloatingSidebar(isCollapsed: boolean, aside: RefObject<HTMLEl
       document.removeEventListener('pointerdown', pointerDown);
       document.removeEventListener('keydown', keyDown);
     };
-  }, [isCollapsed, mode, aside, close]);
+  }, [enabled, mode, aside, close, triggerId]);
 
+  const isOpen = enabled && mode !== null;
   return {
-    isOpen: isCollapsed && mode !== null,
-    onEnter: () => {
-      if (!isCollapsed) return;
-      clearTimers();
-      openTimer.current = setTimeout(() => setMode((current) => current ?? 'hover'), 180);
+    isOpen,
+    isHovering: enabled && mode === 'hover',
+    close,
+    triggerProps: {
+      id: triggerId,
+      'aria-expanded': isOpen,
+      onPointerEnter: (event: ReactPointerEvent) => {
+        if (!enabled || event.pointerType !== 'mouse') return;
+        clearTimers();
+        openTimer.current = setTimeout(() => setMode((current) => current ?? 'hover'), 180);
+      },
+      onPointerLeave: () => { clearTimeout(openTimer.current); },
+      onClick: () => {
+        clearTimers();
+        if (!enabled) return;
+        if (mode === 'click') { close(); return; }
+        setMode('click');
+        requestAnimationFrame(() => aside.current?.querySelector<HTMLElement>(focusSelector)?.focus());
+      },
     },
-    onLeave: () => { clearTimeout(openTimer.current); },
-    onClick: () => {
-      clearTimers();
-      if (!isCollapsed) return;
-      if (mode === 'click') { close(); return; }
-      setMode('click');
-      requestAnimationFrame(() => aside.current?.querySelector<HTMLElement>('button, a, input, [tabindex="0"]')?.focus());
-    },
-    onFocus: () => { if (isCollapsed) { clearTimers(); setMode('click'); } },
+    onFocus: () => { if (enabled) { clearTimers(); setMode('click'); } },
   };
 }
+
+export type FloatingTriggerProps = ReturnType<typeof useFloatingSidebar>['triggerProps'];

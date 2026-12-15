@@ -2,12 +2,14 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Theme } from '@astryxdesign/core/theme';
 import { LayerProvider } from '@astryxdesign/core/Layer';
 import { Layout, LayoutContent, LayoutPanel } from '@astryxdesign/core/Layout';
@@ -63,8 +65,8 @@ import {
 import { createBlockParser } from './lib/markdownBlocks';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
-import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
+import { outlineWidthRem } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, subscribeOpenFiles } from './lib/tauri';
@@ -127,8 +129,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const mainPanelRef = useRef<HTMLElement | null>(null);
   useScrollbarHover();
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
+  const outlineAsideRef = useRef<HTMLElement | null>(null);
   const splitStageRef = useRef<HTMLDivElement | null>(null);
 
   // Unified scroll & outline jump coordinator refs (zero React re-renders during scroll)
@@ -169,10 +173,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const viewMode = useEditorStore((s) => s.viewMode);
   const activeView = useEditorStore((s) => s.activeView);
   const searchTarget = useEditorStore((s) => s.searchTarget);
-  const narrowSplit = useMediaQuery('(max-width: 70rem)', false);
+  const [mainWidthRem, setMainWidthRem] = useState(0);
+  const outlineWidth = outlineWidthRem(mainWidthRem, viewMode === 'split');
+  const updateSettings = useEditorStore((s) => s.updateSettings);
   const settings = useEditorStore((s) => s.settings);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
-  const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef);
+  const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef, 'mdkit-sidebar-trigger');
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const splitRatio = useEditorStore((s) => s.splitRatio);
 
@@ -222,6 +228,40 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const splitScrollSyncRef = useRef(settings.splitScrollSync);
   splitScrollSyncRef.current = settings.splitScrollSync;
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
+  const inEditor = activeView === 'editor' && hasOpenDocument;
+  const floatingOutline = useFloatingSidebar(
+    inEditor && outlineWidth === null, outlineAsideRef, 'mdkit-outline-trigger', 'a[aria-current="location"]',
+  );
+  const closeFloatingOutline = floatingOutline.close;
+  const outlineOpen = inEditor && (outlineWidth === null ? floatingOutline.isOpen : settings.showOutline);
+
+  useLayoutEffect(() => {
+    const panel = mainPanelRef.current!;
+    const measure = (width: number) => {
+      setMainWidthRem(width / parseFloat(getComputedStyle(document.documentElement).fontSize));
+    };
+    measure(panel.clientWidth);
+    // Mount the outline before the toolbar's overflow observer measures.
+    // Otherwise its synchronous update can mount new observers mid-delivery.
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => flushSync(() => measure(entry.contentRect.width)));
+    });
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  useEffect(() => {
+    closeFloatingOutline();
+  }, [activeTabId, viewMode, closeFloatingOutline]);
+
+  const outlineTrigger = outlineWidth === null
+    ? { ...floatingOutline.triggerProps, 'aria-controls': 'mdkit-floating-outline' }
+    : { 'aria-pressed': outlineOpen, onClick: () => updateSettings({ showOutline: !settings.showOutline }) };
 
   // Restore workspace folders on startup and rescan when the file filter changes.
   useEffect(() => {
@@ -847,6 +887,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   // Unified Outline click handler (distance-adaptive synchronized jump + arrival flash)
   const handleOutlineSelect = useCallback(
     (heading: OutlineHeading, index: number) => {
+      closeFloatingOutline();
       cancelJumpRef.current?.();
       cancelJumpRef.current = null;
 
@@ -939,6 +980,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       });
     },
     [
+      closeFloatingOutline,
       viewMode,
       scrollContainerEl,
       sourceScrollEl,
@@ -1219,6 +1261,14 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const isFixedScrollStage =
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
 
+  const outline = inEditor && activeTab ? (
+    <OutlinePanel
+      documentTitle={activeTab.title}
+      headings={effectiveHeadings}
+      onSelectHeading={handleOutlineSelect}
+    />
+  ) : null;
+
   return (
     <VStack
       gap={0}
@@ -1237,10 +1287,13 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
         <TitleBar
-          isSidebarFloating={floatingSidebar.isOpen}
-          onSidebarEnter={floatingSidebar.onEnter}
-          onSidebarLeave={floatingSidebar.onLeave}
-          onSidebarClick={floatingSidebar.onClick}
+          sidebarStyle={isSidebarCollapsed ? undefined : sidebarPanelStyle}
+          outline={outline ? {
+            open: outlineOpen,
+            hovering: floatingOutline.isHovering,
+            trigger: outlineTrigger,
+          } : undefined}
+          sidebarTrigger={floatingSidebar.triggerProps}
         />
       </header>
 
@@ -1291,7 +1344,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           onLostPointerCapture={handleSashPointerUp}
           onDoubleClick={handleSashDoubleClick} />
 
-        <main className="mdkit-surface-panel mdkit-main-panel">
+        <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel">
           <VStack gap={0} className="mdkit-main-body">
             {activeView === 'settings' ? (
               <SettingsView />
@@ -1300,7 +1353,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                 height="fill"
                 header={hasOpenDocument ? (
                   <VStack gap={0}>
-                    <EditorTabs />
                     {settings.showEditorToolbar && (
                       <EditorToolbar
                         canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
@@ -1462,19 +1514,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                   </LayoutContent>
                 }
                 end={
-                  hasOpenDocument && activeTab && settings.showOutline && !(viewMode === 'split' && narrowSplit) ? (
+                  outlineOpen && outlineWidth !== null ? (
                     <LayoutPanel
                       isScrollable={false}
                       padding={3}
-                      width="clamp(12.5rem, 20%, 18.75rem)"
+                      width={`${outlineWidth}rem`}
                       role="complementary"
                       label="文档大纲"
                       className="mdkit-outline-panel">
-                      <OutlinePanel
-                        documentTitle={activeTab.title}
-                        headings={effectiveHeadings}
-                        onSelectHeading={handleOutlineSelect}
-                      />
+                      {outline}
                     </LayoutPanel>
                   ) : undefined
                 }
@@ -1483,10 +1531,25 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           </VStack>
           {activeView === 'editor' && hasOpenDocument && <StatusBar />}
         </main>
+        {outline && outlineWidth === null && (
+          <VStack
+            as="aside"
+            id="mdkit-floating-outline"
+            ref={outlineAsideRef}
+            hidden={!floatingOutline.isOpen}
+            aria-label="文档大纲"
+            onFocusCapture={floatingOutline.onFocus}
+            gap={0}
+            padding={3}
+            className="mdkit-surface-panel mdkit-floating-outline">
+            {floatingOutline.isOpen && outline}
+          </VStack>
+        )}
       </HStack>
 
       {/* Layer 2: 上层浮层与临时反馈 (Dialog / CommandPalette / Toast) */}
-      <SearchDialog isDark={isDark} onProperties={openProperties} />
+      <SearchDialog isDark={isDark} onProperties={openProperties}
+        outlineOpen={outlineOpen} onToggleOutline={outlineTrigger.onClick} />
       <ConfirmDialogs />
       <UpdateNotifications />
     </VStack>

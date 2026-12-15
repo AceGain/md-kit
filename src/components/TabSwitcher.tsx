@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from 'react';
+import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { VStack } from '@astryxdesign/core/Stack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { CheckIcon, ChevronDownIcon, DocumentTextIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
+import type { TabLabel } from '../store/useEditorStore';
+
+interface TabSwitcherProps {
+  tabs: TabLabel[];
+  hidden: ReadonlySet<string>;
+  activeId: string | null;
+  onSelect: (id: string) => void;
+}
+
+export function TabSwitcher({ tabs, hidden, activeId, onSelect }: TabSwitcherProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const matches: [TabLabel[], TabLabel[]] = [[], []];
+  const term = query.trim().toLowerCase().replace(/\\/g, '/');
+  for (const tab of tabs) {
+    const name = tab.title.toLowerCase();
+    if (name.includes(term) || tab.filePath?.toLowerCase().replace(/\\/g, '/').includes(term)) {
+      matches[hidden.has(tab.id) ? 0 : 1].push(tab);
+    }
+  }
+  const first = matches[0][0] ?? matches[1][0];
+  function choose(id: string) {
+    setOpen(false);
+    setQuery('');
+    if (id !== activeId) onSelect(id);
+  }
+
+  return (
+    <DropdownMenu
+      isMenuOpen={open}
+      onOpenChange={next => { setOpen(next); if (!next) setQuery(''); }}
+      alignment="end"
+      menuWidth="20rem"
+      menuMaxHeight={window.innerHeight * 0.7}
+      renderTrigger={props => (
+        <IconButton {...props} label="所有标签页" tooltip={`所有标签页（已收起 ${hidden.size} 个）`}
+          variant="ghost" size="sm" icon={<Icon icon={ChevronDownIcon} size="xsm" />} />
+      )}
+      header={
+        <VStack padding={2}>
+          <TextInput
+            ref={input}
+            label="搜索已打开的文档"
+            isLabelHidden
+            placeholder="搜索文件名或路径…"
+            startIcon={MagnifyingGlassIcon}
+            size="sm"
+            hasClear
+            value={query}
+            onChange={setQuery}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                if (first) choose(first.id);
+                return;
+              }
+              if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+              event.preventDefault();
+              const rows = event.currentTarget.closest('[role="dialog"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+              if (rows?.length) rows[event.key === 'ArrowDown' ? 0 : rows.length - 1].focus();
+            }}
+          />
+        </VStack>
+      }>
+      {matches.map((group, index) => group.length > 0 && (
+        <DropdownMenuGroup key={index} title={index === 0 ? '已收起' : '当前显示'}>
+          {group.map(tab => (
+            <DropdownMenuItem
+              key={tab.id}
+              aria-current={tab.id === activeId || undefined}
+              icon={tab.id === activeId ? CheckIcon : DocumentTextIcon}
+              label={
+                <Text type="inherit" color="inherit" maxLines={1} hasTruncateTooltip="below"
+                  className="mdkit-folded-tab-title">{tab.title}</Text>
+              }
+              description={tab.directory && (
+                <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip="below"
+                  className="mdkit-folded-tab-title">{tab.directory}</Text>
+              )}
+              endContent={tab.dirty && <StatusDot variant="accent" label="未保存" />}
+              onClick={() => choose(tab.id)}
+            />
+          ))}
+        </DropdownMenuGroup>
+      ))}
+      {!first && <DropdownMenuItem label="没有匹配的文档" isDisabled />}
+    </DropdownMenu>
+  );
+}

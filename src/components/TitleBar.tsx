@@ -1,17 +1,11 @@
-import { memo, useEffect, useState } from 'react';
-import { TopNav } from '@astryxdesign/core/TopNav';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { Divider } from '@astryxdesign/core/Divider';
-import { Kbd } from '@astryxdesign/core/Kbd';
-import { Button } from '@astryxdesign/core/Button';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Stack';
 import {
   MagnifyingGlassIcon,
   Bars3Icon,
-  CodeBracketIcon,
-  EyeIcon,
-  ViewColumnsIcon,
   SunIcon,
   MoonIcon,
   ComputerDesktopIcon,
@@ -22,7 +16,10 @@ import {
 } from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
 import { useUpdateStore } from '../store/useUpdateStore';
-import type { EditorViewMode } from '../types/editor';
+import { withShortcut } from '../lib/shortcuts';
+import type { FloatingTriggerProps } from '../lib/useFloatingSidebar';
+import { EditorTabs } from './EditorTabs';
+import { ViewModeSwitch } from './ViewModeSwitch';
 import {
   isTauriRuntime,
   subscribeWindowFocus,
@@ -72,28 +69,31 @@ function PanelToggleIcon({
 }
 
 interface TitleBarProps {
-  isSidebarFloating: boolean;
-  onSidebarEnter: () => void;
-  onSidebarLeave: () => void;
-  onSidebarClick: () => void;
+  sidebarStyle?: CSSProperties;
+  outline?: {
+    open: boolean;
+    hovering: boolean;
+    trigger: FloatingTriggerProps | { 'aria-pressed': boolean; onClick: () => void };
+  };
+  sidebarTrigger: FloatingTriggerProps;
 }
 
 export const TitleBar = memo(function TitleBar({
-  isSidebarFloating, onSidebarEnter, onSidebarLeave, onSidebarClick,
+  sidebarStyle, outline, sidebarTrigger,
 }: TitleBarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
 
-  const viewMode = useEditorStore((s) => s.viewMode);
   const settings = useEditorStore((s) => s.settings);
-  const setViewMode = useEditorStore((s) => s.setViewMode);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
+  const inEditor = useEditorStore((s) => s.activeView === 'editor');
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const updateReady = useUpdateStore((s) => s.phase === 'ready');
   const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
   const updateSettings = useEditorStore((s) => s.updateSettings);
 
   const inTauri = isTauriRuntime();
+  const outlineLabel = outline?.hovering ? '保持大纲展开' : outline?.open ? '隐藏右侧大纲' : '显示右侧大纲';
 
   useEffect(() => {
     if (!inTauri) return;
@@ -108,7 +108,7 @@ export const TitleBar = memo(function TitleBar({
   const handleTitleBarMouseDown = (e: React.MouseEvent<HTMLElement>) => {
     if (!inTauri || e.button !== 0 || e.buttons !== 1) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest(NON_DRAG_SELECTOR)) return;
+    if (!target || !e.currentTarget.contains(target) || target.closest(NON_DRAG_SELECTOR)) return;
 
     e.preventDefault();
     if (e.detail === 2) {
@@ -119,129 +119,23 @@ export const TitleBar = memo(function TitleBar({
   };
 
   return (
-    <TopNav
-      label="MD Kit 顶部标题栏"
+    <HStack
+      role="group"
+      aria-label="MD Kit 顶部标题栏"
+      gap={2}
+      paddingInline={2}
+      vAlign="center"
       className="mdkit-titlebar"
       data-window-focused={isWindowFocused ? 'true' : 'false'}
-      onMouseDown={handleTitleBarMouseDown}
-      startContent={
-        <HStack gap={2} vAlign="center">
-          <img
-            src="/icon.svg"
-            alt="MD Kit"
-            className="mdkit-titlebar-icon"
-            draggable={false}
-          />
-          <HStack gap={1} vAlign="center">
-            <IconButton
-              id="mdkit-sidebar-toggle"
-              size="sm"
-              variant="ghost"
-              label={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
-              tooltip={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
-              aria-expanded={!isSidebarCollapsed}
-              aria-controls="mdkit-sidebar"
-              icon={<PanelToggleIcon side="left" isOpen={!isSidebarCollapsed} />}
-              onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
-            />
-            {isSidebarCollapsed && (
-              <IconButton
-                id="mdkit-sidebar-trigger"
-                size="sm"
-                variant="ghost"
-                label={updateReady ? '打开侧栏菜单，更新已就绪' : '打开侧栏菜单'}
-                tooltip={updateReady ? '更新已就绪' : '打开侧栏菜单'}
-                aria-expanded={isSidebarFloating}
-                aria-controls="mdkit-sidebar"
-                icon={updateReady ? (
-                  <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true">
-                    <Bars3Icon width="24" height="24" />
-                    <circle cx="20" cy="4" r="4" fill="var(--color-accent)" stroke="var(--color-background-body)" strokeWidth="2" />
-                  </svg>
-                ) : <Icon icon={Bars3Icon} size="sm" />}
-                onPointerEnter={(event) => { if (event.pointerType === 'mouse') onSidebarEnter(); }}
-                onPointerLeave={onSidebarLeave}
-                onClick={onSidebarClick}
-              />
-            )}
-            <Button
-              className="mdkit-titlebar-search"
-              label="命令 / 搜索"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={MagnifyingGlassIcon} size="sm" />}
-              endContent={settings.shortcuts.palette ? <Kbd keys={settings.shortcuts.palette} /> : undefined}
-              onClick={() => setCommandPaletteOpen(true)}
-            />
-          </HStack>
-        </HStack>
-      }
-      endContent={
-        <HStack gap={1.5} vAlign="center">
-          <HStack
-            gap={0}
-            vAlign="center"
-            role="group"
-            aria-label="编辑视图模式"
-            className="mdkit-view-mode-group">
-            {(
-              [
-                {
-                  value: 'wysiwyg',
-                  label: '预览',
-                  tooltip: '所见即所得预览',
-                  icon: EyeIcon,
-                },
-                {
-                  value: 'split',
-                  label: '分屏',
-                  tooltip: '分屏同时预览',
-                  icon: ViewColumnsIcon,
-                },
-                {
-                  value: 'source',
-                  label: '源码',
-                  tooltip: '纯源码模式',
-                  icon: CodeBracketIcon,
-                },
-              ] as {
-                value: EditorViewMode;
-                label: string;
-                tooltip: string;
-                icon: typeof EyeIcon;
-              }[]
-            ).map((mode) => {
-              const isActive = viewMode === mode.value;
-              return (
-                <Button
-                  key={mode.value}
-                  className={
-                    isActive
-                      ? 'mdkit-view-mode-btn is-active'
-                      : 'mdkit-view-mode-btn'
-                  }
-                  label={mode.label}
-                  tooltip={mode.tooltip}
-                  variant={isActive ? 'secondary' : 'ghost'}
-                  size="sm"
-                  aria-pressed={isActive}
-                  icon={<Icon icon={mode.icon} size="sm" />}
-                  onClick={() => setViewMode(mode.value)}
-                />
-              );
-            })}
-          </HStack>
-          <IconButton
-            label={settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲'}
-            tooltip={settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲'}
-            variant="ghost"
-            size="sm"
-            aria-pressed={settings.showOutline}
-            icon={<PanelToggleIcon side="right" isOpen={settings.showOutline} />}
-            onClick={() =>
-              updateSettings({ showOutline: !settings.showOutline })
-            }
-          />
+      onMouseDown={handleTitleBarMouseDown}>
+      <HStack gap={2} vAlign="center" className="mdkit-title-start" style={sidebarStyle}>
+        <img
+          src="/icon.svg"
+          alt="MD Kit"
+          className="mdkit-titlebar-icon"
+          draggable={false}
+        />
+        <HStack gap={1} vAlign="center">
           <IconButton
             label={
               settings.colorMode === 'system'
@@ -281,46 +175,92 @@ export const TitleBar = memo(function TitleBar({
               updateSettings({ colorMode: nextMode });
             }}
           />
-
-          {inTauri && (
-            <>
-              <Divider orientation="vertical" />
-              <IconButton
-                label="最小化"
-                tooltip="最小化"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={MinusIcon} size="sm" />}
-                onClick={() => void windowMinimize()}
-              />
-              <IconButton
-                label={isMaximized ? '还原窗口' : '最大化'}
-                tooltip={isMaximized ? '还原' : '最大化'}
-                variant="ghost"
-                size="sm"
-                icon={
-                  <Icon
-                    icon={isMaximized ? Square2StackIcon : StopIcon}
-                    size="sm"
-                  />
-                }
-                onClick={() =>
-                  void windowToggleMaximize().then(setIsMaximized).catch(() => {})
-                }
-              />
-              <IconButton
-                className="mdkit-window-close"
-                label="关闭窗口"
-                tooltip="关闭"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={XMarkIcon} size="sm" />}
-                onClick={() => void windowClose()}
-              />
-            </>
+          <IconButton
+            id="mdkit-sidebar-toggle"
+            size="sm"
+            variant="ghost"
+            label={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
+            tooltip={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
+            aria-expanded={!isSidebarCollapsed}
+            aria-controls="mdkit-sidebar"
+            icon={<PanelToggleIcon side="left" isOpen={!isSidebarCollapsed} />}
+            onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
+          />
+          {isSidebarCollapsed && (
+            <IconButton
+              {...sidebarTrigger}
+              size="sm"
+              variant="ghost"
+              label={updateReady ? '打开侧栏菜单，更新已就绪' : '打开侧栏菜单'}
+              tooltip={updateReady ? '更新已就绪' : '打开侧栏菜单'}
+              aria-controls="mdkit-sidebar"
+              icon={updateReady ? (
+                <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true">
+                  <Bars3Icon width="24" height="24" />
+                  <circle cx="20" cy="4" r="4" fill="var(--color-accent)" stroke="var(--color-background-body)" strokeWidth="2" />
+                </svg>
+              ) : <Icon icon={Bars3Icon} size="sm" />}
+            />
           )}
+          <IconButton
+            label="命令 / 搜索"
+            tooltip={withShortcut('命令 / 搜索', settings.shortcuts.palette)}
+            variant="ghost"
+            size="sm"
+            icon={<Icon icon={MagnifyingGlassIcon} size="sm" />}
+            onClick={() => setCommandPaletteOpen(true)}
+          />
         </HStack>
-      }
-    />
+      </HStack>
+      {inEditor && <EditorTabs />}
+      <HStack gap={1.5} vAlign="center" className="mdkit-title-actions">
+        {outline && !settings.showEditorToolbar && <ViewModeSwitch compact />}
+        {outline && (
+          <IconButton {...outline.trigger}
+            label={outlineLabel}
+            tooltip={outlineLabel}
+            variant="ghost"
+            size="sm"
+            icon={<PanelToggleIcon side="right" isOpen={outline.open} />} />
+        )}
+        {inTauri && (
+          <>
+            <Divider orientation="vertical" />
+            <IconButton
+              label="最小化"
+              tooltip="最小化"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={MinusIcon} size="sm" />}
+              onClick={() => void windowMinimize()}
+            />
+            <IconButton
+              label={isMaximized ? '还原窗口' : '最大化'}
+              tooltip={isMaximized ? '还原' : '最大化'}
+              variant="ghost"
+              size="sm"
+              icon={
+                <Icon
+                  icon={isMaximized ? Square2StackIcon : StopIcon}
+                  size="sm"
+                />
+              }
+              onClick={() =>
+                void windowToggleMaximize().then(setIsMaximized).catch(() => {})
+              }
+            />
+            <IconButton
+              className="mdkit-window-close"
+              label="关闭窗口"
+              tooltip="关闭"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={XMarkIcon} size="sm" />}
+              onClick={() => void windowClose()}
+            />
+          </>
+        )}
+      </HStack>
+    </HStack>
   );
 });

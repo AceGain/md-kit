@@ -167,7 +167,7 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="显示右侧大纲（TOC）"
-                    description="根据文档标题自动生成可滚动定位的目录大纲"
+                    description="空间充足时常驻右侧，空间不足时可从标题栏打开浮动大纲。"
                     value={settings.showOutline}
                     onChange={(val) => updateSettings({ showOutline: val })}
                     labelPosition="start"

@@ -320,6 +320,21 @@ export const neutralTheme = {
         "lineHeight": "var(--text-display-3-leading)"
       }
     },
+    "tab": {
+      "base": {
+        "borderRadius": "var(--radius-element) var(--radius-element) 0 0",
+        "paddingInline": "var(--spacing-3)",
+        "minHeight": "calc(var(--size-element-sm) + var(--spacing-2))"
+      },
+      "selected": {
+        "backgroundColor": "var(--color-background-surface)"
+      }
+    },
+    "tab-indicator": {
+      "base": {
+        "display": "none"
+      }
+    },
     "item": {
       "selected": {
         "--color-text-secondary": "light-dark(#474747, #c6c6c6)"

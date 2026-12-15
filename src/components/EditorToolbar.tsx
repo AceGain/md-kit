@@ -17,6 +17,7 @@ import {
   Ellipsis, ListChecks, FileSliders, PanelTopClose, type LucideIcon,
 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
+import { ViewModeSwitch } from './ViewModeSwitch';
 import { withShortcut } from '../lib/shortcuts';
 import { isTauriRuntime } from '../lib/tauri';
 import {
@@ -138,41 +139,37 @@ export const EditorToolbar = memo(function EditorToolbar({
   const [menuHeight, setMenuHeight] = useState<number>();
   const [iconsOnly, setIconsOnly] = useState(false);
   const fileButtonStyle = iconsOnly ? undefined : { paddingInline: 'var(--spacing-1-5)' };
-  const [insets, setInsets] = useState({ marginInlineStart: 0, marginInlineEnd: 0 });
+  const [endInset, setEndInset] = useState(0);
   useLayoutEffect(() => {
     const row = toolbar.current!;
     const space = lane.current!;
     if (!canvasViewport) return;
-    // Use the rendered writing column, including its width preset. Split mode
-    // has a single toolbar for the two panes. The outline is outside the stage.
-    const selector = viewMode === 'source' ? '.cm-content'
-      : viewMode === 'split' ? '.mdkit-split-stage' : '.mdkit-milkdown-host';
-    const canvas = canvasViewport.querySelector<HTMLElement>(selector) ?? canvasViewport;
     const measure = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const canvasBounds = canvas.getBoundingClientRect();
+      const canvasBounds = canvasViewport.getBoundingClientRect();
       const bounds = space.getBoundingClientRect();
-      const rowBounds = row.getBoundingClientRect();
       setMenuHeight(canvasViewport.clientHeight || undefined);
-      // Keep both file buttons available. Drop only their labels when the
-      // file group would otherwise crowd the editing commands off the canvas.
-      setIconsOnly(rowBounds.right - canvasBounds.left < 55 * rem);
+      setIconsOnly(row.getBoundingClientRect().width < 55 * rem);
 
-      // Align to the writing column, reserving the right edge for file actions.
-      // Keep the history buttons beside the last visible format command.
-      const start = Math.max(0, canvasBounds.left - bounds.left);
+      // Keep tools at the toolbar's leading edge even when the document is centered.
       const end = Math.max(0, bounds.right - canvasBounds.right);
-      setCompact(bounds.width - start - end < 10 * rem);
-      setInsets(prev => prev.marginInlineStart === start && prev.marginInlineEnd === end
-        ? prev : { marginInlineStart: start, marginInlineEnd: end });
+      setCompact(bounds.width - end < 10 * rem);
+      setEndInset(end);
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    for (const element of [row, space, canvasViewport, canvas]) observer.observe(element);
-    const gutters = viewMode === 'source' && canvasViewport.querySelector('.cm-gutters');
-    if (gutters) observer.observe(gutters);
-    return () => observer.disconnect();
-  }, [canvasViewport, viewMode, activeTabId]);
+    // Collapsing action labels resizes the formatting lane itself.
+    // Coalesce lane and canvas notifications before updating it.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    for (const element of [row, space, canvasViewport]) observer.observe(element);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [canvasViewport]);
   const shortcut = (action: EditorAction) =>
     action === 'bold' || action === 'italic' || action === 'strikethrough' ? shortcuts[action] : '';
   const activate = (action: EditorAction) => {
@@ -237,7 +234,7 @@ export const EditorToolbar = memo(function EditorToolbar({
         startContent={
           <>
             <HStack ref={lane} vAlign="center" style={{ flex: '1 1 0%', minWidth: 0, contain: 'inline-size' }}>
-              <HStack gap={1} vAlign="center" style={{ minWidth: 0, ...insets }}>
+              <HStack gap={1} vAlign="center" style={{ minWidth: 0, marginInlineEnd: endInset }}>
                 {extensions.frontmatter && (
                   <>
                     <IconButton label="文档属性" aria-haspopup="dialog" onClick={onProperties}
@@ -272,6 +269,8 @@ export const EditorToolbar = memo(function EditorToolbar({
                 </OverflowList>
               </HStack>
             </HStack>
+            <ViewModeSwitch compact={iconsOnly} />
+            <Divider orientation="vertical" />
             <Button label="保存" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
               tooltip={withShortcut('保存', shortcuts.save)}
               icon={<Icon icon={Save} size="sm" />} onClick={() => void save()} />

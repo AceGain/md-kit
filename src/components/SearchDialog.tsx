@@ -22,9 +22,13 @@ import { withShortcut } from '../lib/shortcuts';
 interface SearchDialogProps {
   isDark: boolean;
   onProperties: () => void;
+  outlineOpen: boolean;
+  onToggleOutline: () => void;
 }
 
-export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }: SearchDialogProps) {
+export const SearchDialog = memo(function SearchDialog({
+  isDark, onProperties, outlineOpen, onToggleOutline,
+}: SearchDialogProps) {
   const showToast = useToast();
 
   const isSearchOpen = useEditorStore((s) => s.isSearchOpen);
@@ -87,11 +91,11 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
         label: '切换为纯源码模式',
         auxiliaryData: { group: '视图' },
       },
-      {
+      ...(inEditor ? [{
         id: 'cmd:toggle-outline',
-        label: settings.showOutline ? '隐藏右侧大纲' : '显示右侧大纲',
+        label: outlineOpen ? '隐藏右侧大纲' : '显示右侧大纲',
         auxiliaryData: { group: '视图' },
-      },
+      }] : []),
       ...(settings.markdown.frontmatter && inEditor ? [{
         id: 'cmd:properties',
         label: withShortcut('文档属性（YAML Frontmatter）', shortcuts.properties),
@@ -118,7 +122,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
 
     const openTabItems = tabs.map((tab) => ({
       id: `tab:${tab.id}`,
-      label: `切换到标签：${tab.title}`,
+      label: `切换到标签：${tab.title}${tab.directory ? ' · ' + tab.directory : ''}`,
       auxiliaryData: { group: '已打开标签' },
     }));
 
@@ -133,7 +137,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
     tabs,
     recentFiles,
     viewMode,
-    settings.showOutline,
+    outlineOpen,
     settings.shortcuts,
     settings.showEditorToolbar,
     settings.markdown.frontmatter,
@@ -161,8 +165,7 @@ export const SearchDialog = memo(function SearchDialog({ isDark, onProperties }:
     else if (id === 'cmd:mode-wysiwyg') setViewMode('wysiwyg');
     else if (id === 'cmd:mode-split') setViewMode('split');
     else if (id === 'cmd:mode-source') setViewMode('source');
-    else if (id === 'cmd:toggle-outline')
-      updateSettings({ showOutline: !settings.showOutline });
+    else if (id === 'cmd:toggle-outline') onToggleOutline();
     else if (id === 'cmd:properties') onProperties();
     else if (id === 'cmd:toggle-line-numbers')
       updateSettings({ showSourceLineNumbers: !settings.showSourceLineNumbers });
