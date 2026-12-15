@@ -13,6 +13,11 @@ export function isTauriRuntime(): boolean {
   }
 }
 
+export async function setWallpaperBackdrop(dark: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>('set_wallpaper_backdrop', { dark }).catch(() => false);
+}
+
 export function subscribeOpenFiles(openFile: (path: string) => Promise<unknown>, onError: (error: unknown) => void) {
   if (!isTauriRuntime()) return;
   let disposed = false;

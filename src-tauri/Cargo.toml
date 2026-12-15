@@ -36,6 +36,7 @@ tauri-plugin-process = "2"
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2"
+window-vibrancy = "0.8"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
 
 [target.'cfg(unix)'.dependencies]

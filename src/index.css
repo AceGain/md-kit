@@ -143,6 +143,15 @@ body,
   color: var(--color-text-primary);
 }
 
+/* Only expose the native wallpaper material after Windows accepts it.
+   Keep the editor, sidebar, menus and outline on their own opaque surfaces. */
+@media (forced-colors: none) {
+  html[data-mdkit-mica],
+  html[data-mdkit-mica] :is(body, #root, .mdkit-shell) {
+    background: transparent;
+  }
+}
+
 .mdkit-shell[data-resizing='true'] {
   cursor: col-resize;
   user-select: none;

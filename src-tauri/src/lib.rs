@@ -640,8 +640,38 @@ fn search_workspace(
     Ok(hits)
 }
 
+// DWM tracks wallpaper and window position. Report success so the webview
+// stays opaque when neither Mica variant is supported.
+#[tauri::command]
+fn set_wallpaper_backdrop(window: tauri::Window, dark: bool) -> bool {
+    #[cfg(windows)]
+    {
+        window_vibrancy::apply_tabbed(&window, Some(dark))
+            .or_else(|_| window_vibrancy::apply_mica(&window, Some(dark)))
+            .is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, dark);
+        false
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // WebView2 needs a transparent backing layer at window creation time.
+    if cfg!(windows) {
+        if let Some(main) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|w| w.label == "main")
+        {
+            main.transparent = true;
+        }
+    }
     let builder = tauri::Builder::default().manage(open_files::PendingFiles::startup());
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(open_files::forward));
@@ -674,6 +704,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            set_wallpaper_backdrop,
             open_files::take_open_files,
             workspace::read_dir_tree,
             workspace::open_workspace_attachment,
@@ -692,6 +723,6 @@ pub fn run() {
             save_image_asset,
             search_workspace,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

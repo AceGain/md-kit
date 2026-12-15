@@ -74,7 +74,7 @@ import { watchDocuments } from './store/documentSync';
 import { canvasLayoutRem, outlineWidthRem } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
-import { isTauriRuntime, openExternalLink, subscribeOpenFiles } from './lib/tauri';
+import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
 import { restoreUpdateSession } from './store/updateSession';
 import { version } from '../package.json';
 import { getEditorActionTarget } from './lib/editorActions';
@@ -1612,6 +1612,14 @@ export function App() {
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)', false);
   const isDark =
     colorMode === 'dark' || (colorMode === 'system' && prefersDark);
+
+  useEffect(() => {
+    let current = true;
+    void setWallpaperBackdrop(isDark).then((enabled) => {
+      if (current) document.documentElement.toggleAttribute('data-mdkit-mica', enabled);
+    });
+    return () => { current = false; };
+  }, [isDark]);
 
   return (
     <Theme theme={neutralTheme} mode={colorMode}>
