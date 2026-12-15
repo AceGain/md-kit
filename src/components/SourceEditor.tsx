@@ -75,7 +75,6 @@ interface SourceEditorProps {
   isDark: boolean;
   showLineNumbers: boolean;
   isSplit?: boolean;
-  isCenteredLayout?: boolean;
   onChange: (nextValue: string) => void;
   onCursorChange?: (info: CursorInfo) => void;
   onScrollElementReady?: (el: HTMLElement | null) => void;
@@ -240,7 +239,6 @@ export const SourceEditor = memo(function SourceEditor({
   isDark,
   showLineNumbers,
   isSplit = false,
-  isCenteredLayout = false,
   onChange,
   onCursorChange,
   onScrollElementReady,
@@ -650,7 +648,6 @@ export const SourceEditor = memo(function SourceEditor({
       ref={hostRef}
       className="mdkit-source-host"
       data-line-numbers={showLineNumbers ? 'true' : 'false'}
-      data-centered={isCenteredLayout ? 'true' : 'false'}
     />
   );
 });

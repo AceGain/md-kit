@@ -1,19 +1,55 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { outlineWidthRem } from '../src/lib/outlineLayout.ts';
+import { canvasLayoutRem, outlineWidthRem } from '../src/lib/outlineLayout.ts';
 
-test('the same workspace can dock a single editor outline but float a split one', () => {
-  const main = 1035 / 16;
-  assert.equal(outlineWidthRem(main, false), 207 / 16);
-  assert.equal(outlineWidthRem(main, true), null);
-  // Collapsing the sidebar frees space without a window resize.
-  assert.equal(outlineWidthRem(1304 / 16, true), 260.8 / 16);
+test('fixed canvases keep the same text width with or without space for a docked outline', () => {
+  for (const [preset, width, left, body, right] of [
+    ['compact', 720, 76, 592, 52],
+    ['standard', 860, 84, 708, 68],
+    ['wide', 1080, 96, 916, 68],
+  ] as const) {
+    for (const main of [width, 1200, 1280, 1520, 2048]) {
+      const page = canvasLayoutRem(main / 16, preset);
+      assert.ok(page);
+      assert.equal(page.width * 16, width);
+      assert.equal(page.start * 16, left);
+      assert.equal(page.end * 16, right);
+      assert.equal((page.width - page.start - page.end) * 16, body);
+      const docked = outlineWidthRem(main / 16, false, preset) ?? 0;
+      assert.ok(page.width + docked <= main / 16);
+    }
+  }
+  assert.equal(canvasLayoutRem(90, 'full'), null);
 });
 
-test('docking reserves room for the document and bounds the outline width', () => {
-  assert.equal(outlineWidthRem(49.99, false), null);
-  assert.equal(outlineWidthRem(50, false), 12.5);
-  assert.equal(outlineWidthRem(69.37, true), null);
-  assert.equal(outlineWidthRem(69.375, true), 13.875);
-  assert.equal(outlineWidthRem(120, true), 18.75);
+test('a narrow canvas scales its insets down to the editor control minimums', () => {
+  const page = canvasLayoutRem(1003 / 16, 'wide');
+  assert.ok(page);
+  assert.equal(page.width, 1003 / 16);
+  assert.ok(page.start >= 4 && page.start < 6);
+  assert.ok(page.end >= 2 && page.end < 4.25);
+  assert.deepEqual(canvasLayoutRem(22, 'standard'), { width: 22, start: 4, end: 2 });
+});
+
+test('docking follows available workspace after sidebar resizing and display scaling', () => {
+  assert.equal(outlineWidthRem(1003 / 16, false, 'standard'), null);
+  assert.equal(outlineWidthRem(1199.9 / 16, false, 'compact'), null);
+  assert.equal(outlineWidthRem(1200 / 16, false, 'standard'), 240 / 16);
+  assert.equal(outlineWidthRem(1304 / 16, false, 'full'), 260.8 / 16);
+  assert.equal(outlineWidthRem(1520 / 16, false, 'standard'), 280 / 16);
+});
+
+test('wide canvas keeps its full width before the outline can dock', () => {
+  assert.equal(outlineWidthRem(1200 / 16, false, 'wide'), null);
+  assert.equal(outlineWidthRem(1279 / 16, false, 'wide'), null);
+  assert.equal(outlineWidthRem(1280 / 16, false, 'wide'), 200 / 16);
+  assert.equal(outlineWidthRem(1304 / 16, false, 'wide'), 224 / 16);
+});
+
+test('split mode reserves both panes and the divider regardless of the canvas setting', () => {
+  for (const preset of ['compact', 'standard', 'wide', 'full'] as const) {
+    assert.equal(outlineWidthRem(1035 / 16, true, preset), null);
+    assert.equal(outlineWidthRem(1200 / 16, true, preset), 232 / 16);
+    assert.equal(outlineWidthRem(1304 / 16, true, preset), 260.8 / 16);
+  }
 });

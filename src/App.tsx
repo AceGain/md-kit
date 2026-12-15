@@ -71,7 +71,7 @@ import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { DocumentChangeBanner } from './components/DocumentChangeBanner';
 import { watchDocuments } from './store/documentSync';
-import { outlineWidthRem } from './lib/outlineLayout';
+import { canvasLayoutRem, outlineWidthRem } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, subscribeOpenFiles } from './lib/tauri';
@@ -90,14 +90,7 @@ import { ConfirmDialogs } from './components/ConfirmDialogs';
 import { SettingsView } from './components/SettingsView';
 import { releaseUrl, UpdateNotifications } from './components/UpdateSettings';
 import { StatusBar } from './components/StatusBar';
-import type { ContentWidthPreset, OutlineHeading } from './types/editor';
-
-const WIDTH_MAP: Record<ContentWidthPreset, string> = {
-  compact: '45rem',
-  standard: '53.75rem',
-  wide: '67.5rem',
-  full: '100%',
-};
+import type { OutlineHeading } from './types/editor';
 
 const SCROLL_NAV_KEYS = new Set([
   'ArrowUp',
@@ -179,9 +172,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const activeView = useEditorStore((s) => s.activeView);
   const searchTarget = useEditorStore((s) => s.searchTarget);
   const [mainWidthRem, setMainWidthRem] = useState(0);
-  const outlineWidth = outlineWidthRem(mainWidthRem, viewMode === 'split');
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const settings = useEditorStore((s) => s.settings);
+  const outlineWidth = outlineWidthRem(mainWidthRem, viewMode === 'split', settings.contentWidth);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef, 'mdkit-sidebar-trigger');
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
@@ -1254,24 +1247,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     setIsResizingSplit(false);
   };
 
-  const editorCanvasStyle: CSSProperties = useMemo(
-    () => ({
-      maxWidth: WIDTH_MAP[settings.contentWidth],
-      width: '100%',
-      marginInline: 'auto',
-      ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
-      ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
-    }),
-    [settings.contentWidth, settings.fontSize, settings.lineHeight],
-  );
-
   const editorTypographyVars: CSSProperties = useMemo(
     () => ({
       ['--mdkit-editor-font-size' as string]: `${settings.fontSize}px`,
       ['--mdkit-editor-line-height' as string]: String(settings.lineHeight),
-      ['--mdkit-source-max-width' as string]: WIDTH_MAP[settings.contentWidth],
     }),
-    [settings.contentWidth, settings.fontSize, settings.lineHeight],
+    [settings.fontSize, settings.lineHeight],
   );
 
   const narrowYieldCeiling = `max(${SIDEBAR_MIN_WIDTH}px, min(${SIDEBAR_NARROW_MAX_PERCENT}%, calc(100% - ${MAIN_PANEL_MIN_WIDTH}px)))`;
@@ -1296,6 +1277,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const isFixedScrollStage =
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
+  const canvas = inEditor && viewMode !== 'split'
+    ? canvasLayoutRem(mainWidthRem, settings.contentWidth)
+    : null;
+  const dockedOutlineWidth = outlineOpen && outlineWidth !== null ? `${outlineWidth}rem` : undefined;
 
   const outline = inEditor && activeTab ? (
     <OutlinePanel
@@ -1313,6 +1298,17 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       variant={outlineOpen ? 'secondary' : 'ghost'}
       size="sm"
       icon={<Icon icon={ListTree} size="sm" />} />
+  );
+  const dockedOutline = dockedOutlineWidth && (
+    <LayoutPanel
+      isScrollable={false}
+      padding={3}
+      width={dockedOutlineWidth}
+      role="complementary"
+      label="文档大纲"
+      className="mdkit-outline-panel">
+      {outline}
+    </LayoutPanel>
   );
   const outlineOverlay = outline && outlineWidth === null && (
     <VStack
@@ -1424,7 +1420,15 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           onLostPointerCapture={handleSashPointerUp}
           onDoubleClick={handleSashDoubleClick} />
 
-        <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel">
+        <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel"
+          data-centered={canvas ? true : undefined}
+          style={{
+            '--mdkit-panel-width': canvas ? undefined : `${mainWidthRem}rem`,
+            '--mdkit-canvas-width': canvas ? `${canvas.width}rem` : undefined,
+            '--mdkit-page-inset': canvas ? `${canvas.start}rem` : undefined,
+            '--mdkit-end-inset': canvas ? `${canvas.end}rem` : undefined,
+            '--mdkit-outline-width': dockedOutlineWidth,
+          } as CSSProperties}>
           <VStack gap={0} className="mdkit-main-body">
             {activeView === 'settings' ? (
               <SettingsView />
@@ -1453,69 +1457,120 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                   </VStack>
                 ) : undefined}
                 content={
-                  <LayoutContent
-                    ref={setScrollContainerEl}
-                    className={
-                      isFixedScrollStage
-                        ? 'mdkit-split-container'
-                        : 'mdkit-editor-scroll'
-                    }
-                    role="region"
-                    label="Markdown 编辑区"
-                    padding={isFixedScrollStage ? 0 : 4}
-                    isScrollable={!isFixedScrollStage}>
-                    {!activeTab || !parsedDoc ? (
-                      <Center height="100%">
-                        <VStack gap={4} style={{ alignItems: 'center' }}>
-                          <Icon
-                            icon={DocumentTextIcon}
-                            size="lg"
-                            color="secondary"
-                          />
-                          <Heading level={3}>没有打开的 Markdown 文档</Heading>
-                          <Text type="supporting" color="secondary">
-                            新建一篇文档，或者打开本地 Markdown 文件与文件夹开始写作
-                          </Text>
-                          <HStack gap={2}>
-                            <Button
-                              label="新建文档"
-                              variant="primary"
-                              icon={<Icon icon={PlusIcon} size="xsm" />}
-                              onClick={createNewTab}
+                  <VStack gap={0} height="100%" minHeight={0} className="mdkit-document-stage">
+                    <LayoutContent
+                      ref={setScrollContainerEl}
+                      className={
+                        isFixedScrollStage
+                          ? 'mdkit-split-container'
+                          : 'mdkit-editor-scroll'
+                      }
+                      role="region"
+                      label="Markdown 编辑区"
+                      padding={isFixedScrollStage ? 0 : 4}
+                      isScrollable={!isFixedScrollStage}>
+                      {!activeTab || !parsedDoc ? (
+                        <Center height="100%">
+                          <VStack gap={4} style={{ alignItems: 'center' }}>
+                            <Icon
+                              icon={DocumentTextIcon}
+                              size="lg"
+                              color="secondary"
                             />
-                            <Button
-                              label="打开文件"
-                              variant="secondary"
-                              icon={<Icon icon={DocumentTextIcon} size="xsm" />}
-                              onClick={() => void openFileViaDialog()}
+                            <Heading level={3}>没有打开的 Markdown 文档</Heading>
+                            <Text type="supporting" color="secondary">
+                              新建一篇文档，或者打开本地 Markdown 文件与文件夹开始写作
+                            </Text>
+                            <HStack gap={2}>
+                              <Button
+                                label="新建文档"
+                                variant="primary"
+                                icon={<Icon icon={PlusIcon} size="xsm" />}
+                                onClick={createNewTab}
+                              />
+                              <Button
+                                label="打开文件"
+                                variant="secondary"
+                                icon={<Icon icon={DocumentTextIcon} size="xsm" />}
+                                onClick={() => void openFileViaDialog()}
+                              />
+                              <Button
+                                label="打开文件夹"
+                                variant="secondary"
+                                icon={<Icon icon={FolderOpenIcon} size="xsm" />}
+                                onClick={() => void openWorkspaceFolder()}
+                              />
+                            </HStack>
+                          </VStack>
+                        </Center>
+                      ) : viewMode === 'split' ? (
+                        <HStack
+                          ref={splitStageRef}
+                          gap={0}
+                          vAlign="stretch"
+                          className="mdkit-split-stage"
+                          style={editorTypographyVars}>
+                          <StackItem
+                            size="static"
+                            className="mdkit-split-pane mdkit-split-source-pane"
+                            style={{ width: `min(calc(${splitRatio * 100}% - var(--spacing-1)), 100% - 19rem)` }}
+                            onFocus={() => {
+                              activeSplitPaneRef.current = 'source';
+                            }}>
+                            <SourceEditor
+                              key={activeTab.id}
+                              ref={sourceEditorRef}
+                              isSplit
+                              value={activeTab.content}
+                              docKey={activeTab.id}
+                              isDark={isDark}
+                              showLineNumbers={settings.showSourceLineNumbers}
+                              onChange={handleSourceChange}
+                              onCursorChange={setCursorInfo}
+                              onScrollElementReady={setSourceScrollEl}
                             />
-                            <Button
-                              label="打开文件夹"
-                              variant="secondary"
-                              icon={<Icon icon={FolderOpenIcon} size="xsm" />}
-                              onClick={() => void openWorkspaceFolder()}
-                            />
-                          </HStack>
-                        </VStack>
-                      </Center>
-                    ) : viewMode === 'split' ? (
-                      <HStack
-                        ref={splitStageRef}
-                        gap={0}
-                        vAlign="stretch"
-                        className="mdkit-split-stage"
-                        style={editorTypographyVars}>
-                        <StackItem
-                          size="static"
-                          className="mdkit-split-pane mdkit-split-source-pane"
-                          style={{ width: `min(calc(${splitRatio * 100}% - var(--spacing-1)), 100% - 19rem)` }}
-                          onFocus={() => {
-                            activeSplitPaneRef.current = 'source';
-                          }}>
+                          </StackItem>
+
+                          <StackItem
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label="调节分屏源码与预览比例"
+                            aria-valuenow={Math.round(splitRatio * 100)}
+                            aria-valuemin={Math.round(SPLIT_RATIO_MIN * 100)}
+                            aria-valuemax={Math.round(SPLIT_RATIO_MAX * 100)}
+                            aria-valuetext={`${Math.round(splitRatio * 100)}%`}
+                            className="mdkit-sash mdkit-split-sash"
+                            data-dragging={isResizingSplit ? 'true' : undefined}
+                            onPointerEnter={updateSashHighlight}
+                            onPointerDown={handleSplitSashPointerDown}
+                            onPointerMove={handleSplitSashPointerMove}
+                            onPointerUp={handleSplitSashPointerUp}
+                            onPointerCancel={handleSplitSashPointerUp}
+                            onLostPointerCapture={handleSplitSashPointerUp}
+                            onDoubleClick={resetSplitRatio} />
+
+                          <StackItem
+                            ref={setSplitPreviewScrollEl}
+                            size="fill"
+                            isScrollable
+                            role="region"
+                            aria-label="右侧预览区"
+                            className="mdkit-split-pane mdkit-split-preview-scroll"
+                            onFocus={() => {
+                              activeSplitPaneRef.current = 'preview';
+                            }}>
+                            <VStack gap={0} className="mdkit-split-preview-inner">
+                              {preview}
+                            </VStack>
+                          </StackItem>
+                        </HStack>
+                      ) : viewMode === 'source' ? (
+                        <VStack
+                          className="mdkit-source-single-stage"
+                          style={editorTypographyVars}>
                           <SourceEditor
                             key={activeTab.id}
                             ref={sourceEditorRef}
-                            isSplit
                             value={activeTab.content}
                             docKey={activeTab.id}
                             isDark={isDark}
@@ -1524,78 +1579,17 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             onCursorChange={setCursorInfo}
                             onScrollElementReady={setSourceScrollEl}
                           />
-                        </StackItem>
-
-                        <StackItem
-                          role="separator"
-                          aria-orientation="vertical"
-                          aria-label="调节分屏源码与预览比例"
-                          aria-valuenow={Math.round(splitRatio * 100)}
-                          aria-valuemin={Math.round(SPLIT_RATIO_MIN * 100)}
-                          aria-valuemax={Math.round(SPLIT_RATIO_MAX * 100)}
-                          aria-valuetext={`${Math.round(splitRatio * 100)}%`}
-                          className="mdkit-sash mdkit-split-sash"
-                          data-dragging={isResizingSplit ? 'true' : undefined}
-                          onPointerEnter={updateSashHighlight}
-                          onPointerDown={handleSplitSashPointerDown}
-                          onPointerMove={handleSplitSashPointerMove}
-                          onPointerUp={handleSplitSashPointerUp}
-                          onPointerCancel={handleSplitSashPointerUp}
-                          onLostPointerCapture={handleSplitSashPointerUp}
-                          onDoubleClick={resetSplitRatio} />
-
-                        <StackItem
-                          ref={setSplitPreviewScrollEl}
-                          size="fill"
-                          isScrollable
-                          role="region"
-                          aria-label="右侧预览区"
-                          className="mdkit-split-pane mdkit-split-preview-scroll"
-                          onFocus={() => {
-                            activeSplitPaneRef.current = 'preview';
-                          }}>
-                          <VStack gap={0} className="mdkit-split-preview-inner">
-                            {preview}
-                          </VStack>
-                        </StackItem>
-                      </HStack>
-                    ) : viewMode === 'source' ? (
-                      <VStack
-                        className="mdkit-source-single-stage"
-                        style={editorTypographyVars}>
-                        <SourceEditor
-                          key={activeTab.id}
-                          ref={sourceEditorRef}
-                          value={activeTab.content}
-                          docKey={activeTab.id}
-                          isDark={isDark}
-                          showLineNumbers={settings.showSourceLineNumbers}
-                          isCenteredLayout={settings.contentWidth !== 'full'}
-                          onChange={handleSourceChange}
-                          onCursorChange={setCursorInfo}
-                          onScrollElementReady={setSourceScrollEl}
-                        />
-                      </VStack>
-                    ) : (
-                      <VStack gap={0} style={editorCanvasStyle}>
-                        {preview}
-                      </VStack>
-                    )}
-                  </LayoutContent>
+                        </VStack>
+                      ) : (
+                        <VStack gap={0} className="mdkit-preview-canvas" style={editorTypographyVars}>
+                          {preview}
+                        </VStack>
+                      )}
+                    </LayoutContent>
+                    {viewMode !== 'split' && dockedOutline}
+                  </VStack>
                 }
-                end={
-                  outlineOpen && outlineWidth !== null ? (
-                    <LayoutPanel
-                      isScrollable={false}
-                      padding={3}
-                      width={`${outlineWidth}rem`}
-                      role="complementary"
-                      label="文档大纲"
-                      className="mdkit-outline-panel">
-                      {outline}
-                    </LayoutPanel>
-                  ) : undefined
-                }
+                end={viewMode === 'split' && dockedOutline}
               />
             )}
           </VStack>

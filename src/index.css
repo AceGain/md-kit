@@ -508,6 +508,102 @@ body,
   scrollbar-gutter: stable;
 }
 
+.mdkit-preview-canvas {
+  width: 100%;
+}
+
+/* Single-pane scrollports span the entire stage, including both margins.
+   Reserve the outline inside the right padding, clear of the native thumb. */
+.mdkit-document-stage {
+  position: relative;
+  --mdkit-page-margin: 0%;
+  --mdkit-outline-space: var(--mdkit-outline-width, 0%);
+  --mdkit-scrollbar-space: var(--spacing-3);
+}
+
+/* Only full width adapts its insets to the workspace and docked outline. */
+.mdkit-main-panel:not([data-centered]) .mdkit-document-stage {
+  --mdkit-page-inset: clamp(
+    calc(2 * var(--spacing-8)),
+    var(--mdkit-panel-width) * 0.06,
+    calc(2 * var(--spacing-10) + var(--spacing-1))
+  );
+  /* On narrow screens collapse the trailing whitespace before the handle gutter. */
+  --mdkit-end-inset: clamp(
+    var(--spacing-8),
+    (100% - 36rem) / 2,
+    var(--mdkit-page-inset)
+  );
+
+  &:has(> .mdkit-outline-panel) {
+    --mdkit-end-inset: clamp(
+      calc(2 * var(--spacing-6)),
+      (var(--mdkit-panel-width) - 75rem) * 0.08 + 2 * var(--spacing-6),
+      calc(2 * var(--spacing-8))
+    );
+  }
+}
+
+.mdkit-main-panel[data-centered] .mdkit-document-stage {
+  --mdkit-document-width: calc(var(--mdkit-canvas-width) + var(--mdkit-outline-space));
+  --mdkit-page-margin: max(0%, (100% - var(--mdkit-document-width)) / 2);
+}
+
+.mdkit-main-panel[data-centered] :is(.mdkit-editor-scroll, .mdkit-source-single-stage .cm-scroller) {
+  background-color: light-dark(
+    color-mix(in srgb, var(--color-background-body) 72%, var(--color-background-surface)),
+    var(--color-background-body)
+  );
+  background-image: linear-gradient(var(--color-background-surface) 0 0);
+  background-origin: border-box;
+  background-size: min(100%, var(--mdkit-document-width)) 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.mdkit-document-stage :is(.mdkit-editor-scroll, .mdkit-source-single-stage .cm-scroller) {
+  padding-inline-end: calc(
+    var(--mdkit-page-margin) + var(--mdkit-outline-space) + var(--mdkit-end-inset)
+    - var(--mdkit-scrollbar-space) - var(--mdkit-source-padding, 0rem)
+  );
+}
+
+.mdkit-document-stage .mdkit-editor-scroll {
+  padding-inline-start: calc(var(--mdkit-page-margin) + var(--mdkit-page-inset));
+}
+
+.mdkit-source-single-stage .cm-scroller {
+  /* The trailing inset includes CodeMirror's content and line padding. */
+  --mdkit-source-padding: calc(var(--spacing-4) + var(--spacing-0-5));
+  padding-inline-start: var(--mdkit-page-margin);
+  justify-content: flex-end;
+}
+
+/* Let the gap between line numbers and text shrink for long documents. */
+.mdkit-source-single-stage .cm-scroller > .cm-gutters {
+  order: -1;
+}
+
+.mdkit-source-single-stage .cm-scroller::before {
+  content: '';
+  flex: 0 1 var(--spacing-4);
+}
+
+.mdkit-source-single-stage .cm-lineNumbers .cm-gutterElement {
+  padding-inline-start: 0;
+}
+
+.mdkit-source-single-stage .cm-scroller > .cm-content {
+  padding-inline-start: 0;
+  flex: 0 0 calc(100% - var(--mdkit-page-inset) + var(--spacing-0-5));
+}
+
+.mdkit-document-stage > .mdkit-outline-panel {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(var(--mdkit-page-margin) + var(--mdkit-scrollbar-space));
+}
+
 .mdkit-outline-panel {
   background-color: var(--color-background-surface);
   contain: layout style;
@@ -776,9 +872,22 @@ body,
   --crepe-color-outline: var(--color-icon-secondary);
 }
 
-/* Reserve the same drag-handle gutter for the YAML header and the body. */
+/* Fit both block controls, their gap and the Crepe offset in the left inset. */
+.mdkit-preview-canvas .milkdown-block-handle .operation-item {
+  width: min(var(--spacing-8), calc((var(--mdkit-page-inset) - var(--spacing-3)) / 2));
+  padding-inline: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* The single-pane scrollport already reserves the drag-handle gutter. */
 .mdkit-yaml-preview,
 .mdkit-milkdown-host .milkdown .ProseMirror {
+  padding-inline: 0;
+}
+
+.mdkit-split-preview-inner .mdkit-yaml-preview,
+.mdkit-split-preview-inner .mdkit-milkdown-host .milkdown .ProseMirror {
   padding-inline: calc(var(--spacing-8) * 2 + var(--spacing-1)) var(--spacing-2);
 }
 
@@ -944,22 +1053,11 @@ body,
   overflow: hidden;
 }
 
-.mdkit-source-host[data-centered='true'] .cm-scroller {
-  justify-content: center;
-}
-
-.mdkit-source-host[data-centered='true'] .cm-content {
-  /* CodeMirror can retain a narrow inline flex-basis after a resize. */
-  flex: 1 1 var(--mdkit-source-max-width);
-  width: 100%;
-  max-width: var(--mdkit-source-max-width, 860px);
-}
-
 .mdkit-source-host[data-line-numbers='false'] .cm-gutters {
   display: none;
 }
 
-.mdkit-source-host[data-line-numbers='false'] .cm-content {
+.mdkit-split-source-pane .mdkit-source-host[data-line-numbers='false'] .cm-content {
   padding-inline: var(--spacing-6);
 }
 
