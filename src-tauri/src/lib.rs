@@ -599,6 +599,17 @@ fn search_workspace(
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                app.handle().plugin(
+                    tauri_plugin_updater::Builder::new()
+                        .default_version_comparator(|current, release| {
+                            release.version.pre.is_empty() && release.version > current
+                        })
+                        .build(),
+                )?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             if let Some(window) = app.get_webview_window("main") {
                 if let Some(icon) = app.default_window_icon().cloned() {
                     let _ = window.set_icon(icon);

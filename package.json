@@ -18,6 +18,8 @@
     "test": "node --test tests/*.test.ts tests/*.test.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:updater": "tauri build --config src-tauri/tauri.updater.conf.json",
+    "updater:manifest": "cargo run --locked --manifest-path src-tauri/Cargo.toml --example updater_manifest --",
     "preview": "vite preview",
     "tauri": "tauri"
   },
