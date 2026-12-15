@@ -449,3 +449,8 @@ test('setting the same query again keeps its results available', async () => {
   assert.equal(state().searchHits[0]?.line, 2);
   assert.equal(state().isSearching, false);
 });
+
+test('editing metadata in a header-only file preserves the absence of a terminal newline', () => {
+  const input = '---\ntitle: old\n---';
+  assert.equal(editProperty(parseFrontmatter(input), 'title', 'new'), input.replace('old', 'new'));
+});

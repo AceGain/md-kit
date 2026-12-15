@@ -69,3 +69,33 @@ test('new commands respect shortcuts assigned before the upgrade', () => {
   assert.equal(bindings.properties, '');
   assert.equal(bindings.strikethrough, '');
 });
+
+test('form edits preserve decimal spelling, layout, comments and body byte for byte', () => {
+  for (const rate of ['1.000000000000000000001', '0.1234567890123456789012345', '1e-300']) {
+    const input = "---\ntitle: 'old' # note\nrate: " + rate + "\ntags: [A,B]\nmeta: {x: 1.100000000000000001}\n---\n\n  ## Hello  \n";
+    const parsed = parseFrontmatter(input);
+    assert.equal(parsed.numberLiterals.get('rate'), rate);
+    assert.equal(editProperty(parsed, 'title', 'new'), input.replace('old', 'new'));
+    assert.equal(editProperty(parsed, 'amount', parsed.data.rate, 'rate'), input.replace('rate:', 'amount:'));
+    assert.equal(editProperty(parsed, 'title'), input.replace("title: 'old' # note\n", ''));
+    assert.equal(editProperty(parsed, 'ok', true), input.replace('\n---\n\n', '\nok: true\n---\n\n'));
+  }
+});
+
+test('reject unsafe decimal input but allow deliberate replacement and exponent notation', () => {
+  for (const value of ['1.000000000000000000001', '0.1234567890123456789012345', '1e-500']) {
+    assert.throws(() => propertyValue('number', value), /YAML 源码/);
+  }
+  assert.equal(propertyValue('number', '0.0012300e+02'), 0.123);
+  const input = '---\nrate: 1.000000000000000000001\n---\nbody';
+  assert.equal(editProperty(parseFrontmatter(input), 'rate', 1, 'rate', true), '---\nrate: 1\n---\nbody');
+});
+
+test('flow map insertion, rename and deletion leave other fields intact', () => {
+  const input = '---\n{title: old, tags: [A,B], n: 1.000000000000000001}\n---\nbody';
+  const parsed = parseFrontmatter(input);
+  assert.equal(editProperty(parsed, 'name', 'new', 'title'), input.replace('title: old', 'name: new'));
+  assert.equal(editProperty(parsed, 'title'), input.replace('title: old, ', ''));
+  assert.equal(editProperty(parsed, 'tags'), input.replace('tags: [A,B], ', ''));
+  assert.equal(editProperty(parsed, 'ok', true), input.replace('}', ', ok: true}'));
+});

@@ -100,3 +100,31 @@ test('split toolbar routes to the last focused editor of the current tab', () =>
   cleanups.forEach((cleanup) => cleanup());
   assert.equal(getEditorActionTarget('a', 'split'), undefined);
 });
+
+test('formatting leaves outer whitespace outside the delimiters and is reversible', () => {
+  for (const [action, marker] of [['italic', '*'], ['bold', '**'], ['strikethrough', '~~']] as const) {
+    const input = '  alpha \t beta';
+    const result = apply(input, 0, 9, action);
+    assert.equal(result.output, '  ' + marker + 'alpha' + marker + ' \t beta');
+    assert.equal(apply(result.output, result.anchor, result.head, action).output, input);
+    assert.equal(markdownAction(input, 0, 2, action), null);
+  }
+});
+
+test('toggle independent spans without stripping markers in code', () => {
+  const input = '**a** and ' + '`**literal**`' + ' and **b**';
+  assert.equal(apply(input, 0, input.length, 'bold').output, 'a and ' + '`**literal**`' + ' and b');
+  assert.equal(apply('**a** and **b**', 0, 15, 'bold').output, 'a and b');
+  assert.equal(apply('~~a~~ and ~~b~~', 0, 15, 'strikethrough').output, 'a and b');
+});
+
+test('block insertion reuses paragraph gaps without deleting existing newlines', () => {
+  for (const gap of ['', '\n', '\n\n']) {
+    assert.equal(apply('abc' + gap + 'tail', 3, 3, 'hr').output, 'abc\n\n---\n\ntail');
+  }
+  assert.equal(apply('abc\n\n\ntail', 3, 3, 'hr').output, 'abc\n\n---\n\n\ntail');
+});
+
+test('inline code refuses multiline input without flattening it', () => {
+  for (const input of ['a\n\nb', 'a\r\nb', 'a\rb']) assert.equal(markdownAction(input, 0, input.length, 'inlineCode'), null);
+});
