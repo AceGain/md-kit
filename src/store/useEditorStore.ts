@@ -296,9 +296,23 @@ export async function finishWrites() {
   while (writes.size) await Promise.all([...writes.values()]);
 }
 
+// Keep the tab strip in opening order. Only the switcher and overflow
+// priority use the separate, most-recent-first list.
+export function tabSelection(tabs: DocumentTab[], activeTabId: string | null, previous: readonly string[]) {
+  const remaining = new Set(tabs.map(tab => tab.id));
+  const recentTabIds = [];
+  if (activeTabId && remaining.delete(activeTabId)) recentTabIds.push(activeTabId);
+  for (const id of previous) {
+    if (remaining.delete(id)) recentTabIds.push(id);
+  }
+  recentTabIds.push(...remaining);
+  return { tabs, activeTabId, recentTabIds };
+}
+
 interface EditorStore {
   tabs: DocumentTab[];
   activeTabId: string | null;
+  recentTabIds: string[];
   viewMode: EditorViewMode;
   activeView: 'editor' | 'settings';
   activeSettingsSection: SettingsSection;
@@ -342,7 +356,7 @@ interface EditorStore {
 
   // Tab & document actions
   createNewTab: () => void;
-  selectTab: (tabId: string) => void;
+  selectTab: (tabId: string, cycleOrder?: readonly string[]) => void;
   closeTab: (tabId: string) => void;
   requestCloseTab: (tabId: string) => void;
   cancelCloseTab: () => void;
@@ -432,6 +446,7 @@ const initialTab = createWelcomeTab();
 export const useEditorStore = create<EditorStore>((set, get) => ({
   tabs: [initialTab],
   activeTabId: initialTab.id,
+  recentTabIds: [initialTab.id],
   viewMode: 'wysiwyg',
   activeView: 'editor',
   activeSettingsSection: 'appearance',
@@ -476,20 +491,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       updatedAt: Date.now(),
     };
     set((state) => ({
-      tabs: [...state.tabs, tab],
-      activeTabId: tab.id,
+      ...tabSelection([...state.tabs, tab], tab.id, state.recentTabIds),
       activeView: 'editor',
       cursorInfo: { line: 1, column: 1, selectedChars: 0 },
     }));
   },
 
-  selectTab: (tabId) => {
+  selectTab: (tabId, cycleOrder) => {
+    if (!get().tabs.some(tab => tab.id === tabId)) return;
     flushEditors(get().activeTabId);
-    set({
-      activeTabId: tabId,
+    set((state) => ({
+      ...tabSelection(state.tabs, tabId, cycleOrder ?? state.recentTabIds),
       activeView: 'editor',
       cursorInfo: { line: 1, column: 1, selectedChars: 0 },
-    });
+    }));
   },
 
   closeTab: (tabId) => {
@@ -507,8 +522,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         }
       }
       return {
-        tabs: nextTabs,
-        activeTabId: nextActiveId,
+        ...tabSelection(nextTabs, nextActiveId, state.recentTabIds),
         pendingCloseTabId:
           state.pendingCloseTabId === tabId ? null : state.pendingCloseTabId,
       };
@@ -582,8 +596,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         // ignore storage quota errors
       }
       return {
-        tabs: [...state.tabs, tab],
-        activeTabId: tab.id,
+        ...tabSelection([...state.tabs, tab], tab.id, state.recentTabIds),
         activeView: 'editor',
         recentFiles: nextRecent,
       };
@@ -840,8 +853,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         // ignore
       }
       return {
-        tabs: nextTabs,
-        activeTabId: nextActiveId,
+        ...tabSelection(nextTabs, nextActiveId, state.recentTabIds),
         recentFiles: nextRecent,
         pendingDeleteEntry: null,
       };
@@ -1168,7 +1180,10 @@ export function watchAutoSave(onError: (message: string) => void) {
 }
 
 // Reuse the same metadata while edits don't affect tab labels or dirty markers.
-type TabLabel = Pick<DocumentTab, 'id' | 'title' | 'filePath'> & { dirty: boolean };
+export type TabLabel = Pick<DocumentTab, 'id' | 'title' | 'filePath'> & {
+  dirty: boolean;
+  directory?: string;
+};
 let labels: TabLabel[] = [];
 export function selectTabLabels({ tabs }: EditorStore) {
   if (labels.length !== tabs.length || tabs.some((tab, i) => {
@@ -1176,8 +1191,16 @@ export function selectTabLabels({ tabs }: EditorStore) {
     return old.id !== tab.id || old.title !== tab.title ||
       old.filePath !== tab.filePath || old.dirty !== (tab.content !== tab.savedContent);
   })) {
-    labels = tabs.map(({ id, title, filePath, content, savedContent }) =>
-      ({ id, title, filePath, dirty: content !== savedContent }));
+    const names = new Map<string, number>();
+    for (const tab of tabs) {
+      const name = tab.title.toLowerCase();
+      names.set(name, (names.get(name) ?? 0) + 1);
+    }
+    labels = tabs.map(({ id, title, filePath, content, savedContent }) => ({
+      id, title, filePath, dirty: content !== savedContent,
+      directory: filePath && names.get(title.toLowerCase())! > 1
+        ? filePath.slice(0, -title.length) : undefined,
+    }));
   }
   return labels;
 }

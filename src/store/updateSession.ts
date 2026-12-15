@@ -2,7 +2,7 @@ import { LazyStore } from '@tauri-apps/plugin-store';
 import { readTextFile } from '../lib/tauri.ts';
 import { normalizeFsPath } from '../lib/workspaceFiles.ts';
 import type { DocumentTab, EditorViewMode } from '../types/editor.ts';
-import { diskTab, useEditorStore } from './useEditorStore.ts';
+import { diskTab, tabSelection, useEditorStore } from './useEditorStore.ts';
 
 type Pane = 'source' | 'preview';
 type Position = { cursor: number; scroll: number };
@@ -110,10 +110,11 @@ export async function restoreUpdateSession() {
       else restored.delete(tab.id);
     }
     const active = next.find(tab => tab.filePath === session.active) ?? next[0];
+    const selection = tabSelection(next, pristine ? active.id : current.activeTabId, current.recentTabIds);
     return pristine ? {
-      tabs: next, activeTabId: active.id, viewMode: session.mode,
+      ...selection, viewMode: session.mode,
       isSidebarCollapsed: session.collapsed === true,
-    } : { tabs: next };
+    } : selection;
   });
   await clearUpdateSession();
   return { version: session.version, missing };

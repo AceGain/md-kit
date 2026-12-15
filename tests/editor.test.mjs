@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { editProperty, extractOutlineFromMarkdown, parseFrontmatter, propertyKind, propertyValue } from '../src/lib/frontmatter.ts';
-import { dirtyTabs, registerEditor, useEditorStore as store, watchAutoSave } from '../src/store/useEditorStore.ts';
+import { dirtyTabs, registerEditor, selectTabLabels, useEditorStore as store, watchAutoSave } from '../src/store/useEditorStore.ts';
 
 globalThis.window = globalThis;
 globalThis.isTauri = true;
@@ -14,6 +14,33 @@ const edit = text => state().updateTabContent(current().id, text, current().revi
 beforeEach(() => {
   store.setState(store.getInitialState(), true);
   mockIPC(() => null);
+});
+
+test('tab history tracks activation independently of position and removes closed tabs', async () => {
+  mockIPC(() => '');
+  const a = current().id;
+  await state().openFileByPath('C:/docs/README.md');
+  const b = current().id;
+  await state().openFileByPath('C:/app/README.md');
+  const c = current().id;
+  assert.deepEqual(selectTabLabels(state()).map(tab => tab.directory), [undefined, 'C:/docs/', 'C:/app/']);
+  state().createNewTab();
+  const d = current().id;
+  await state().openFileByPath('C:/docs/README.md');
+  const order = state().recentTabIds;
+  assert.deepEqual(order, [b, d, c, a]);
+  state().selectTab(d, order);
+  state().selectTab(c, order);
+  assert.deepEqual(state().recentTabIds, [c, b, d, a]);
+  assert.deepEqual(state().tabs.map(t => t.id), [a, b, c, d]);
+  state().closeTab(b);
+  assert.equal(selectTabLabels(state())[1].directory, undefined);
+  assert.deepEqual(state().recentTabIds, [c, d, a]);
+  state().closeTab(c);
+  assert.deepEqual(state().recentTabIds, [d, a]);
+  state().closeTab(d);
+  state().closeTab(a);
+  assert.deepEqual(state().recentTabIds, []);
 });
 
 test('flush before switching and ignore stale or closed document callbacks', () => {
