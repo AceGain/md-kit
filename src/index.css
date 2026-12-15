@@ -663,7 +663,11 @@ body,
 
 .mdkit-milkdown-host {
   width: 100%;
-  min-height: 60vh;
+  min-height: 0;
+}
+
+.mdkit-milkdown-host[data-fits-page] {
+  --mdkit-writing-space: 0;
 }
 
 .mdkit-milkdown-host .milkdown {
@@ -721,10 +725,6 @@ body,
 /* Match the preview's writing space and outer padding in both scroll modes. */
 .mdkit-split-stage .mdkit-source-host .cm-content {
   padding-block-end: calc(var(--mdkit-writing-space) + var(--spacing-4));
-}
-
-.mdkit-split-stage .mdkit-milkdown-host {
-  min-height: 0;
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror:not(.virtual-cursor-enabled) {

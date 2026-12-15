@@ -183,6 +183,23 @@ interface MilkdownEditorProps {
 // the first layout effect forces layout before the editor has any content.
 const usedScrollers = new WeakSet<HTMLElement>();
 
+// Both content boxes exclude padding, so changing the writing space cannot
+// change the fit decision. Count the prose's top inset but not its bottom one.
+function observeWritingSpace(host: HTMLElement, scroller: HTMLElement, prose: HTMLElement) {
+  let available = 0;
+  let height = 0;
+  const observer = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (target === scroller) available = contentRect.height;
+      else height = contentRect.y + contentRect.height;
+    }
+    host.toggleAttribute('data-fits-page', Math.round(height) <= Math.round(available));
+  });
+  observer.observe(scroller);
+  observer.observe(prose);
+  return observer;
+}
+
 type ToolHint = { anchorRef: { current: HTMLElement }; content: string };
 
 // Crepe mounts the controls lazily. Observe only direct children of the
@@ -451,12 +468,14 @@ function createSession(
     host.appendChild(root);
     let disposed = false;
     let disconnectHints: (() => void) | undefined;
+    let writingSpace: ResizeObserver | undefined;
     let unregisterActions: (() => void) | undefined;
     let stopTracking: (() => void) | undefined;
     void created.then(() => {
       if (disposed) return;
       disconnectHints = observeToolHints(root, publishHints);
       const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
+      if (scroller) writingSpace = observeWritingSpace(host, scroller, view.dom);
       const restart = restoredPosition(props.docKey, 'preview');
       if (restart) {
         const doc = view.state.doc;
@@ -584,6 +603,7 @@ function createSession(
     requestAnimationFrame(layout);
     return () => {
       disposed = true;
+      writingSpace?.disconnect();
       stopTracking?.();
       disconnectHints?.();
       unregisterActions?.();
