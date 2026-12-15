@@ -67,7 +67,7 @@ import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
-import { isTauriRuntime, openExternalLink } from './lib/tauri';
+import { isTauriRuntime, openExternalLink, subscribeOpenFiles } from './lib/tauri';
 import { restoreUpdateSession } from './store/updateSession';
 import { version } from '../package.json';
 import { getEditorActionTarget } from './lib/editorActions';
@@ -180,6 +180,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
   const updateTabContent = useEditorStore((s) => s.updateTabContent);
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
+  const openFileByPath = useEditorStore((s) => s.openFileByPath);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
   const loadAllWorkspaces = useEditorStore((s) => s.loadAllWorkspaces);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
@@ -232,6 +233,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
+    let stop: (() => void) | undefined;
+    // Consume the saved session once, before draining requests from Explorer.
     restart.current ??= restoreUpdateSession();
     void restart.current.then(result => {
       if (disposed || !result) return;
@@ -248,9 +251,13 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       }
     }).catch(() => {
       if (!disposed) notifyStartup({ type: 'error', body: '无法恢复更新前的工作状态。' });
+    }).finally(() => {
+      if (!disposed) stop = subscribeOpenFiles(openFileByPath, error => {
+        notifyStartup({ type: 'error', body: `打开文档失败：${String(error)}` });
+      });
     });
-    return () => { disposed = true; };
-  }, []);
+    return () => { disposed = true; stop?.(); };
+  }, [openFileByPath]);
 
   // Publish active heading ID to Zustand ONLY when it actually changes
   const publishActiveHeading = useCallback(

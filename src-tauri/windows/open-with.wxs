@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="MDKitOpenWith" Guid="*">
+        <RegistryKey Root="HKLM" Key="Software\Classes\MDKit.Markdown">
+          <RegistryValue Type="string" Value="Markdown Document" KeyPath="yes" />
+          <RegistryValue Key="Application" Name="ApplicationName" Type="string" Value="MD Kit" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]md-kit.exe&quot;,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]md-kit.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\md-kit.exe">
+          <RegistryValue Type="string" Name="FriendlyAppName" Value="MD Kit" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]md-kit.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <?foreach ext in md;markdown;mdown;mkd;mdx ?>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.$(var.ext)\OpenWithProgids" Type="string" Name="MDKit.Markdown" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\md-kit.exe\SupportedTypes" Type="string" Name=".$(var.ext)" Value="" />
+        <?endforeach?>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

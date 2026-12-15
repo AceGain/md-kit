@@ -44,6 +44,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "windows": {
+      "nsis": { "installerHooks": "./windows/open-with.nsh" },
+      "wix": {
+        "fragmentPaths": ["./windows/open-with.wxs"],
+        "componentRefs": ["MDKitOpenWith"]
+      }
+    },
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "shortDescription": "Modern Markdown Viewer & Editor",

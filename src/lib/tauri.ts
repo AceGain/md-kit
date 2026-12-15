@@ -2,6 +2,7 @@ import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
 import type { DirectoryListing, SearchHit } from '../types/editor';
 
 export function isTauriRuntime(): boolean {
@@ -10,6 +11,26 @@ export function isTauriRuntime(): boolean {
   } catch {
     return false;
   }
+}
+
+export function subscribeOpenFiles(openFile: (path: string) => Promise<unknown>, onError: (error: unknown) => void) {
+  if (!isTauriRuntime()) return;
+  let disposed = false;
+  let pending = Promise.resolve();
+  const drain = () => {
+    pending = pending.then(async () => {
+      if (disposed) return;
+      const paths = await invoke<string[]>('take_open_files');
+      for (const path of paths) await openFile(path).catch(onError);
+    }).catch(onError);
+  };
+  // Subscribe before draining the startup queue so no later request falls in the gap.
+  const subscription = listen('open-files', drain);
+  void subscription.then(drain, onError);
+  return () => {
+    disposed = true;
+    void subscription.then((unlisten) => unlisten()).catch(onError);
+  };
 }
 
 export async function openMarkdownFileDialog(): Promise<string | null> {

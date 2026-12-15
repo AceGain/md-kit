@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use tauri::Manager;
 
 mod document_save;
+mod open_files;
 mod workspace;
 
 use workspace::{IGNORED_DIRS, MAX_DEPTH, is_markdown_file};
@@ -597,7 +598,10 @@ fn search_workspace(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default().manage(open_files::PendingFiles::startup());
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(open_files::forward));
+    builder
         .setup(|app| {
             #[cfg(desktop)]
             {
@@ -625,6 +629,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            open_files::take_open_files,
             workspace::read_dir_tree,
             workspace::open_workspace_attachment,
             read_text_file,
