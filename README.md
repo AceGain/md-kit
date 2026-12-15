@@ -1,6 +1,6 @@
 <div align="center">
 
-# md-kit
+# MD Kit
 
 **现代化桌面端 Markdown 阅读与写作工具**
 

@@ -1,5 +1,5 @@
 export const WELCOME_MARKDOWN = `---
-title: 欢迎使用 md-kit
+title: 欢迎使用 MD Kit
 author: AceGain
 date: 2026-12-11
 tags:
@@ -10,9 +10,9 @@ tags:
 status: draft
 ---
 
-# 欢迎使用 md-kit
+# 欢迎使用 MD Kit
 
-**md-kit** 是一款基于 **Tauri v2 + React + Meta Astryx + Milkdown** 构建的现代化桌面端 Markdown 查看与编辑工具。支持所见即所得与源码双模式无缝切换，开箱支持 GFM、LaTeX 公式、Mermaid 图表、YAML Frontmatter、代码块高亮与本地图片管理。
+**MD Kit** 是一款基于 **Tauri v2 + React + Meta Astryx + Milkdown** 构建的现代化桌面端 Markdown 查看与编辑工具。支持所见即所得与源码双模式无缝切换，开箱支持 GFM、LaTeX 公式、Mermaid 图表、YAML Frontmatter、代码块高亮与本地图片管理。
 
 ## 核心功能一览
 

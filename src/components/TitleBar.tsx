@@ -118,7 +118,7 @@ export const TitleBar = memo(function TitleBar({
 
   return (
     <TopNav
-      label="md-kit 顶部标题栏"
+      label="MD Kit 顶部标题栏"
       className="mdkit-titlebar"
       data-window-focused={isWindowFocused ? 'true' : 'false'}
       onMouseDown={handleTitleBarMouseDown}
@@ -126,7 +126,7 @@ export const TitleBar = memo(function TitleBar({
         <HStack gap={2} vAlign="center">
           <img
             src="/icon.svg"
-            alt="md-kit"
+            alt="MD Kit"
             className="mdkit-titlebar-icon"
             draggable={false}
           />
