@@ -82,6 +82,27 @@ test('missing ranges, references, changed marks and structural edits defer to Mi
   assert.equal(patch(original, parse('one\n\nnew'), () => parse('different')), null);
 });
 
+test('first focus and a debounced table header edit retain the original table syntax', () => {
+  const text = '| HeadingA | HeadingB |\n| :--- | ---: |\n| row0 | abcdefghij z |';
+  const source = load(text);
+  const edited = text.replace('HeadingA', 'HeZadingA');
+  const blank = () => source.doc.type.schema.nodes.paragraph.create();
+  const tail = blank();
+  const placeholders = new WeakSet([tail]);
+  const append = (doc, node) => doc.copy(doc.content.addToEnd(node));
+  const focus = append(source.doc, tail);
+  const after = append(parse(edited), tail);
+  assert.deepEqual(changedBlocks(source.doc, focus, placeholders), []);
+  assert.deepEqual(changedBlocks(source.doc, after, placeholders), [0]);
+  const patched = patchPreviewBlock(source, source.doc, after, 0, codec);
+  assert.equal(patched.source, edited);
+  assert.equal(patchPreviewBlock(patched, after, focus, 0, codec).source, text);
+  // An explicit new block, a filled placeholder, or another blank line must survive.
+  assert.equal(changedBlocks(source.doc, append(source.doc, blank()), placeholders), null);
+  assert.equal(changedBlocks(source.doc, parse(text + '\n\nnext'), placeholders), null);
+  assert.equal(changedBlocks(source.doc, append(focus, blank()), placeholders), null);
+});
+
 test('the trailing editor placeholder after a table does not invalidate source positions', () => {
   const text = 'hello\n\n|a|b|\n|-|-|\n|1|2|';
   const source = load(text);

@@ -16,8 +16,14 @@ export interface BlockCodec {
 
 // ProseMirror shares unchanged nodes between revisions. Compare the entire
 // debounced edit, including transactions that did not move the selection.
-export function changedBlocks(before: Node, after: Node): number[] | null {
-  if (before.childCount !== after.childCount) return null;
+export function changedBlocks(before: Node, after: Node, placeholders?: WeakSet<Node>): number[] | null {
+  // Crepe can append a caret position on the first selection transaction.
+  // Only ignore nodes produced by the trailing plugin. A user-created blank
+  // paragraph can have exactly the same markup.
+  const tail = after.lastChild;
+  const appended = after.childCount === before.childCount + 1 &&
+    tail?.type.name === 'paragraph' && !tail.content.size && placeholders?.has(tail);
+  if (before.childCount !== after.childCount && !appended) return null;
   const changed: number[] = [];
   for (let i = 0; i < before.childCount; i++) {
     const old = before.child(i);
@@ -28,7 +34,7 @@ export function changedBlocks(before: Node, after: Node): number[] | null {
     if (changed.length >= 8) return null;
     changed.push(i);
   }
-  return changed.length ? changed : null;
+  return changed.length || appended ? changed : null;
 }
 
 // Keep delimiters, indentation and escapes in the edited paragraph as well.

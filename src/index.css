@@ -102,7 +102,9 @@ body,
   }
 }
 
-.mdkit-sidebar-panel:hover .mdkit-sidenav-inner > *,
+/* A universal target here makes Chromium invalidate entire subtrees on
+   :hover, including the editor. SideNav renders its direct panels as divs. */
+.mdkit-sidebar-panel:hover .mdkit-sidenav-inner > :where(div),
 .mdkit-outline-panel:hover .mdkit-outline-scroll,
 .mdkit-source-host:hover .cm-scroller,
 .mdkit-milkdown-host:hover :is(.cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview, .preview-panel .preview) {
@@ -989,7 +991,13 @@ body,
   background-color: var(--color-info-muted);
 }
 
-.mdkit-milkdown-host .milkdown .ProseMirror-focused {
+/* Keep Crepe's focus-dependent variable off the document's inheritance
+   path. Only the virtual cursor needs to change color on focus. */
+.mdkit-milkdown-host .milkdown .ProseMirror {
+  --prosemirror-virtual-cursor-color: initial;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror-focused .prosemirror-virtual-cursor {
   --prosemirror-virtual-cursor-color: var(--color-text-primary);
 }
 

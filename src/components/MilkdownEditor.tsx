@@ -6,6 +6,7 @@ import { Crepe } from '@milkdown/crepe';
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror';
 import { editorViewCtx, markdownSourceKey, parserCtx, remarkCtx, serializerCtx, sourceParserCtx, transactionOriginMeta } from '@milkdown/kit/core';
 import { computeDocDiff } from '@milkdown/kit/prose';
+import { trailingConfig } from '@milkdown/kit/plugin/trailing';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { callCommand, insert, setMarkdown, $prose } from '@milkdown/kit/utils';
 import {
@@ -273,6 +274,7 @@ function createSession(
   let syncing = false;
   let body = initial.bodyMarkdown;
   const removedRows = new WeakMap<ProseNode, string>();
+  const placeholders = new WeakSet<ProseNode>();
   let pending: { commit: MilkdownEditorProps['onChange']; before: ProseNode } | null = null;
   let timer = 0;
   let scrollTop = 0;
@@ -371,8 +373,9 @@ function createSession(
     return crepe.editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       const { state } = view;
-      const changes = changedBlocks(before, state.doc);
+      const changes = changedBlocks(before, state.doc, placeholders);
       if (!changes) return null;
+      if (!changes.length) return body;
       let source = markdownSourceKey.getState(state)?.current;
       if (!source) return null;
       if (source.source !== body) {
@@ -451,7 +454,18 @@ function createSession(
   }
 
   const created = (async () => {
+    crepe.editor.config(ctx => ctx.update(trailingConfig.key, config => ({
+      ...config,
+      getNode(state) {
+        const node = config.getNode(state);
+        placeholders.add(node);
+        return node;
+      },
+    })));
     crepe.editor.use($prose(() => new Plugin({
+      // Milkdown clears this flag on keydown. Seed it at mount so the first
+      // key doesn't invalidate selection styles across the entire document.
+      props: { attributes: { 'data-dragging': 'false' } },
       appendTransaction(transactions) {
         for (const tr of transactions) {
           for (const step of tr.steps) {
