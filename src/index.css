@@ -36,7 +36,7 @@ body,
   .mdkit-scrollable, .mdkit-sidenav-inner > *, .mdkit-outline-scroll,
   .astryx-layout-content:where(:not(.mdkit-split-container)), .mdkit-split-preview-scroll,
   .astryx-dialog, .astryx-dropdown-menu, [role='listbox'], textarea,
-  .cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview,
+  .cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview, [data-type='math_inline'],
   .milkdown-code-block .preview-panel .preview, .milkdown-code-block .language-list,
   .milkdown-slash-menu .menu-groups, .milkdown-diff-added-block :is(pre, code)
 ) {
@@ -107,7 +107,7 @@ body,
 .mdkit-sidebar-panel:hover .mdkit-sidenav-inner > :where(div),
 .mdkit-outline-panel:hover .mdkit-outline-scroll,
 .mdkit-source-host:hover .cm-scroller,
-.mdkit-milkdown-host:hover :is(.cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview, .preview-panel .preview) {
+.mdkit-milkdown-host:hover :is(.cm-scroller, .milkdown-table-block, .mdkit-mermaid-preview, .preview-panel .preview, [data-type='math_inline']) {
   --mdkit-thumb-color: color-mix(in srgb, var(--color-text-secondary) 36%, transparent);
 }
 
@@ -975,12 +975,47 @@ body,
   caret-color: var(--color-text-primary);
 }
 
-/* Keep wide tables scrollable instead of squeezing all columns into the
-   page and painting thousands of overlapping cells on each keystroke. */
-.mdkit-milkdown-host .milkdown-table-block:has(tr:first-child > :nth-child(16)) {
+/* Keep long tokens inside their paragraph, including headings and cells. */
+.mdkit-milkdown-host .ProseMirror code:not(:where(pre *, .mdkit-mermaid-preview *)) {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools:not(:has(.preview-toggle-button)) .language-button {
+  overflow-wrap: anywhere;
+}
+
+/* Keep unbreakable formulas scrollable. Allow for glyphs above and below
+   KaTeX's line box without increasing the surrounding paragraph height. */
+.mdkit-milkdown-host .ProseMirror [data-type='math_inline'] {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding-block: var(--spacing-0-5);
+  margin-block: calc(-1 * var(--spacing-0-5));
+}
+
+/* Preserve the image frame and resize handle without cropping wide images. */
+.mdkit-milkdown-host .milkdown-image-block > .image-wrapper img {
+  object-fit: contain;
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label-wrapper:has(> .ordered),
+.mdkit-milkdown-host .milkdown-list-item-block .label-wrapper > .label.ordered {
+  min-inline-size: max-content;
+  white-space: nowrap;
+}
+
+.mdkit-milkdown-host .milkdown-table-block {
   overflow-x: auto;
 }
 
+/* Fixed layout uses first-row widths as minimums. Leave room for two
+   characters plus Crepe's cell padding and the collapsed border. */
+.mdkit-milkdown-host table.children tr:first-child:not(:has(> :nth-child(16))) > th {
+  width: calc(2em + var(--spacing-8) + var(--border-width));
+}
+
+/* Keep the intrinsic sizing path for large tables to avoid expensive reflows. */
 .mdkit-milkdown-host .milkdown-table-block:has(tr:first-child > :nth-child(16)) table.children {
   table-layout: auto;
   width: max-content;
