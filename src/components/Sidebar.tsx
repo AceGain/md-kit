@@ -37,6 +37,7 @@ import {
   DocumentPlusIcon,
   Cog6ToothIcon,
   ArrowPathIcon,
+  ArrowDownTrayIcon,
   ArrowLeftIcon,
   SwatchIcon,
   PencilSquareIcon,
@@ -52,6 +53,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { EllipsisVerticalIcon as EllipsisVerticalSolidIcon } from '@heroicons/react/24/solid';
 import { useEditorStore } from '../store/useEditorStore';
+import { SidebarUpdate } from './UpdateSettings';
 import { getFileNameFromPath, openWorkspaceAttachment } from '../lib/tauri';
 import { getEditorActionTarget } from '../lib/editorActions';
 import { attachmentUrl, isAttachment, relativeFilePath } from '../lib/workspaceFiles';
@@ -87,6 +89,12 @@ const SETTINGS_NAV_ITEMS: {
     label: '快捷键',
     icon: CommandLineIcon,
     keywords: '快捷键 自定义 组合键 热键 按键 绑定 ctrl 命令面板 搜索 保存 源码',
+  },
+  {
+    key: 'updates',
+    label: '软件更新',
+    icon: ArrowDownTrayIcon,
+    keywords: '关于 版本 自动 检查 更新 下载 安装 重启 update version',
   },
 ];
 
@@ -634,6 +642,7 @@ export const Sidebar = memo(function Sidebar() {
           {...sideNavProps}
           footer={
             <SideNavSection title="系统" isHeaderHidden>
+              <SidebarUpdate />
               <SideNavItem
                 label="设置"
                 icon={Cog6ToothIcon}

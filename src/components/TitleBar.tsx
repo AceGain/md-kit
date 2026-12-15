@@ -21,6 +21,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { useEditorStore } from '../store/useEditorStore';
+import { useUpdateStore } from '../store/useUpdateStore';
 import type { EditorViewMode } from '../types/editor';
 import {
   isTauriRuntime,
@@ -88,6 +89,7 @@ export const TitleBar = memo(function TitleBar({
   const setViewMode = useEditorStore((s) => s.setViewMode);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
+  const updateReady = useUpdateStore((s) => s.phase === 'ready');
   const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
   const updateSettings = useEditorStore((s) => s.updateSettings);
 
@@ -147,11 +149,16 @@ export const TitleBar = memo(function TitleBar({
                 id="mdkit-sidebar-trigger"
                 size="sm"
                 variant="ghost"
-                label="打开侧栏菜单"
-                tooltip="打开侧栏菜单"
+                label={updateReady ? '打开侧栏菜单，更新已就绪' : '打开侧栏菜单'}
+                tooltip={updateReady ? '更新已就绪' : '打开侧栏菜单'}
                 aria-expanded={isSidebarFloating}
                 aria-controls="mdkit-sidebar"
-                icon={<Icon icon={Bars3Icon} size="sm" />}
+                icon={updateReady ? (
+                  <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true">
+                    <Bars3Icon width="24" height="24" />
+                    <circle cx="20" cy="4" r="4" fill="var(--color-accent)" stroke="var(--color-background-body)" strokeWidth="2" />
+                  </svg>
+                ) : <Icon icon={Bars3Icon} size="sm" />}
                 onPointerEnter={(event) => { if (event.pointerType === 'mouse') onSidebarEnter(); }}
                 onPointerLeave={onSidebarLeave}
                 onClick={onSidebarClick}

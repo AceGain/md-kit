@@ -12,6 +12,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Divider } from '@astryxdesign/core/Divider';
 import { ShortcutSettings } from './ShortcutSettings';
+import { UpdateSettings } from './UpdateSettings';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
   SIDEBAR_FIXED_DEFAULT_WIDTH,
@@ -420,6 +421,7 @@ export function SettingsView() {
           )}
 
           {activeNav === 'shortcuts' && <ShortcutSettings />}
+          {activeNav === 'updates' && <UpdateSettings />}
         </LayoutContent>
       }
     />

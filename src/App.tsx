@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Theme } from '@astryxdesign/core/theme';
+import { LayerProvider } from '@astryxdesign/core/Layer';
 import { Layout, LayoutContent, LayoutPanel } from '@astryxdesign/core/Layout';
 import { VStack, HStack, StackItem } from '@astryxdesign/core/Stack';
 import { Center } from '@astryxdesign/core/Center';
@@ -66,6 +67,9 @@ import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
+import { isTauriRuntime, openExternalLink } from './lib/tauri';
+import { restoreUpdateSession } from './store/updateSession';
+import { version } from '../package.json';
 import { getEditorActionTarget } from './lib/editorActions';
 import { DocumentProperties, type PropertyRequest } from './components/DocumentProperties';
 import { MilkdownEditor } from './components/MilkdownEditor';
@@ -77,6 +81,7 @@ import { OutlinePanel } from './components/OutlinePanel';
 import { SearchDialog } from './components/SearchDialog';
 import { ConfirmDialogs } from './components/ConfirmDialogs';
 import { SettingsView } from './components/SettingsView';
+import { releaseUrl, UpdateNotifications } from './components/UpdateSettings';
 import { StatusBar } from './components/StatusBar';
 import type { ContentWidthPreset, OutlineHeading } from './types/editor';
 
@@ -221,6 +226,31 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => {
     void loadAllWorkspaces();
   }, [loadAllWorkspaces, settings.showOtherFiles]);
+
+  const restart = useRef<ReturnType<typeof restoreUpdateSession> | null>(null);
+  const notifyStartup = useEffectEvent((message: Parameters<typeof showToast>[0]) => showToast(message));
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    restart.current ??= restoreUpdateSession();
+    void restart.current.then(result => {
+      if (disposed || !result) return;
+      if (result.version === version) {
+        notifyStartup({
+          body: `已更新至 MD Kit ${version}`,
+          uniqueID: 'update-complete',
+          endContent: <Button label="查看更新内容" size="sm" variant="secondary"
+            onClick={() => void openExternalLink(releaseUrl(version))} />,
+        });
+      }
+      if (result.missing.length) {
+        notifyStartup({ type: 'error', body: `${result.missing.length} 个文档无法重新打开，请检查文件位置和权限。` });
+      }
+    }).catch(() => {
+      if (!disposed) notifyStartup({ type: 'error', body: '无法恢复更新前的工作状态。' });
+    });
+    return () => { disposed = true; };
+  }, []);
 
   // Publish active heading ID to Zustand ONLY when it actually changes
   const publishActiveHeading = useCallback(
@@ -1446,6 +1476,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       {/* Layer 2: 上层浮层与临时反馈 (Dialog / CommandPalette / Toast) */}
       <SearchDialog isDark={isDark} onProperties={openProperties} />
       <ConfirmDialogs />
+      <UpdateNotifications />
     </VStack>
   );
 }
@@ -1458,7 +1489,9 @@ export function App() {
 
   return (
     <Theme theme={neutralTheme} mode={colorMode}>
-      <WorkspaceApp isDark={isDark} />
+      <LayerProvider>
+        <WorkspaceApp isDark={isDark} />
+      </LayerProvider>
     </Theme>
   );
 }

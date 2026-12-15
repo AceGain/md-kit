@@ -13,6 +13,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { dirtyTabs, finishWrites, useEditorStore } from '../store/useEditorStore';
+import { useUpdateStore } from '../store/useUpdateStore';
 import { destroyWindow, getFileNameFromPath, guardWindowClose, isTauriRuntime } from '../lib/tauri';
 
 function normalizePath(p: string): string {
@@ -83,6 +84,7 @@ export function ConfirmDialogs() {
 
   useEffect(() => guardWindowClose(() => {
     // Includes both the title bar and native close requests (Alt+F4).
+    if (['installing', 'confirm'].includes(useUpdateStore.getState().phase)) return;
     dirtyTabs();
     setExiting(true);
   }), []);
