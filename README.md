@@ -38,6 +38,20 @@
 
 预览和分屏的预览区直接显示正文。关闭 YAML Frontmatter 扩展后，新建文档不再自动添加 YAML，已有文档的元数据仍保留在源码中。
 
+## 软件更新
+
+桌面正式版默认在启动 3 秒后向 [GitHub Releases](https://github.com/AceGain/md-kit/releases) 检查更新，此后每 6 小时检查一次。只接受更高版本的正式版。进入 **设置 → 软件更新** 可以关闭自动检查或自动下载，也可以手动检查并选择下载。
+
+后台下载时，侧栏「设置」上方显示环形进度和百分比，点击可查看下载大小和更新说明。网络中断后依次等待 30 秒、2 分钟、10 分钟重试，也可以手动重新下载。安装包通过签名和版本校验后，侧栏显示「重启以更新」。收起侧栏时，菜单按钮上的圆点表示更新已就绪。关闭应用后需要重新下载尚未安装的更新包。
+
+点击「重启以更新」后，如有未保存的文档，可以选择「全部保存并重启」或取消。取消另存为、写入失败、签名校验失败都会阻止安装。重启时从磁盘重新打开之前的本地文档，恢复标签顺序、当前文档、编辑模式、光标、滚动位置和侧栏状态。无法重新打开的文件会跳过并提示。重启记录仅保留文件路径和界面状态，不保存正文或撤销历史。
+
+自动检查失败不会打断编辑。若尚未发布带有 `latest.json` 的正式版本，或网络无法访问 GitHub，可在更新页查看提示并重试。浏览器预览不支持桌面更新，开发模式不会自动检查。
+
+## 从 Windows 打开 Markdown 文件
+
+安装 MD Kit 后，在资源管理器中右键点击文档，选择 **打开方式 → MD Kit**。安装程序会注册 `.md`、`.markdown`、`.mdown`、`.mkd` 和 `.mdx`，保留已有默认应用。MD Kit 已运行时，新文档会在原窗口打开，已打开的文档会切换到对应标签页。
+
 ## 快捷键
 
 在 **设置 → 快捷键** 中点击操作右侧的铅笔图标，按下新的组合键并保存。可以清除单个绑定、恢复单项默认值，或恢复全部默认快捷键。修改会立即生效并保存在本机。
@@ -106,6 +120,31 @@ pnpm tauri build
 # 仅执行 TypeScript 类型检查与前端构建
 pnpm build
 ```
+
+### 构建自动更新包
+
+普通 `pnpm tauri build` 无需更新私钥。发布自动更新时使用 `pnpm build:updater`，它会加载 `src-tauri/tauri.updater.conf.json`，为安装包生成同名的 `.sig` 文件。更新签名与操作系统的代码签名相互独立。
+
+发布前同步修改 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml` 的版本，运行 `cargo test --manifest-path src-tauri/Cargo.toml` 同步锁文件，再运行 `pnpm test` 检查版本一致性。
+
+以 Windows x64 的 NSIS 和 MSI 安装包为例，在项目根目录使用 PowerShell 执行以下命令。私钥路径按本机存放位置设置，如有密码，请通过安全的环境变量提供 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = Join-Path $HOME '.tauri/md-kit/updater.key'
+pnpm build:updater --bundles nsis msi --ci
+if ($LASTEXITCODE -ne 0) { throw '更新包构建失败' }
+pnpm exec astryx doctor --built dist
+if ($LASTEXITCODE -ne 0) { throw '前端构建检查失败' }
+$version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+$env:MD_KIT_UPDATE_NOTES = "MD Kit $version 正式版"
+pnpm updater:manifest "windows-x86_64=src-tauri/target/release/bundle/nsis/MD Kit_${version}_x64-setup.exe" "windows-x86_64-msi=src-tauri/target/release/bundle/msi/MD Kit_${version}_x64_en-US.msi"
+```
+
+`pnpm updater:manifest` 使用应用内置公钥校验安装包及签名中的版本号，在 `src-tauri/target/release/bundle/` 下生成 `latest.json`，并把安装包和签名复制到同一目录，文件名中的空格替换为连字符。请上传这些副本。多个平台请在同一条命令中传入所有 `平台=文件路径` 参数。可通过 `MD_KIT_UPDATE_NOTES` 设置本次更新说明。
+
+将安装包、对应的 `.sig` 和 `latest.json` 一起上传到标签为 `v<版本号>` 的 GitHub 正式 Release，保留文件名并设为最新版本。客户端从 [最新版本清单](https://github.com/AceGain/md-kit/releases/latest/download/latest.json) 获取更新，仅安装版本更高且签名有效的包。
+
+**请加密备份更新私钥，切勿将私钥提交到仓库或上传为 Release 附件。** 后续更新必须使用与客户端内置公钥配对的私钥签名。
 
 ## 项目结构
 
