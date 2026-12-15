@@ -100,6 +100,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 15,
   lineHeight: 1.75,
   contentWidth: 'standard',
+  integratedTitleBar: false,
   autoResizeSidebar: true,
   showTreeGuides: false,
   showOtherFiles: false,

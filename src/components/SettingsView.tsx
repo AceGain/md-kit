@@ -134,6 +134,18 @@ export function SettingsView() {
 
                 <VStack style={rowPadding}>
                   <Switch
+                    label="使用一体式标题栏"
+                    description="开启后，文档标签移至标题栏，视图切换移至工具栏右侧。关闭后，标签在工具栏上方单独显示。"
+                    value={settings.integratedTitleBar}
+                    onChange={(val) => updateSettings({ integratedTitleBar: val })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
                     label="自动调整侧边栏宽度"
                     description={
                       settings.autoResizeSidebar

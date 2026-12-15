@@ -1,5 +1,7 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { Divider } from '@astryxdesign/core/Divider';
+import { Button } from '@astryxdesign/core/Button';
+import { Kbd } from '@astryxdesign/core/Kbd';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
 import { HStack } from '@astryxdesign/core/Stack';
@@ -68,6 +70,12 @@ function PanelToggleIcon({
   );
 }
 
+const themeModes = {
+  system: { icon: ComputerDesktopIcon, label: '跟随系统', next: 'light' },
+  light: { icon: SunIcon, label: '浅色', next: 'dark' },
+  dark: { icon: MoonIcon, label: '深色', next: 'system' },
+} as const;
+
 interface TitleBarProps {
   sidebarStyle?: CSSProperties;
   outline?: {
@@ -93,6 +101,19 @@ export const TitleBar = memo(function TitleBar({
   const updateSettings = useEditorStore((s) => s.updateSettings);
 
   const inTauri = isTauriRuntime();
+  const { integratedTitleBar } = settings;
+  const theme = themeModes[settings.colorMode] ?? themeModes.system;
+  const nextTheme = themeModes[theme.next].label;
+  const themeButton = (
+    <IconButton
+      label={`主题模式：${theme.label}，点击切换${nextTheme}`}
+      tooltip={`主题：${theme.label}（点击切换${nextTheme}）`}
+      variant="ghost"
+      size="sm"
+      icon={<Icon icon={theme.icon} size="sm" />}
+      onClick={() => updateSettings({ colorMode: theme.next })}
+    />
+  );
   const outlineLabel = outline?.hovering ? '保持大纲展开' : outline?.open ? '隐藏右侧大纲' : '显示右侧大纲';
 
   useEffect(() => {
@@ -136,45 +157,7 @@ export const TitleBar = memo(function TitleBar({
           draggable={false}
         />
         <HStack gap={1} vAlign="center">
-          <IconButton
-            label={
-              settings.colorMode === 'system'
-                ? '主题模式：跟随系统，点击切换浅色'
-                : settings.colorMode === 'light'
-                  ? '主题模式：浅色，点击切换深色'
-                  : '主题模式：深色，点击跟随系统'
-            }
-            tooltip={
-              settings.colorMode === 'system'
-                ? '主题：跟随系统（点击切换浅色）'
-                : settings.colorMode === 'light'
-                  ? '主题：浅色（点击切换深色）'
-                  : '主题：深色（点击跟随系统）'
-            }
-            variant="ghost"
-            size="sm"
-            icon={
-              <Icon
-                icon={
-                  settings.colorMode === 'system'
-                    ? ComputerDesktopIcon
-                    : settings.colorMode === 'light'
-                      ? SunIcon
-                      : MoonIcon
-                }
-                size="sm"
-              />
-            }
-            onClick={() => {
-              const nextMode =
-                settings.colorMode === 'system'
-                  ? 'light'
-                  : settings.colorMode === 'light'
-                    ? 'dark'
-                    : 'system';
-              updateSettings({ colorMode: nextMode });
-            }}
-          />
+          {integratedTitleBar && themeButton}
           <IconButton
             id="mdkit-sidebar-toggle"
             size="sm"
@@ -202,8 +185,12 @@ export const TitleBar = memo(function TitleBar({
               ) : <Icon icon={Bars3Icon} size="sm" />}
             />
           )}
-          <IconButton
+          <Button
             label="命令 / 搜索"
+            isIconOnly={integratedTitleBar}
+            className={integratedTitleBar ? undefined : 'mdkit-titlebar-search'}
+            endContent={!integratedTitleBar && settings.shortcuts.palette
+              ? <Kbd keys={settings.shortcuts.palette} /> : undefined}
             tooltip={withShortcut('命令 / 搜索', settings.shortcuts.palette)}
             variant="ghost"
             size="sm"
@@ -212,9 +199,11 @@ export const TitleBar = memo(function TitleBar({
           />
         </HStack>
       </HStack>
-      {inEditor && <EditorTabs />}
+      {inEditor && integratedTitleBar && <EditorTabs />}
       <HStack gap={1.5} vAlign="center" className="mdkit-title-actions">
-        {outline && !settings.showEditorToolbar && <ViewModeSwitch compact />}
+        {outline && (!integratedTitleBar || !settings.showEditorToolbar) && (
+          <ViewModeSwitch compact={integratedTitleBar} />
+        )}
         {outline && (
           <IconButton {...outline.trigger}
             label={outlineLabel}
@@ -223,6 +212,7 @@ export const TitleBar = memo(function TitleBar({
             size="sm"
             icon={<PanelToggleIcon side="right" isOpen={outline.open} />} />
         )}
+        {!integratedTitleBar && themeButton}
         {inTauri && (
           <>
             <Divider orientation="vertical" />

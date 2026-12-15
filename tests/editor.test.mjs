@@ -16,6 +16,21 @@ beforeEach(() => {
   mockIPC(() => null);
 });
 
+test('integrated title bar is opt-in and layout changes preserve open documents', () => {
+  assert.equal(state().settings.integratedTitleBar, false);
+  state().createNewTab();
+  edit('Unsaved draft');
+  const { tabs, activeTabId, recentTabIds } = state();
+  state().updateSettings({ integratedTitleBar: true });
+  assert.equal(state().settings.integratedTitleBar, true);
+  assert.equal(state().tabs, tabs);
+  assert.equal(state().activeTabId, activeTabId);
+  assert.equal(state().recentTabIds, recentTabIds);
+  state().resetSettings();
+  assert.equal(state().settings.integratedTitleBar, false);
+  assert.equal(current().content, 'Unsaved draft');
+});
+
 test('tab history tracks activation independently of position and removes closed tabs', async () => {
   mockIPC(() => '');
   const a = current().id;

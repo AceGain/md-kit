@@ -12,7 +12,7 @@ import {
 import { flushSync } from 'react-dom';
 import { Theme } from '@astryxdesign/core/theme';
 import { LayerProvider } from '@astryxdesign/core/Layer';
-import { Layout, LayoutContent, LayoutPanel } from '@astryxdesign/core/Layout';
+import { Layout, LayoutContent, LayoutHeader, LayoutPanel } from '@astryxdesign/core/Layout';
 import { VStack, HStack, StackItem } from '@astryxdesign/core/Stack';
 import { Center } from '@astryxdesign/core/Center';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -65,6 +65,7 @@ import {
 import { createBlockParser } from './lib/markdownBlocks';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
+import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { outlineWidthRem } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
@@ -1317,7 +1318,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
         <TitleBar
-          sidebarStyle={isSidebarCollapsed ? undefined : sidebarPanelStyle}
+          sidebarStyle={settings.integratedTitleBar && !isSidebarCollapsed ? sidebarPanelStyle : undefined}
           outline={outline ? {
             open: outlineOpen,
             hovering: floatingOutline.isHovering,
@@ -1383,6 +1384,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                 height="fill"
                 header={hasOpenDocument ? (
                   <VStack gap={0}>
+                    {!settings.integratedTitleBar && (
+                      <LayoutHeader hasDivider padding={2}>
+                        <EditorTabs />
+                      </LayoutHeader>
+                    )}
                     {settings.showEditorToolbar && (
                       <EditorToolbar
                         canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}

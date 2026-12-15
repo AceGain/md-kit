@@ -87,6 +87,7 @@ export interface AppSettings {
   fontSize: number;
   lineHeight: number;
   contentWidth: ContentWidthPreset;
+  integratedTitleBar: boolean;
   autoResizeSidebar: boolean;
   showTreeGuides: boolean;
   showOtherFiles: boolean;

@@ -68,6 +68,7 @@ export const EditorToolbar = memo(function EditorToolbar({
   const showToast = useToast();
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
+  const integratedTitleBar = useEditorStore((s) => s.settings.integratedTitleBar);
   const extensions = useEditorStore((s) => s.settings.markdown);
   const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
@@ -269,8 +270,12 @@ export const EditorToolbar = memo(function EditorToolbar({
                 </OverflowList>
               </HStack>
             </HStack>
-            <ViewModeSwitch compact={iconsOnly} />
-            <Divider orientation="vertical" />
+            {integratedTitleBar && (
+              <>
+                <ViewModeSwitch compact={iconsOnly} />
+                <Divider orientation="vertical" />
+              </>
+            )}
             <Button label="保存" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
               tooltip={withShortcut('保存', shortcuts.save)}
               icon={<Icon icon={Save} size="sm" />} onClick={() => void save()} />

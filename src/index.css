@@ -152,6 +152,17 @@ body,
   flex-shrink: 0;
 }
 
+.mdkit-titlebar-search {
+  background-color: var(--color-background-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-element);
+  color: var(--color-text-secondary);
+}
+
+.mdkit-titlebar-search:hover {
+  color: var(--color-text-primary);
+}
+
 .mdkit-view-mode-group {
   background-color: var(--color-background-surface);
   border: 1px solid var(--color-border);
@@ -639,9 +650,27 @@ body,
   min-width: 12rem;
 }
 
-.mdkit-editor-tabs {
+.mdkit-titlebar .mdkit-editor-tabs {
   margin-block-start: var(--spacing-2);
+}
+
+.mdkit-editor-tabs {
   overflow: clip;
+}
+
+.mdkit-main-body .mdkit-editor-tabs {
+  flex: 1 1 0%;
+}
+
+.mdkit-main-body .mdkit-editor-tab {
+  padding-block: var(--spacing-1);
+  padding-inline: var(--spacing-2);
+  min-height: var(--size-element-sm);
+}
+
+.mdkit-main-body .mdkit-editor-tab .astryx-tab-indicator {
+  display: block;
+  bottom: 0;
 }
 
 /* Keep folded tabs measurable without reserving space in the strip. */
