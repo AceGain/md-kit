@@ -76,7 +76,7 @@ import { isTauriRuntime, openExternalLink, subscribeOpenFiles } from './lib/taur
 import { restoreUpdateSession } from './store/updateSession';
 import { version } from '../package.json';
 import { getEditorActionTarget } from './lib/editorActions';
-import { DocumentProperties, type PropertyRequest } from './components/DocumentProperties';
+import { DocumentProperties, YamlPreview, type PropertyRequest } from './components/DocumentProperties';
 import { MilkdownEditor } from './components/MilkdownEditor';
 import {
   SourceEditor,
@@ -1303,6 +1303,30 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     />
   ) : null;
 
+  const showYamlPreview = frontmatter && settings.showYamlInPreview && viewMode !== 'source'
+    && parsedDoc?.hasFrontmatter && (parsedDoc.parseError !== null || Object.keys(parsedDoc.data).length > 0);
+  const preview = inEditor && activeTab && parsedDoc && viewMode !== 'source' ? (
+    <>
+      {/* Keep the measured header mounted while editing the YAML fences. */}
+      <VStack className="mdkit-yaml-preview" gap={0}>
+        {showYamlPreview && (
+          <YamlPreview key={activeTab.id} parsed={parsedDoc} tabId={activeTab.id} setRequest={setPropertyRequest} />
+        )}
+      </VStack>
+      <MilkdownEditor
+        key={activeTab.id}
+        bodyMarkdown={parsedDoc.body}
+        filePath={activeTab.filePath}
+        docKey={activeTab.id}
+        isDark={isDark}
+        spellCheck={settings.spellCheck}
+        onChange={handleMilkdownBodyChange}
+        onCursorChange={setCursorInfo}
+        onLayoutUpdated={handlePreviewLayoutUpdated}
+      />
+    </>
+  ) : null;
+
   return (
     <VStack
       gap={0}
@@ -1395,7 +1419,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                     {settings.showEditorToolbar && (
                       <EditorToolbar
                         canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
-                        onProperties={openProperties}
+                        onProperties={frontmatter && viewMode !== 'source' && !showYamlPreview ? openProperties : undefined}
                       />
                     )}
                     {activeTab?.diskChange && (
@@ -1506,18 +1530,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           onFocus={() => {
                             activeSplitPaneRef.current = 'preview';
                           }}>
-                          <VStack gap={4} className="mdkit-split-preview-inner">
-                            <MilkdownEditor
-                              key={activeTab.id}
-                              bodyMarkdown={parsedDoc.body}
-                              filePath={activeTab.filePath}
-                              docKey={activeTab.id}
-                              isDark={isDark}
-                              spellCheck={settings.spellCheck}
-                              onChange={handleMilkdownBodyChange}
-                              onCursorChange={setCursorInfo}
-                              onLayoutUpdated={handlePreviewLayoutUpdated}
-                            />
+                          <VStack gap={0} className="mdkit-split-preview-inner">
+                            {preview}
                           </VStack>
                         </StackItem>
                       </HStack>
@@ -1539,18 +1553,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         />
                       </VStack>
                     ) : (
-                      <VStack gap={4} style={editorCanvasStyle}>
-                        <MilkdownEditor
-                          key={activeTab.id}
-                          bodyMarkdown={parsedDoc.body}
-                          filePath={activeTab.filePath}
-                          docKey={activeTab.id}
-                          isDark={isDark}
-                          spellCheck={settings.spellCheck}
-                          onChange={handleMilkdownBodyChange}
-                          onCursorChange={setCursorInfo}
-                          onLayoutUpdated={handlePreviewLayoutUpdated}
-                        />
+                      <VStack gap={0} style={editorCanvasStyle}>
+                        {preview}
                       </VStack>
                     )}
                   </LayoutContent>

@@ -767,8 +767,66 @@ body,
   --crepe-color-outline: var(--color-icon-secondary);
 }
 
+/* Reserve the same drag-handle gutter for the YAML header and the body. */
+.mdkit-yaml-preview,
 .mdkit-milkdown-host .milkdown .ProseMirror {
-  padding: var(--spacing-2) var(--spacing-2) var(--mdkit-writing-space) calc(var(--spacing-8) * 2 + var(--spacing-1));
+  padding-inline: calc(var(--spacing-8) * 2 + var(--spacing-1)) var(--spacing-2);
+}
+
+.mdkit-metadata {
+  container-type: inline-size;
+}
+
+.mdkit-property-row {
+  text-align: start;
+  cursor: pointer;
+  border-radius: var(--radius-inner);
+}
+
+.mdkit-property-row:focus-visible {
+  outline: var(--spacing-0-5) solid var(--color-border-emphasized);
+}
+
+.mdkit-property-row:is(:hover, :focus-visible) {
+  background: var(--color-overlay-hover);
+}
+
+.mdkit-property-name {
+  flex: 0 0 min(36%, calc(var(--spacing-10) * 4));
+  min-width: 0;
+}
+
+.mdkit-property-value {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.mdkit-property-name > .astryx-text,
+.mdkit-property-value > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+@container (width < 21rem) {
+  .mdkit-metadata .mdkit-property-row {
+    flex-direction: column;
+    gap: var(--spacing-1);
+    align-items: stretch;
+  }
+
+  .mdkit-property-name {
+    flex-basis: auto;
+  }
+
+  .mdkit-property-value {
+    padding-inline-start: var(--spacing-6);
+  }
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror {
+  padding-block: var(--spacing-2) var(--mdkit-writing-space);
   font-size: var(--mdkit-editor-font-size, 15px);
   line-height: var(--mdkit-editor-line-height, 1.75);
   outline: none;

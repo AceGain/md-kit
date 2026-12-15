@@ -14,7 +14,7 @@ import { useToast } from '@astryxdesign/core/Toast';
 import {
   Save, FilePenLine, Undo2, Redo2, Bold, Italic, Strikethrough, List, ListOrdered,
   Link, Image, Table2, TextQuote, SquareCode, Code, Sigma, Workflow, Minus,
-  Ellipsis, ListChecks, FileSliders, PanelTopClose, type LucideIcon,
+  Ellipsis, ListChecks, PanelTopClose, createLucideIcon, type LucideIcon,
 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
 import { ViewModeSwitch } from './ViewModeSwitch';
@@ -24,6 +24,11 @@ import {
   editorActionsVersion, getEditorActionTarget, subscribeEditorActions,
   type EditorAction, type EditorActionTarget,
 } from '../lib/editorActions';
+
+const YamlFrontmatter = createLucideIcon('YamlFrontmatter', [
+  ['path', { d: 'M3 4h4m3 0h4m3 0h4M3 20h4m3 0h4m3 0h4', key: 'fences' }],
+  ['path', { d: 'M1 8.5 3 12l2-3.5M3 12v3.5m3 0 2-7 2 7M7 13h2M12 15.5v-7l2.5 4 2.5-4v7M20 8.5v7h3', strokeWidth: 1.55, key: 'yaml' }],
+]);
 
 interface Tool {
   action: EditorAction;
@@ -64,7 +69,7 @@ const groups: { tools: Tool[]; keepTogether?: boolean }[] = [
 
 export const EditorToolbar = memo(function EditorToolbar({
   canvasViewport, onProperties,
-}: { canvasViewport: HTMLElement | null; onProperties: () => void }) {
+}: { canvasViewport: HTMLElement | null; onProperties?: () => void }) {
   const showToast = useToast();
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
@@ -236,11 +241,11 @@ export const EditorToolbar = memo(function EditorToolbar({
           <>
             <HStack ref={lane} vAlign="center" style={{ flex: '1 1 0%', minWidth: 0, contain: 'inline-size' }}>
               <HStack gap={1} vAlign="center" style={{ minWidth: 0, marginInlineEnd: endInset }}>
-                {extensions.frontmatter && (
+                {onProperties && (
                   <>
                     <IconButton label="文档属性" aria-haspopup="dialog" onClick={onProperties}
                       tooltip={withShortcut('文档属性（YAML Frontmatter）', shortcuts.properties)}
-                      variant="ghost" icon={<Icon icon={FileSliders} size="sm" />} />
+                      variant="ghost" icon={<Icon icon={YamlFrontmatter} size="md" />} />
                     {!compact && <Divider orientation="vertical" />}
                   </>
                 )}

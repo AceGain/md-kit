@@ -94,6 +94,7 @@ export interface AppSettings {
   showOtherFiles: boolean;
   showOutline: boolean;
   showEditorToolbar: boolean;
+  showYamlInPreview: boolean;
   showSourceLineNumbers: boolean;
   splitScrollSync: boolean;
   autoSave: boolean;

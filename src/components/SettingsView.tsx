@@ -205,6 +205,20 @@ export function SettingsView() {
                   />
                 </VStack>
                 <Divider />
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="在预览中显示 YAML"
+                    description={settings.markdown.frontmatter
+                      ? '在预览和分屏的正文上方显示可折叠的文档属性。点击属性行即可编辑。'
+                      : '请先在下方的 Markdown 扩展中开启 YAML Frontmatter。'}
+                    isDisabled={!settings.markdown.frontmatter}
+                    value={settings.markdown.frontmatter && settings.showYamlInPreview}
+                    onChange={(value) => updateSettings({ showYamlInPreview: value })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
                 <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
                   <VStack gap={0.5}>
                     <Text type="body" weight="semibold">

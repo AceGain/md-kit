@@ -31,6 +31,18 @@ test('integrated title bar is opt-in and layout changes preserve open documents'
   assert.equal(current().content, 'Unsaved draft');
 });
 
+test('YAML preview defaults on and hiding it preserves existing and new frontmatter', () => {
+  assert.equal(state().settings.showYamlInPreview, true);
+  const original = current().content;
+  state().updateSettings({ showYamlInPreview: false });
+  assert.equal(state().settings.showYamlInPreview, false);
+  assert.equal(current().content, original);
+  state().createNewTab();
+  assert.equal(parseFrontmatter(current().content).hasFrontmatter, true);
+  state().resetSettings();
+  assert.equal(state().settings.showYamlInPreview, true);
+});
+
 test('tab history tracks activation independently of position and removes closed tabs', async () => {
   mockIPC(() => '');
   const a = current().id;

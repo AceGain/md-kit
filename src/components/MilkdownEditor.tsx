@@ -186,18 +186,31 @@ const usedScrollers = new WeakSet<HTMLElement>();
 // Both content boxes exclude padding, so changing the writing space cannot
 // change the fit decision. Count the prose's top inset but not its bottom one.
 function observeWritingSpace(host: HTMLElement, scroller: HTMLElement, prose: HTMLElement) {
+  const header = host.parentElement?.querySelector('.mdkit-yaml-preview');
+  let headerHeight = 0;
   let available = 0;
   let height = 0;
+  let frame = 0;
   const observer = new ResizeObserver(entries => {
-    for (const { target, contentRect } of entries) {
+    for (const { target, contentRect, borderBoxSize } of entries) {
       if (target === scroller) available = contentRect.height;
+      else if (target === header) headerHeight = borderBoxSize[0].blockSize;
       else height = contentRect.y + contentRect.height;
     }
-    host.toggleAttribute('data-fits-page', Math.round(height) <= Math.round(available));
+    // Padding changes resize the parent canvas observed by the outline and split panes.
+    const fits = Math.round(headerHeight + height) <= Math.round(available);
+    cancelAnimationFrame(frame);
+    if (host.hasAttribute('data-fits-page') !== fits) {
+      frame = requestAnimationFrame(() => host.toggleAttribute('data-fits-page', fits));
+    }
   });
+  if (header) observer.observe(header, { box: 'border-box' });
   observer.observe(scroller);
   observer.observe(prose);
-  return observer;
+  return () => {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+  };
 }
 
 type ToolHint = { anchorRef: { current: HTMLElement }; content: string };
@@ -468,14 +481,14 @@ function createSession(
     host.appendChild(root);
     let disposed = false;
     let disconnectHints: (() => void) | undefined;
-    let writingSpace: ResizeObserver | undefined;
+    let stopWritingSpace: (() => void) | undefined;
     let unregisterActions: (() => void) | undefined;
     let stopTracking: (() => void) | undefined;
     void created.then(() => {
       if (disposed) return;
       disconnectHints = observeToolHints(root, publishHints);
       const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
-      if (scroller) writingSpace = observeWritingSpace(host, scroller, view.dom);
+      if (scroller) stopWritingSpace = observeWritingSpace(host, scroller, view.dom);
       const restart = restoredPosition(props.docKey, 'preview');
       if (restart) {
         const doc = view.state.doc;
@@ -603,7 +616,7 @@ function createSession(
     requestAnimationFrame(layout);
     return () => {
       disposed = true;
-      writingSpace?.disconnect();
+      stopWritingSpace?.();
       stopTracking?.();
       disconnectHints?.();
       unregisterActions?.();

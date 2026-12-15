@@ -106,6 +106,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showOtherFiles: false,
   showOutline: true,
   showEditorToolbar: true,
+  showYamlInPreview: true,
   showSourceLineNumbers: true,
   splitScrollSync: true,
   autoSave: false,

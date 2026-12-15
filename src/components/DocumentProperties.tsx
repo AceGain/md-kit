@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -11,9 +11,10 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { Token } from '@astryxdesign/core/Token';
 import {
-  CalendarDays, CircleAlert, Code,
-  Hash, List, Pencil, Plus, ToggleLeft, Trash2, Type,
+  CalendarClock, CalendarDays, ChevronDown, ChevronRight, CircleAlert, Code,
+  Hash, List, Pencil, Plus, Tags, ToggleLeft, Trash2, Type,
 } from 'lucide-react';
 import {
   editProperty, parseFrontmatter, propertyKind, propertyValue, yamlHeader,
@@ -32,8 +33,90 @@ const kinds = {
 const options = Object.entries(kinds).map(([value, { label }]) => ({ value, label }));
 type Field = { name: string; kind: PropertyKind; input: string; original?: string };
 type Edit = { field: Field } | { yaml: string };
-export type PropertyRequest = { tabId: string; edit?: Edit };
+export type PropertyRequest = { tabId: string; edit?: Edit; fromPreview?: boolean };
 type ListProps = { parsed: ParsedFrontmatter; open: (edit: Edit) => void };
+
+function propertyInfo(parsed: ParsedFrontmatter, name: string, value: unknown) {
+  const kind = propertyKind(value);
+  if (!kind) return {
+    kind, icon: Code, label: '在 YAML 源码中编辑「' + name + '」',
+    display: value == null ? '' : JSON.stringify(value), edit: { yaml: parsed.rawYaml },
+  };
+  const display = Array.isArray(value) ? value.join('、') : parsed.numberLiterals?.get(name) ?? String(value);
+  const edit: Edit = { field: {
+    name, original: name, kind, input: Array.isArray(value) ? value.join('\n') : display,
+  } };
+  const label = '编辑「' + name + '」';
+  let icon = kinds[kind].icon;
+  if (kind === 'list' && name === 'tags') icon = Tags;
+  if (kind === 'text' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(display)) icon = CalendarClock;
+  return { kind, display, edit, label, icon };
+}
+
+export const YamlPreview = memo(function YamlPreview({ parsed, tabId, setRequest }: {
+  parsed: ParsedFrontmatter;
+  tabId: string;
+  setRequest: (request: PropertyRequest) => void;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const id = useId();
+  const entries = Object.entries(parsed.data);
+
+  function open(edit: Edit) {
+    flushEditors(tabId);
+    setRequest({ tabId, edit, fromPreview: true });
+  }
+
+  return (
+    <VStack as="section" aria-label="文档属性" className="mdkit-metadata" gap={2}>
+      <HStack hAlign="between" vAlign="center" gap={1}>
+        <Button label="文档属性" size="sm" variant="ghost" aria-expanded={expanded}
+          icon={<Icon icon={expanded ? ChevronDown : ChevronRight} size="sm" />}
+          onClick={() => setExpanded(!expanded)} />
+        <HStack gap={1}>
+          {!parsed.parseError && (
+            <IconButton label="添加属性" tooltip="添加属性" aria-haspopup="dialog" variant="ghost" size="sm"
+              icon={<Icon icon={Plus} size="sm" color="secondary" />}
+              onClick={() => open({ field: { name: '', input: '', kind: 'text' } })} />
+          )}
+          <IconButton label="编辑 YAML 源码" tooltip="编辑 YAML 源码" aria-haspopup="dialog"
+            variant="ghost" size="sm" icon={<Icon icon={Code} size="sm" color="secondary" />}
+            onClick={() => open({ yaml: parsed.rawYaml })} />
+        </HStack>
+      </HStack>
+      {expanded && (
+        parsed.parseError ? (
+          <HStack paddingInline={2} gap={2} vAlign="center">
+            <Icon icon={CircleAlert} color="error" size="sm" />
+            <Text color="secondary">{parsed.parseError}</Text>
+          </HStack>
+        ) : (
+          <VStack gap={0}>
+            {entries.map(([name, value], index) => {
+              const { kind, display, edit, label, icon } = propertyInfo(parsed, name, value);
+              return (
+                <HStack as="button" key={name} className="mdkit-property-row" gap={3} vAlign="start"
+                  paddingInline={2} paddingBlock={1.5} aria-label={label} aria-describedby={id + index}
+                  aria-haspopup="dialog" onClick={() => open(edit)}>
+                  <HStack className="mdkit-property-name" gap={2} vAlign="center">
+                    <Icon icon={icon} size="sm" color="secondary" />
+                    <Text color="secondary">{name}</Text>
+                  </HStack>
+                  <HStack id={id + index} className="mdkit-property-value" gap={1} wrap="wrap">
+                    {kind === 'list' && Array.isArray(value) && value.length
+                      ? value.map((item, index) => <Token key={index} label={item || '—'} size="sm" />)
+                      : <Text>{display || '—'}</Text>}
+                  </HStack>
+                </HStack>
+              );
+            })}
+          </VStack>
+        )
+      )}
+      <Divider />
+    </VStack>
+  );
+});
 
 function PropertyList({ parsed, open }: ListProps) {
   const entries = Object.entries(parsed.data);
@@ -51,21 +134,16 @@ function PropertyList({ parsed, open }: ListProps) {
     <VStack gap={1}>
       {!entries.length && <VStack paddingBlock={3}><Text color="secondary">当前文档暂无属性</Text></VStack>}
       {entries.map(([name, value]) => {
-        const kind = propertyKind(value);
-        const display = Array.isArray(value) ? value.join('、') : parsed.numberLiterals?.get(name) ?? String(value);
-        const edit = () => kind ? open({ field: {
-          name, original: name, kind, input: Array.isArray(value) ? value.join('\n') : display,
-        } }) : source();
-        const label = kind ? '编辑「' + name + '」' : '在 YAML 源码中编辑「' + name + '」';
+        const { kind, display, edit, label, icon } = propertyInfo(parsed, name, value);
         return (
           <HStack key={name} gap={2} vAlign="center">
-            <Icon icon={kind ? kinds[kind].icon : Code} color="secondary" size="sm" />
+            <Icon icon={icon} color="secondary" size="sm" />
             <VStack width="28%" style={{ minWidth: 0 }}><Text maxLines={1} color="secondary">{name}</Text></VStack>
             <StackItem size="fill" style={{ minWidth: 0 }}>
               <Text maxLines={1} wordBreak="break-word">{kind ? display || '—' : '在源码中编辑'}</Text>
             </StackItem>
             <IconButton label={label} tooltip={label} size="sm" variant="ghost"
-              icon={<Icon icon={kind ? Pencil : Code} size="sm" />} onClick={edit} />
+              icon={<Icon icon={kind ? Pencil : Code} size="sm" />} onClick={() => open(edit)} />
           </HStack>
         );
       })}
@@ -118,6 +196,10 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState(false);
   const edit = draft ?? request?.edit;
+  const originalYaml = useRef(parsed.rawYaml);
+  useLayoutEffect(() => {
+    if (!edit) originalYaml.current = parsed.rawYaml;
+  }, [edit, parsed.rawYaml]);
   const field = edit && 'field' in edit ? edit.field : undefined;
   const source = edit && 'yaml' in edit ? edit.yaml : undefined;
   const title = source !== undefined ? 'YAML 源码' : field ? field.original === undefined ? '添加属性' : '编辑属性' : '文档属性';
@@ -134,15 +216,16 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
     if (!open && dirty) setDiscard(true);
     else show(open ? { tabId } : null);
   }
+  const finishEdit = () => show(request?.fromPreview ? null : { tabId });
   function apply(remove = false) {
-    if (!remove && !dirty && field?.original !== undefined) return show({ tabId });
+    if (!remove && !dirty && field?.original !== undefined) return finishEdit();
     try {
       flushEditors(tabId);
       const store = useEditorStore.getState();
       const tab = store.tabs.find(t => t.id === tabId);
       if (!tab || store.activeTabId !== tabId) return;
       const current = parseFrontmatter(tab.content);
-      if (current.rawYaml !== parsed.rawYaml) throw new Error('属性已变更，请重新打开后编辑');
+      if (current.rawYaml !== originalYaml.current) throw new Error('属性已变更，请重新打开后编辑');
       const before = tab.content.slice(0, tab.content.length - current.body.length);
       let after = before;
       if (field) {
@@ -160,7 +243,7 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
       }
       if (after !== before && !getEditorActionTarget(tabId, store.viewMode)?.editHeader(before, after))
         throw new Error('编辑器尚未就绪，请稍后重试');
-      show({ tabId });
+      finishEdit();
     } catch (err) {
       setError(err instanceof Error ? err.message : '无法更新文档属性');
     }
@@ -187,7 +270,7 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
             {field?.original !== undefined && <IconButton label="删除属性" tooltip="删除属性" variant="ghost"
               icon={<Icon icon={Trash2} size="sm" />} onClick={() => apply(true)} />}
           </StackItem>
-          <Button label="取消" onClick={() => show({ tabId })} />
+          <Button label="取消" onClick={finishEdit} />
           <Button label="应用" variant="primary" isDisabled={!!field && !field.name.trim()} onClick={() => apply()} />
         </HStack>
       )}
