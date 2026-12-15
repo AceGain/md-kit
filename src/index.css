@@ -125,11 +125,8 @@ body,
 
 /* ============================================================================
  * Layer 0 & Layer 1: Shell structure
- *   - Base canvas: var(--color-background-body)
- *   - Top title bar
- *   - Middle row: 8px outer margin, 8px vertical gap from top/bottom bars,
- *                 8px resizable gap between Left Sidebar and Main Content
- *   - Bottom status bar
+ *   - The title bar and workspace gutters share one continuous background.
+ *   - Both panels sit flush below the title bar.
  * ============================================================================ */
 
 .mdkit-shell {
@@ -138,7 +135,17 @@ body,
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background-color: var(--color-background-body);
+  background-color: color-mix(in srgb, var(--color-background-blue) 10%, light-dark(
+    color-mix(in srgb, var(--color-background-gray) 30%, var(--color-background-body)),
+    var(--color-background-body)
+  ));
+  background-image:
+    radial-gradient(ellipse 70% 115% at 7% 20%,
+      color-mix(in srgb, var(--color-background-cyan) 28%, transparent), transparent),
+    radial-gradient(ellipse 68% 110% at 95% 12%,
+      color-mix(in srgb, var(--color-background-pink) 30%, transparent), transparent),
+    radial-gradient(ellipse 85% 108% at 78% 92%,
+      color-mix(in srgb, var(--color-background-purple) 35%, transparent), transparent);
   color: var(--color-text-primary);
 }
 
@@ -149,12 +156,6 @@ body,
 
 .mdkit-topbar {
   flex-shrink: 0;
-  background-color: color-mix(
-    in srgb,
-    var(--color-background-surface) 50%,
-    var(--color-background-body) 50%
-  );
-  border-bottom: 1px solid var(--color-border);
 }
 
 .mdkit-titlebar-search {
