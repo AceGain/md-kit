@@ -349,9 +349,12 @@ function createSession(
               return '<p class="mdkit-mermaid-empty">输入 Mermaid 语法以实时预览图表</p>';
             }
             void renderMermaidDiagram(content, props.isDark).then(
-              (html) => {
+              ({ html, afterMount }) => {
                 applyPreview(html);
-                requestAnimationFrame(layout);
+                requestAnimationFrame(() => {
+                  afterMount?.();
+                  layout();
+                });
               },
             );
             return undefined;

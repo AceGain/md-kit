@@ -1092,6 +1092,33 @@ body,
   height: auto;
 }
 
+/* Mermaid measures HTML labels under body. Match that context inside the
+   editor, including labels without paragraphs (e.g. journey tasks). */
+.mdkit-mermaid-preview foreignObject {
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+/* Keep Milkdown's prose rules out of the measured label boxes. */
+.ProseMirror .mdkit-mermaid-preview foreignObject :is(
+  p, h1, h2, h3, h4, h5, h6, code, pre, blockquote, ul, ol
+) {
+  font: revert-layer;
+  display: revert-layer;
+  padding: revert-layer;
+  margin: revert-layer;
+}
+
+.ProseMirror .mdkit-mermaid-preview foreignObject hr,
+.ProseMirror .mdkit-mermaid-preview foreignObject :is(blockquote, hr)::before {
+  all: revert-layer;
+}
+
+.ProseMirror .mdkit-mermaid-preview foreignObject p {
+  text-wrap-style: balance;
+}
+
 .mdkit-mermaid-empty {
   padding: 16px;
   text-align: center;

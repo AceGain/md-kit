@@ -23,22 +23,67 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+// Journey sections and tasks have fixed-size boxes even when the text wraps.
+// Only fit overflowing labels, after Milkdown has mounted the sanitized SVG.
+export function fitJourneyLabels(svg: Element) {
+  const labels = svg.querySelectorAll<HTMLElement>('foreignObject > *');
+  const oversized = Array.from(labels, label => {
+    const box = label.parentElement!.getBoundingClientRect();
+    const fits = () => {
+      if (!box.width || !box.height) return true;
+      const text = label.getBoundingClientRect();
+      return text.width <= box.width && text.height <= box.height;
+    };
+    return { label, fits, min: 1, max: 100, size: 100 };
+  }).filter(item => !item.fits());
+
+  // Find the largest fitting percentage. Batch writes and reads across tasks
+  // so the number of layouts does not grow with the number of long labels.
+  for (const { label } of oversized) {
+    label.style.overflowWrap = 'anywhere';
+    label.style.lineHeight = '1.2';
+  }
+  const shrink = oversized.filter(item => !item.fits());
+  let pending = shrink;
+  while (pending.length) {
+    for (const item of pending) {
+      item.size = Math.ceil((item.min + item.max) / 2);
+      item.label.style.fontSize = `${item.size}%`;
+    }
+    for (const item of pending) {
+      if (item.fits()) item.min = item.size;
+      else item.max = item.size - 1;
+    }
+    pending = pending.filter(item => item.min < item.max);
+  }
+  for (const { label, min } of shrink) label.style.fontSize = `${min}%`;
+}
+
 export async function renderMermaidDiagram(
   source: string,
   isDark: boolean,
-): Promise<string> {
+): Promise<{ html: string; afterMount?: () => void }> {
   const id = `mdkit-mermaid-${++renderCounter}`;
   try {
     const { default: mermaid } = await import('mermaid');
     ensureMermaidInitialized(mermaid, isDark);
-    const { svg } = await mermaid.render(id, source.trim());
-    return `<div class="mdkit-mermaid-preview">${svg}</div>`;
+    const { svg, diagramType } = await mermaid.render(id, source.trim());
+    const html = `<div class="mdkit-mermaid-preview">${svg}</div>`;
+    if (diagramType !== 'journey') return { html };
+    return {
+      html,
+      afterMount() {
+        const diagram = document.getElementById(id);
+        if (diagram) fitJourneyLabels(diagram);
+      },
+    };
   } catch (err) {
     // Clean up any dangling mermaid error element created in document.body
     const orphan = document.getElementById(`d${id}`);
     orphan?.remove();
     const message =
       err instanceof Error ? err.message : 'Mermaid 语法解析失败';
-    return `<div class="mdkit-mermaid-error"><strong>Mermaid 渲染错误</strong><pre>${escapeHtml(message)}</pre></div>`;
+    const html = `<div class="mdkit-mermaid-error"><strong>Mermaid 渲染错误</strong><pre>${escapeHtml(message)}</pre></div>`;
+    return { html };
   }
 }
