@@ -140,7 +140,7 @@ export function watchDocuments(notify: (message: string) => void) {
       const tab = byId(id);
       if (signal.aborted || !tab?.filePath || normalizeFsPath(tab.filePath) !== normalizeFsPath(change.path)) return;
       const renamed = change.renamedTo;
-      if (renamed && !useEditorStore.getState().tabs.some(t => t.filePath &&
+      if (renamed && !useEditorStore.getState().tabs.some(t => t.id !== id && t.filePath &&
           normalizeFsPath(t.filePath) === normalizeFsPath(renamed))) {
         // The watcher only confirms same-directory renames. Keep the original
         // directory spelling and drive letter on case-insensitive filesystems.

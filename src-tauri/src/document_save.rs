@@ -146,7 +146,7 @@ pub(crate) fn save_document(
     expected: Option<&str>,
     content: &[u8],
     write: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<Option<file_id::FileId>> {
     let target = match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_symlink() => fs::canonicalize(path)?,
         Ok(_) => path.to_owned(),
@@ -186,6 +186,10 @@ pub(crate) fn save_document(
         temp.as_file().set_permissions(meta.permissions())?;
     }
     temp.as_file().sync_all()?;
+    // Sample our own replacement before publishing it. Reopening the destination
+    // after replacement could pick up a different writer's file (or a rename).
+    // File identity is optional on filesystems that don't expose it.
+    let written_id = file_id::get_file_id(temp.path()).ok();
     let result = if let Some(previous) = expected.map(str::as_bytes).or(snapshot.as_deref()) {
         replace_checked(&target, temp, previous, content)
     } else {
@@ -194,5 +198,5 @@ pub(crate) fn save_document(
     };
     #[cfg(unix)]
     let result = result.and(fs::File::open(dir).and_then(|dir| dir.sync_all()));
-    result
+    result.map(|()| written_id)
 }

@@ -23,6 +23,7 @@ struct Change {
 
 enum Message {
     Subscribe(Vec<PathBuf>),
+    Saved(PathBuf, Option<FileId>),
     Native(notify::Result<Event>),
     Stop,
 }
@@ -36,6 +37,12 @@ impl Drop for DocumentWatcher {
 }
 
 impl DocumentWatcher {
+    pub fn saved(&self, path: PathBuf, id: Option<FileId>) {
+        // Enqueue before reporting success to the editor. A stopped watcher
+        // cannot turn a committed write into a failed save.
+        let _ = self.0.send(Message::Saved(path, id));
+    }
+
     pub fn new(app: tauri::AppHandle) -> std::io::Result<Self> {
         Self::start(move |changes| {
             let _ = app.emit_to("main", "documents-changed", changes);
@@ -72,6 +79,7 @@ impl DocumentWatcher {
                     };
                     match message {
                         Message::Subscribe(paths) => watches.subscribe(paths, &sender),
+                        Message::Saved(path, id) => watches.saved(&path, id),
                         Message::Native(Ok(event)) => watches.event(event, Instant::now()),
                         Message::Native(Err(error)) => watches.failed(&error.paths, Instant::now()),
                         Message::Stop => break,
@@ -107,13 +115,15 @@ struct Watches {
     parents: HashMap<PathBuf, Option<(Instant, Duration)>>,
     files: HashMap<PathBuf, Option<FileId>>,
     pending: HashMap<PathBuf, Pending>,
+    // Share each observed destination across all pending documents. A batch
+    // of N renames should retain N paths, even when every file is open.
+    destinations: HashMap<FileId, (Instant, PathBuf)>,
 }
 
 struct Pending {
     due: Instant,
     limit: Instant,
-    rename_from: bool,
-    target: Option<PathBuf>,
+    rename_from: Option<(Instant, PathBuf)>,
 }
 
 impl Watches {
@@ -178,12 +188,17 @@ impl Watches {
         }
     }
 
+    fn saved(&mut self, path: &Path, id: Option<FileId>) {
+        if let Some(previous) = self.files.get_mut(&key(path)) {
+            *previous = id;
+        }
+    }
+
     fn queue(&mut self, path: &Path, now: Instant) -> &mut Pending {
         let pending = self.pending.entry(path.to_owned()).or_insert(Pending {
             due: now,
             limit: now + MAX_WAIT,
-            rename_from: false,
-            target: None,
+            rename_from: None,
         });
         pending.due = (now + QUIET).min(pending.limit);
         pending
@@ -251,26 +266,22 @@ impl Watches {
             }
             if self.files.contains_key(&source) {
                 let pending = self.queue(&source, now);
-                pending.rename_from |=
-                    rename.is_some() && rename != Some(RenameMode::To) && index == 0;
+                if rename.is_some() && rename != Some(RenameMode::To) && index == 0 {
+                    pending.rename_from = Some((now, path.clone()));
+                }
             }
-            // Windows sends separate From/To events. Never infer a rename from
-            // timing alone, and never follow a backup when the original reappears.
+            // Windows sends separate From/To events. The save acknowledgement
+            // can arrive after both, so match the ID at the end of the batch.
             if rename.is_some()
                 && rename != Some(RenameMode::From)
                 && is_markdown_file(path)
-                && self.pending.values().any(|p| p.rename_from)
+                && self
+                    .pending
+                    .iter()
+                    .any(|(old, p)| p.rename_from.is_some() && old.parent() == source.parent())
                 && let Ok(id) = get_file_id(path)
             {
-                for (old, pending) in &mut self.pending {
-                    if pending.rename_from
-                        && old.parent() == source.parent()
-                        && self.files[old] == Some(id)
-                        && old != &source
-                    {
-                        pending.target = Some(path.clone());
-                    }
-                }
+                self.destinations.insert(id, (now, path.clone()));
             }
         }
     }
@@ -313,18 +324,44 @@ impl Watches {
                 return true;
             }
             let previous = self.files.get_mut(path).unwrap();
-            let renamed_to = event.target.take().filter(|target| {
-                matches!(path.try_exists(), Ok(false))
-                    && previous.is_some()
-                    && get_file_id(target).ok() == *previous
+            let current = get_file_id(path).ok();
+            let renamed_to = previous.and_then(|id| {
+                let (started, from) = event.rename_from.as_ref()?;
+                let (observed, target) = self.destinations.get(&id)?;
+                let target_key = key(target);
+                if observed < started || target_key.parent() != path.parent() {
+                    return None;
+                }
+                // A case-only rename still resolves under the original spelling.
+                // For other moves, never follow a backup if the original reappears.
+                if target_key == *path {
+                    if !cfg!(windows)
+                        || current != Some(id)
+                        || from.file_name() == target.file_name()
+                    {
+                        return None;
+                    }
+                } else if !matches!(path.try_exists(), Ok(false)) {
+                    return None;
+                }
+                (get_file_id(target).ok() == Some(id)).then(|| target.clone())
             });
-            *previous = get_file_id(path).ok();
+            *previous = current;
             changes.push(Change {
                 path: path.clone(),
                 renamed_to,
             });
             false
         });
+        if !self.destinations.is_empty() && (!changes.is_empty() || self.pending.is_empty()) {
+            let oldest = self
+                .pending
+                .values()
+                .filter_map(|p| p.rename_from.as_ref().map(|(time, _)| *time))
+                .min();
+            self.destinations
+                .retain(|_, (time, _)| oldest.is_some_and(|start| *time >= start));
+        }
         changes
     }
 }
@@ -334,6 +371,125 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    fn rename_events(watches: &mut Watches, from: &Path, to: &Path, now: Instant) {
+        for (mode, path) in [(RenameMode::From, from), (RenameMode::To, to)] {
+            let event = Event::new(EventKind::Modify(ModifyKind::Name(mode)));
+            watches.event(event.add_path(path.to_owned()), now);
+        }
+    }
+
+    #[test]
+    fn immediate_rename_matches_the_committed_replacement_in_either_event_order() {
+        for saved_first in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("note.md");
+            let moved = dir.path().join("moved.md");
+            fs::write(&path, "original").unwrap();
+            let mut watches = Watches::default();
+            let original = get_file_id(&path).unwrap();
+            watches.files.insert(key(&path), Some(original));
+            let written = crate::document_save::save_document(
+                &path,
+                Some("original"),
+                b"new",
+                Write::write_all,
+            )
+            .unwrap();
+            assert_ne!(written, Some(original));
+            let now = Instant::now();
+            if saved_first {
+                watches.saved(&path, written);
+            }
+            fs::rename(&path, &moved).unwrap();
+            assert_eq!(written, Some(get_file_id(&moved).unwrap()));
+            rename_events(&mut watches, &path, &moved, now);
+            if !saved_first {
+                watches.saved(&path, written);
+            }
+            let (tx, _) = mpsc::channel();
+            let changes = watches.drain_due(now + QUIET, &tx);
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].renamed_to.as_ref(), Some(&moved));
+            assert_eq!(fs::read_to_string(moved).unwrap(), "new");
+        }
+    }
+
+    #[test]
+    fn interleaved_moves_match_by_id_and_expire_with_their_own_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut watches = Watches::default();
+        let (tx, _) = mpsc::channel();
+        let first = Instant::now();
+        let second = first + QUIET / 2;
+        let a = dir.path().join("a.md");
+        let b = dir.path().join("b.md");
+        let new_a = dir.path().join("new-a.md");
+        let new_b = dir.path().join("new-b.md");
+        for (path, target, time) in [(&a, &new_a, first), (&b, &new_b, second)] {
+            fs::write(path, "same contents").unwrap();
+            watches.files.insert(key(path), get_file_id(path).ok());
+            fs::rename(path, target).unwrap();
+            rename_events(&mut watches, path, target, time);
+        }
+        assert_eq!(watches.destinations.len(), 2);
+        for (target, time) in [(new_a, first), (new_b, second)] {
+            let changes = watches.drain_due(time + QUIET, &tx);
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].renamed_to.as_ref(), Some(&target));
+        }
+        assert!(watches.destinations.is_empty());
+    }
+
+    #[test]
+    fn renames_ignore_unrelated_files_backups_and_replaced_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        let moved = dir.path().join("b.md");
+        let other = dir.path().join("c.md");
+        let now = Instant::now();
+        let (tx, _) = mpsc::channel();
+        fs::write(&path, "original").unwrap();
+        fs::write(&other, "other").unwrap();
+        let mut watches = Watches::default();
+        watches.files.insert(key(&path), get_file_id(&path).ok());
+        fs::rename(&path, &moved).unwrap();
+        rename_events(&mut watches, &path, &other, now);
+        assert!(watches.drain_due(now + QUIET, &tx)[0].renamed_to.is_none());
+
+        watches.saved(&path, get_file_id(&moved).ok());
+        rename_events(&mut watches, &path, &moved, now);
+        fs::write(&path, "new original").unwrap();
+        assert!(watches.drain_due(now + QUIET, &tx)[0].renamed_to.is_none());
+
+        watches.saved(&path, get_file_id(&moved).ok());
+        rename_events(&mut watches, &path, &moved, now);
+        fs::remove_file(&path).unwrap();
+        fs::rename(&moved, &path).unwrap();
+        fs::rename(&other, &moved).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(watches.drain_due(now + QUIET, &tx)[0].renamed_to.is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn case_only_rename_keeps_the_native_spelling() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Mixed.md");
+        let moved = dir.path().join("MIXED.MD");
+        fs::write(&path, "original").unwrap();
+        let mut watches = Watches::default();
+        watches.files.insert(key(&path), get_file_id(&path).ok());
+        let (tx, _) = mpsc::channel();
+        let now = Instant::now();
+        rename_events(&mut watches, &path, &path, now);
+        assert!(watches.drain_due(now + QUIET, &tx)[0].renamed_to.is_none());
+        fs::rename(&path, &moved).unwrap();
+        rename_events(&mut watches, &path, &moved, now);
+        let changes = watches.drain_due(now + QUIET, &tx);
+        assert_eq!(changes[0].renamed_to.as_ref(), Some(&moved));
+        assert_eq!(watches.files[&key(&path)], get_file_id(&moved).ok());
+    }
 
     #[test]
     fn native_events_cover_replacement_rename_delete_and_recreation() {

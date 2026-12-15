@@ -84,6 +84,40 @@ test('native subscriptions stay idle, refresh only notified files and follow tab
   assert.deepEqual(subscriptions.at(-1), ['copy.md']);
 });
 
+test('a case-only Windows rename updates the active tab and recent entry without losing edits', async t => {
+  const path = 'C:\\Notes\\entry.md';
+  const renamedTo = 'C:\\Notes\\ENTRY.MD';
+  disk.set(path, 'original');
+  await state().openFileByPath(path);
+  const id = current().id;
+  edit('my edits');
+  t.after(watchDocuments(message => messages.push(message)));
+  await settle();
+  disk.set(renamedTo, 'original');
+  await changed({ path: path.toLowerCase(), renamedTo });
+  assert.equal(current().id, id);
+  assert.equal(current().title, 'ENTRY.MD');
+  assert.equal(current().filePath, renamedTo);
+  assert.equal(current().content, 'my edits');
+  assert.equal(current().diskChange, undefined);
+  assert.equal(state().recentFiles[0].path, renamedTo);
+  assert.equal(state().recentFiles[0].name, 'ENTRY.MD');
+  assert.equal(reads.at(-1), renamedTo);
+});
+
+test('a rename cannot take over a path belonging to another open tab', async t => {
+  const id = current().id;
+  await state().openFileByPath('b.md');
+  t.after(watchDocuments(message => messages.push(message)));
+  await settle();
+  disk.delete('a.md');
+  await changed({ path: 'a.md', renamedTo: 'b.md' });
+  const old = state().tabs.find(t => t.id === id);
+  assert.equal(old.filePath, 'a.md');
+  assert.equal(old.diskChange, 'missing');
+  assert.equal(current().filePath, 'b.md');
+});
+
 test('external rename follows the same tab and recent file, preserving unsaved work', async t => {
   t.after(watchDocuments(message => messages.push(message)));
   await settle();

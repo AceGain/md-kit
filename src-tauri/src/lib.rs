@@ -53,14 +53,21 @@ async fn document_stamps(paths: Vec<PathBuf>) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn write_text_file(path: String, content: String, expected: Option<String>) -> Result<(), String> {
-    document_save::save_document(
+fn write_text_file(
+    path: String,
+    content: String,
+    expected: Option<String>,
+    watcher: tauri::State<'_, DocumentWatcher>,
+) -> Result<(), String> {
+    let id = document_save::save_document(
         Path::new(&path),
         expected.as_deref(),
         content.as_bytes(),
         Write::write_all,
     )
-    .map_err(|e| format!("保存文件失败 {path}: {e}"))
+    .map_err(|e| format!("保存文件失败 {path}: {e}"))?;
+    watcher.saved(path.into(), id);
+    Ok(())
 }
 
 fn validate_entry_name(raw: &str) -> Result<String, String> {
@@ -432,7 +439,7 @@ mod tests {
         expected: Option<&str>,
         write: impl FnOnce(&mut fs::File) -> io::Result<()>,
     ) -> io::Result<()> {
-        document_save::save_document(path, expected, b"", |f, _| write(f))
+        document_save::save_document(path, expected, b"", |f, _| write(f)).map(|_| ())
     }
 
     #[test]
