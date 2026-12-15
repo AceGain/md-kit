@@ -74,8 +74,8 @@ const groups: { tools: Tool[]; keepTogether?: boolean }[] = [
 ];
 
 export const EditorToolbar = memo(function EditorToolbar({
-  canvasViewport, onProperties, outlineButton,
-}: { canvasViewport: HTMLElement | null; onProperties?: () => void; outlineButton: ReactNode }) {
+  getCanvasViewport, onProperties, outlineButton,
+}: { getCanvasViewport: () => HTMLElement | null; onProperties?: () => void; outlineButton: ReactNode }) {
   const showToast = useToast();
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
@@ -154,6 +154,7 @@ export const EditorToolbar = memo(function EditorToolbar({
   useLayoutEffect(() => {
     const row = toolbar.current!;
     const space = lane.current!;
+    const canvasViewport = getCanvasViewport();
     if (!canvasViewport) return;
     const measure = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -180,7 +181,7 @@ export const EditorToolbar = memo(function EditorToolbar({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [canvasViewport]);
+  }, [getCanvasViewport]);
   const shortcut = (action: EditorAction) =>
     action === 'bold' || action === 'italic' || action === 'strikethrough' ? shortcuts[action] : '';
   const activate = (action: EditorAction) => {

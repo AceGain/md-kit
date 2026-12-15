@@ -117,11 +117,30 @@ function updateSashHighlight({ currentTarget, clientY }: ReactPointerEvent<HTMLE
   currentTarget.style.setProperty('--mdkit-sash-y', `${position * 100}%`);
 }
 
+// Scroll listeners and animation frames outlive individual renders. Keep one
+// stable entry point per action, so callbacks with different dependencies
+// cannot retain each other's old render scopes and detached editor nodes.
+function useScrollCallback<Args extends unknown[], Result>(fn: (...args: Args) => Result) {
+  const latest = useRef(fn);
+  useLayoutEffect(() => {
+    latest.current = fn;
+  });
+  return useCallback((...args: Args) => latest.current(...args), []);
+}
+
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const showToast = useToast();
   const [scrollContainerEl, setScrollContainerEl] =
     useState<HTMLDivElement | null>(null);
-  const [sourceScrollEl, setSourceScrollEl] = useState<HTMLElement | null>(null);
+  // The CodeMirror scroller owns the entire editor. Retaining it in a render
+  // closure also retains the previous tab's view through its change listener.
+  const sourceScrollRef = useRef<HTMLElement | null>(null);
+  const [sourceMount, setSourceMount] = useState(0);
+  const setSourceScrollEl = useCallback((element: HTMLElement | null) => {
+    if (sourceScrollRef.current === element) return;
+    sourceScrollRef.current = element;
+    setSourceMount(mount => mount + 1);
+  }, []);
   const [splitPreviewScrollEl, setSplitPreviewScrollEl] =
     useState<HTMLElement | null>(null);
 
@@ -169,6 +188,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
+  // A new mount must rebind the toolbar observer. Keep the node itself out
+  // of toolbar props so React's previous render doesn't keep an editor alive.
+  const getCanvasViewport = useCallback(
+    () => viewMode === 'source' ? sourceScrollRef.current : scrollContainerEl,
+    [viewMode, sourceMount, scrollContainerEl],
+  );
   const activeView = useEditorStore((s) => s.activeView);
   const searchTarget = useEditorStore((s) => s.searchTarget);
   const [mainWidthRem, setMainWidthRem] = useState(0);
@@ -308,7 +333,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
 
   // Cache preview heading offsets so ScrollSpy does zero DOM reads during scroll
-  const rebuildPreviewHeadingOffsetsNow = useCallback(() => {
+  const rebuildPreviewHeadingOffsetsNow = useScrollCallback(() => {
     const previewEl =
       viewMode === 'split'
         ? splitPreviewScrollEl
@@ -323,9 +348,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       effectiveHeadingsRef.current,
       previewEl,
     );
-  }, [viewMode, splitPreviewScrollEl, scrollContainerEl]);
+  });
 
-  const schedulePreviewHeadingOffsetsRebuild = useCallback(() => {
+  const schedulePreviewHeadingOffsetsRebuild = useScrollCallback(() => {
     if (headingOffsetRafRef.current !== 0) {
       cancelAnimationFrame(headingOffsetRafRef.current);
     }
@@ -333,16 +358,17 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       headingOffsetRafRef.current = 0;
       rebuildPreviewHeadingOffsetsNow();
     });
-  }, [rebuildPreviewHeadingOffsetsNow]);
+  });
 
-  const splitWidthChanged = useCallback(() => {
+  const splitWidthChanged = useScrollCallback(() => {
     const measured = measuredWidthsRef.current;
-    return measured && (measured.source !== sourceScrollEl?.clientWidth ||
+    return measured && (measured.source !== sourceScrollRef.current?.clientWidth ||
       measured.preview !== splitPreviewScrollEl?.clientWidth);
-  }, [sourceScrollEl, splitPreviewScrollEl]);
+  });
 
-  const syncSplitScroll = useCallback((driver: SplitPane, afterLayout = false) => {
+  const syncSplitScroll = useScrollCallback((driver: SplitPane, afterLayout = false) => {
     const editor = sourceEditorRef.current;
+    const sourceScrollEl = sourceScrollRef.current;
     if (!editor || !sourceScrollEl || !splitPreviewScrollEl || !splitScrollSyncRef.current) return;
     const limits = {
       source: maxScrollTop(sourceScrollEl),
@@ -365,10 +391,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     follower.scrollTop = target;
     const expected = sourceDrives ? programmaticPreviewTopRef : programmaticSourceTopRef;
     expected.current = follower.scrollTop;
-  }, [sourceScrollEl, splitPreviewScrollEl]);
+  });
 
-  const rebuildAnchors = useCallback(() => {
+  const rebuildAnchors = useScrollCallback(() => {
     anchorsDirtyRef.current = false;
+    const sourceScrollEl = sourceScrollRef.current;
     const parsed = parsedBlocksRef.current;
     if (!settings.splitScrollSync || !sourceScrollEl || !splitPreviewScrollEl || !parsed) {
       anchorsRef.current = [];
@@ -400,10 +427,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     // CodeMirror retains its visible line through wrapping. The preview can
     // retain a pixel offset that now belongs to a completely different section.
     syncSplitScroll(resized ? 'source' : activeSplitPaneRef.current, true);
-  }, [settings.splitScrollSync, sourceScrollEl, splitPreviewScrollEl, splitWidthChanged, syncSplitScroll]);
+  });
 
   // Defer full-document layout measurements until scrolling settles.
-  const scheduleAnchorRebuild = useCallback(
+  const scheduleAnchorRebuild = useScrollCallback(
     (immediate = false) => {
       anchorsDirtyRef.current = true;
       const mode = coordinatorModeRef.current;
@@ -436,11 +463,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         }, 180);
       }
     },
-    [rebuildAnchors, rebuildPreviewHeadingOffsetsNow],
   );
 
   // Called when Milkdown finishes async mount, Mermaid diagram renders, or external sync applies
-  const handlePreviewLayoutUpdated = useCallback(() => {
+  const handlePreviewLayoutUpdated = useScrollCallback(() => {
     // Attach ResizeObserver to `.ProseMirror` once async Crepe mount creates it
     if (viewMode === 'split' && splitPreviewScrollEl && splitResizeObserverRef.current) {
       const proseEl = splitPreviewScrollEl.querySelector('.ProseMirror');
@@ -456,18 +482,14 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     if (viewMode === 'split') {
       scheduleAnchorRebuild(true);
     }
-  }, [
-    viewMode,
-    splitPreviewScrollEl,
-    schedulePreviewHeadingOffsetsRebuild,
-    scheduleAnchorRebuild,
-  ]);
+  });
 
   // Zero-reflow ScrollSpy: O(log H) binary search on cached heading offsets (Preview)
   // or O(log N) CodeMirror lineBlockAtHeight (Source)
-  const computeActiveHeading = useCallback(
+  const computeActiveHeading = useScrollCallback(
     (driver: 'preview' | 'source') => {
       const list = effectiveHeadingsRef.current;
+      const sourceScrollEl = sourceScrollRef.current;
       if (list.length === 0) return;
 
       const previewEl =
@@ -513,17 +535,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         publishActiveHeading(nextId);
       }
     },
-    [
-      viewMode,
-      sourceScrollEl,
-      splitPreviewScrollEl,
-      scrollContainerEl,
-      publishActiveHeading,
-      rebuildPreviewHeadingOffsetsNow,
-    ],
   );
 
-  const scheduleSpyCompute = useCallback(
+  const scheduleSpyCompute = useScrollCallback(
     (driver: 'preview' | 'source') => {
       if (spyRafRef.current !== 0) return;
       spyRafRef.current = requestAnimationFrame(() => {
@@ -537,7 +551,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         computeActiveHeading(driver);
       });
     },
-    [computeActiveHeading],
   );
 
   // A new edit can change either editor's line wrapping.
@@ -565,6 +578,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     settings.lineHeight,
     settings.contentWidth,
     splitRatio,
+    scrollContainerEl,
+    splitPreviewScrollEl,
     schedulePreviewHeadingOffsetsRebuild,
   ]);
 
@@ -596,7 +611,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   }, [
     activeTabId,
     scrollContainerEl,
-    sourceScrollEl,
+    sourceMount,
     splitPreviewScrollEl,
     setActiveHeadingId,
   ]);
@@ -617,6 +632,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   // Re-measure after line wraps, images or diagrams change either layout.
   useEffect(() => {
+    const sourceScrollEl = sourceScrollRef.current;
     if (
       viewMode !== 'split' ||
       !sourceScrollEl ||
@@ -680,11 +696,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     };
   }, [
     viewMode,
-    sourceScrollEl,
+    sourceMount,
     splitPreviewScrollEl,
     hasOpenDocument,
     settings.fontSize,
     settings.lineHeight,
+    settings.splitScrollSync,
     splitRatio,
     activeTabId,
     syncSplitScroll,
@@ -693,6 +710,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   // Unified Split-Mode Scroll Sync & ScrollSpy (deterministic state machine)
   useEffect(() => {
+    // Cleanup must remove listeners from this mount, even after the ref changes.
+    const sourceScrollEl = sourceScrollRef.current;
     if (
       viewMode !== 'split' ||
       !sourceScrollEl ||
@@ -808,7 +827,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     };
   }, [
     viewMode,
-    sourceScrollEl,
+    sourceMount,
     splitPreviewScrollEl,
     hasOpenDocument,
     activeTabId,
@@ -822,7 +841,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => {
     if (viewMode === 'split' || !hasOpenDocument) return;
     const targetEl =
-      viewMode === 'source' ? sourceScrollEl : scrollContainerEl;
+      viewMode === 'source' ? sourceScrollRef.current : scrollContainerEl;
     if (!targetEl) return;
 
     const driver: 'source' | 'preview' =
@@ -877,7 +896,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   }, [
     viewMode,
     hasOpenDocument,
-    sourceScrollEl,
+    sourceMount,
     scrollContainerEl,
     scheduleSpyCompute,
   ]);
@@ -885,6 +904,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   // Unified Outline click handler (distance-adaptive synchronized jump + arrival flash)
   const handleOutlineSelect = useCallback(
     (heading: OutlineHeading, index: number) => {
+      const sourceScrollEl = sourceScrollRef.current;
       closeFloatingOutline();
       cancelJumpRef.current?.();
       cancelJumpRef.current = null;
@@ -981,7 +1001,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       closeFloatingOutline,
       viewMode,
       scrollContainerEl,
-      sourceScrollEl,
       splitPreviewScrollEl,
       publishActiveHeading,
       scheduleAnchorRebuild,
@@ -992,6 +1011,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => watchDocuments(body => showToast({ body, uniqueID: body })), [showToast]);
 
   useEffect(() => {
+    const sourceScrollEl = sourceScrollRef.current;
     if (!searchTarget || searchTarget.tabId !== activeTabId || !sourceScrollEl) return;
     if (sourceScrollEl !== sourceEditorRef.current?.getScrollElement()) return;
     const frame = requestAnimationFrame(() => {
@@ -1005,7 +1025,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       useEditorStore.setState({ searchTarget: null });
     });
     return () => cancelAnimationFrame(frame);
-  }, [activeTabId, sourceScrollEl, searchTarget]);
+  }, [activeTabId, sourceMount, searchTarget]);
 
   useEffect(() => {
     setPropertyRequest(null);
@@ -1444,7 +1464,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                     )}
                     {settings.showEditorToolbar && (
                       <EditorToolbar
-                        canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
+                        getCanvasViewport={getCanvasViewport}
                         onProperties={frontmatter && viewMode !== 'source' && !showYamlPreview ? openProperties : undefined}
                         outlineButton={outlineButton}
                       />
