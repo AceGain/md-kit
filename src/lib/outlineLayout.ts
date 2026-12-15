@@ -42,3 +42,19 @@ export function outlineWidthRem(mainRem: number, split: boolean, preset: Content
   if (available < OUTLINE_MIN_REM) return null;
   return Math.min(available, OUTLINE_MAX_REM, mainRem * 0.2);
 }
+
+// Decide whether the outline fits at the end of the left sidebar's slide.
+// If only one endpoint has room, hold the list at that width throughout the slide.
+export function outlineDockLayout(
+  widths: { main: number; workspace: number; sidebar: number },
+  sidebarCollapsed: boolean,
+  split: boolean,
+  preset: ContentWidthPreset,
+) {
+  const withSidebar = outlineWidthRem(widths.workspace - widths.sidebar, split, preset);
+  if (withSidebar !== null) {
+    return { docked: true, width: outlineWidthRem(widths.main, split, preset) ?? withSidebar };
+  }
+  const width = outlineWidthRem(widths.workspace, split, preset);
+  return { docked: sidebarCollapsed && width !== null, width };
+}

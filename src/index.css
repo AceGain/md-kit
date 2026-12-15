@@ -126,6 +126,7 @@ body,
  * ============================================================================ */
 
 .mdkit-shell {
+  --mdkit-panel-motion: var(--duration-medium) var(--ease-standard);
   height: 100dvh;
   width: 100%;
   display: flex;
@@ -169,6 +170,12 @@ body,
   initial-value: 0;
 }
 
+@property --mdkit-outline-collapse {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 .mdkit-title-start {
   --menu-slot: calc(var(--size-element-sm) + var(--spacing-1));
   /* The logo, its gap and four icon buttons. Expanded sizes come from the sidebar. */
@@ -182,13 +189,30 @@ body,
   --mdkit-sidebar-collapse: 1;
 }
 
+.mdkit-main-panel[data-outline-collapsed='true'] {
+  --mdkit-outline-collapse: 1;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .mdkit-shell:not([data-resizing]) {
-    transition: --mdkit-sidebar-collapse var(--duration-medium-min) var(--ease-standard);
-  }
+    transition: --mdkit-sidebar-collapse var(--mdkit-panel-motion);
 
-  .mdkit-shell:not([data-resizing]) .mdkit-sidebar-dock {
-    transition: visibility var(--duration-medium-min);
+    .mdkit-main-panel {
+      transition: --mdkit-outline-collapse var(--mdkit-panel-motion);
+    }
+
+    .mdkit-sidebar-dock,
+    .mdkit-outline-dock[inert] {
+      transition: visibility var(--mdkit-panel-motion);
+    }
+
+    .mdkit-floating-outline {
+      transition: translate var(--mdkit-panel-motion);
+    }
+
+    .mdkit-floating-outline[inert] {
+      transition: translate var(--mdkit-panel-motion), visibility var(--mdkit-panel-motion);
+    }
   }
 }
 
@@ -398,6 +422,21 @@ body,
   display: none;
 }
 
+.mdkit-outline-dock[inert],
+.mdkit-floating-outline[inert] {
+  visibility: hidden;
+}
+
+.mdkit-floating-outline[inert] {
+  translate: calc(100% + var(--spacing-2)) 0;
+}
+
+@starting-style {
+  .mdkit-floating-outline {
+    translate: calc(100% + var(--spacing-2)) 0;
+  }
+}
+
 /* Sidebar collapsible group headers ("最近", "工作空间"):
  * - Expand/collapse chevron sits directly after the group name
  * - Action buttons (sort + clear / sort + add) sit at the far right
@@ -589,6 +628,7 @@ body,
 .mdkit-main-panel {
   flex: 1;
   min-width: 0;
+  --mdkit-outline-space: calc(var(--mdkit-outline-width, 0rem) * (1 - var(--mdkit-outline-collapse)));
 }
 
 .mdkit-main-body {
@@ -613,7 +653,6 @@ body,
 .mdkit-document-stage {
   position: relative;
   --mdkit-page-margin: 0%;
-  --mdkit-outline-space: var(--mdkit-outline-width, 0%);
   --mdkit-scrollbar-space: var(--spacing-3);
 }
 
@@ -625,17 +664,21 @@ body,
     calc(2 * var(--spacing-10) + var(--spacing-1))
   );
   /* On narrow screens collapse the trailing whitespace before the handle gutter. */
-  --mdkit-end-inset: clamp(
+  --mdkit-full-end: clamp(
     var(--spacing-8),
     (100% - 36rem) / 2,
     var(--mdkit-page-inset)
   );
+  --mdkit-end-inset: var(--mdkit-full-end);
 
-  &:has(> .mdkit-outline-panel) {
-    --mdkit-end-inset: clamp(
+  &:has(> .mdkit-outline-dock) {
+    --mdkit-docked-end: clamp(
       calc(2 * var(--spacing-6)),
       (var(--mdkit-panel-width) - 75rem) * 0.08 + 2 * var(--spacing-6),
       calc(2 * var(--spacing-8))
+    );
+    --mdkit-end-inset: calc(
+      var(--mdkit-docked-end) + (var(--mdkit-full-end) - var(--mdkit-docked-end)) * var(--mdkit-outline-collapse)
     );
   }
 }
@@ -694,7 +737,15 @@ body,
   flex: 0 0 calc(100% - var(--mdkit-page-inset) + var(--spacing-0-5));
 }
 
-.mdkit-document-stage > .mdkit-outline-panel {
+/* Slide the fixed-width heading list through a slot that tracks the editor's reserved space. */
+.mdkit-outline-dock {
+  width: var(--mdkit-outline-space);
+  min-width: 0;
+  flex-shrink: 0;
+  overflow: clip;
+}
+
+.mdkit-document-stage > .mdkit-outline-dock {
   position: absolute;
   inset-block: 0;
   inset-inline-end: calc(var(--mdkit-page-margin) + var(--mdkit-scrollbar-space));

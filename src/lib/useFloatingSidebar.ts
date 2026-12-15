@@ -11,6 +11,7 @@ export function useFloatingSidebar(
   aside: RefObject<HTMLElement | null>,
   triggerId: string,
   focusSelector = 'button, a, input, [tabindex="0"]',
+  focusOptions?: FocusOptions,
 ) {
   const [mode, setMode] = useState<'hover' | 'click' | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -79,7 +80,7 @@ export function useFloatingSidebar(
         if (!enabled) return;
         if (mode === 'click') { close(); return; }
         setMode('click');
-        requestAnimationFrame(() => aside.current?.querySelector<HTMLElement>(focusSelector)?.focus());
+        requestAnimationFrame(() => aside.current?.querySelector<HTMLElement>(focusSelector)?.focus(focusOptions));
       },
     },
     onFocus: () => { if (enabled) { clearTimers(); setMode('click'); } },

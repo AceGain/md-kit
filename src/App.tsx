@@ -71,7 +71,7 @@ import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { DocumentChangeBanner } from './components/DocumentChangeBanner';
 import { watchDocuments } from './store/documentSync';
-import { canvasLayoutRem, outlineWidthRem } from './lib/outlineLayout';
+import { canvasLayoutRem, outlineDockLayout } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
@@ -146,6 +146,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const sidebarDockRef = useRef<HTMLElement | null>(null);
   const mainPanelRef = useRef<HTMLElement | null>(null);
   useScrollbarHover();
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
@@ -196,11 +197,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
   const activeView = useEditorStore((s) => s.activeView);
   const searchTarget = useEditorStore((s) => s.searchTarget);
-  const [mainWidthRem, setMainWidthRem] = useState(0);
+  const [widths, setWidths] = useState({ main: 0, workspace: 0, sidebar: 0 });
+  const mainWidthRem = widths.main;
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const settings = useEditorStore((s) => s.settings);
-  const outlineWidth = outlineWidthRem(mainWidthRem, viewMode === 'split', settings.contentWidth);
   const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
+  const outlineDock = outlineDockLayout(widths, isSidebarCollapsed, viewMode === 'split', settings.contentWidth);
   const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef, 'mdkit-sidebar-trigger');
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const splitRatio = useEditorStore((s) => s.splitRatio);
@@ -253,25 +255,61 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
   const inEditor = activeView === 'editor' && hasOpenDocument;
   const floatingOutline = useFloatingSidebar(
-    inEditor && outlineWidth === null, outlineAsideRef, 'mdkit-outline-trigger', 'a[aria-current="location"]',
+    inEditor && !outlineDock.docked, outlineAsideRef, 'mdkit-outline-trigger',
+    'a[aria-current="location"]', { preventScroll: true },
   );
   const closeFloatingOutline = floatingOutline.close;
-  const outlineOpen = inEditor && (outlineWidth === null ? floatingOutline.isOpen : settings.showOutline);
+  const outlineOpen = inEditor && (outlineDock.docked ? settings.showOutline : floatingOutline.isOpen);
+
+  // Keep the heading list through its exit, then release it until the next open.
+  const [outlinePresent, setOutlinePresent] = useState<'docked' | 'floating' | null>(null);
+  useLayoutEffect(() => {
+    if (outlineOpen) {
+      setOutlinePresent(outlineDock.docked ? 'docked' : 'floating');
+      return;
+    }
+    if (!outlinePresent) return;
+    const exit = outlineAsideRef.current?.getAnimations().find(
+      animation => animation instanceof CSSTransition && animation.transitionProperty === 'visibility',
+    );
+    const release = () => setOutlinePresent(null);
+    if (!exit) {
+      release();
+      return;
+    }
+    exit.addEventListener('finish', release);
+    exit.addEventListener('cancel', release);
+    return () => {
+      exit.removeEventListener('finish', release);
+      exit.removeEventListener('cancel', release);
+    };
+  }, [outlineOpen, outlineDock.docked, outlinePresent]);
 
   useLayoutEffect(() => {
     const panel = mainPanelRef.current!;
-    const measure = (width: number) => {
-      setMainWidthRem(width / parseFloat(getComputedStyle(document.documentElement).fontSize));
+    const row = workspaceRowRef.current!;
+    const dock = sidebarDockRef.current!;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const style = getComputedStyle(row);
+      const workspace = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setWidths({
+        main: panel.getBoundingClientRect().width / rem,
+        workspace: workspace / rem,
+        sidebar: dock.getBoundingClientRect().width / rem,
+      });
     };
-    measure(panel.clientWidth);
+    measure();
     // Mount the outline before the toolbar's overflow observer measures.
     // Otherwise its synchronous update can mount new observers mid-delivery.
     let frame = 0;
-    const observer = new ResizeObserver(([entry]) => {
+    const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => flushSync(() => measure(entry.contentRect.width)));
+      frame = requestAnimationFrame(() => flushSync(measure));
     });
     observer.observe(panel);
+    observer.observe(row);
+    observer.observe(dock);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -282,7 +320,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     closeFloatingOutline();
   }, [activeTabId, viewMode, closeFloatingOutline]);
 
-  const outlineTrigger = outlineWidth === null
+  const outlineTrigger = !outlineDock.docked
     ? { ...floatingOutline.triggerProps, 'aria-controls': 'mdkit-floating-outline' }
     : { 'aria-pressed': outlineOpen, onClick: () => updateSettings({ showOutline: !settings.showOutline }) };
 
@@ -1289,9 +1327,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const canvas = inEditor && viewMode !== 'split'
     ? canvasLayoutRem(mainWidthRem, settings.contentWidth)
     : null;
-  const dockedOutlineWidth = outlineOpen && outlineWidth !== null ? `${outlineWidth}rem` : undefined;
+  const renderDock = outlineDock.docked || (!outlineOpen && outlinePresent === 'docked');
+  const dockedOutlineWidth = inEditor && renderDock && outlineDock.width !== null
+    ? `${outlineDock.width}rem` : undefined;
 
-  const outline = inEditor && activeTab ? (
+  const outline = (outlineOpen || outlinePresent) && activeTab ? (
     <OutlinePanel
       documentTitle={activeTab.title}
       headings={effectiveHeadings}
@@ -1300,7 +1340,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   ) : null;
 
   const outlineLabel = floatingOutline.isHovering ? '保持大纲展开' : outlineOpen ? '隐藏右侧大纲' : '显示右侧大纲';
-  const outlineButton = outline && (
+  const outlineButton = inEditor && (
     <IconButton {...outlineTrigger}
       label={outlineLabel}
       tooltip={outlineLabel}
@@ -1309,28 +1349,31 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       icon={<Icon icon={ListTree} size="sm" />} />
   );
   const dockedOutline = dockedOutlineWidth && (
-    <LayoutPanel
-      isScrollable={false}
-      padding={3}
-      width={dockedOutlineWidth}
-      role="complementary"
-      label="文档大纲"
-      className="mdkit-outline-panel">
-      {outline}
-    </LayoutPanel>
+    <HStack ref={outlineAsideRef} gap={0} inert={!outlineOpen} className="mdkit-outline-dock">
+      <LayoutPanel
+        isScrollable={false}
+        padding={3}
+        width={dockedOutlineWidth}
+        role="complementary"
+        label="文档大纲"
+        className="mdkit-outline-panel">
+        {outline}
+      </LayoutPanel>
+    </HStack>
   );
-  const outlineOverlay = outline && outlineWidth === null && (
+  const outlineOverlay = inEditor && !dockedOutlineWidth && (
     <VStack
       as="aside"
       id="mdkit-floating-outline"
       ref={outlineAsideRef}
-      hidden={!floatingOutline.isOpen}
+      hidden={!outline}
+      inert={!outlineOpen}
       aria-label="文档大纲"
       onFocusCapture={floatingOutline.onFocus}
       gap={0}
       padding={3}
       className="mdkit-surface-panel mdkit-floating-outline">
-      {floatingOutline.isOpen && outline}
+      {outline}
     </VStack>
   );
 
@@ -1390,7 +1433,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         gap={0}
         paddingInline={2}
         paddingBlockEnd={2}>
-        <HStack className="mdkit-sidebar-dock" gap={0}>
+        <HStack ref={sidebarDockRef} className="mdkit-sidebar-dock" gap={0}>
           <aside
             id="mdkit-sidebar"
             ref={sidebarAsideRef}
@@ -1433,6 +1476,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
         <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel"
           data-centered={canvas ? true : undefined}
+          data-outline-collapsed={!settings.showOutline || (mainWidthRem > 0 && !outlineDock.docked)}
           style={{
             '--mdkit-panel-width': canvas ? undefined : `${mainWidthRem}rem`,
             '--mdkit-canvas-width': canvas ? `${canvas.width}rem` : undefined,
