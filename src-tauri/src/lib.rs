@@ -668,16 +668,15 @@ fn set_wallpaper_backdrop(window: tauri::Window, dark: bool) -> bool {
 pub fn run() {
     let mut context = tauri::generate_context!();
     // WebView2 needs a transparent backing layer at window creation time.
-    if cfg!(windows) {
-        if let Some(main) = context
+    if cfg!(windows)
+        && let Some(main) = context
             .config_mut()
             .app
             .windows
             .iter_mut()
             .find(|w| w.label == "main")
-        {
-            main.transparent = true;
-        }
+    {
+        main.transparent = true;
     }
     let builder = tauri::Builder::default().manage(open_files::PendingFiles::startup());
     #[cfg(windows)]
