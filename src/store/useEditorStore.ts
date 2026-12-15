@@ -108,6 +108,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   showSourceLineNumbers: true,
   splitScrollSync: true,
   autoSave: false,
+  checkUpdatesOnStartup: true,
+  autoDownloadUpdates: true,
   spellCheck: false,
   defaultAssetsDir: './assets',
 };

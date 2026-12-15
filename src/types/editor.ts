@@ -66,7 +66,7 @@ export interface RecentFile {
 export type EditorViewMode = 'wysiwyg' | 'split' | 'source';
 export type ColorMode = 'system' | 'light' | 'dark';
 export type ContentWidthPreset = 'compact' | 'standard' | 'wide' | 'full';
-export type SettingsSection = 'appearance' | 'editor' | 'workspace' | 'shortcuts';
+export type SettingsSection = 'appearance' | 'editor' | 'workspace' | 'shortcuts' | 'updates';
 export type RecentSortOrder = 'recent' | 'name-asc' | 'name-desc';
 export type WorkspaceSortOrder = 'added' | 'name-asc' | 'name-desc';
 
@@ -95,6 +95,8 @@ export interface AppSettings {
   showSourceLineNumbers: boolean;
   splitScrollSync: boolean;
   autoSave: boolean;
+  checkUpdatesOnStartup: boolean;
+  autoDownloadUpdates: boolean;
   spellCheck: boolean;
   defaultAssetsDir: string;
 }
