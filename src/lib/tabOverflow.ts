@@ -4,6 +4,12 @@ interface TabSize {
   chrome: number;
 }
 
+// With the sidebar open, the first tab must stay aligned with the editor.
+// Only a collapsed sidebar allows search to use the space left by the tabs.
+export function shouldCompactSearch(fullWidth: number, besideTabs: number, aboveSidebar: number | null) {
+  return fullWidth > (aboveSidebar ?? besideTabs);
+}
+
 // Budget the icon, dirty marker and close button separately from the text.
 // Reading the current title width alone would make compression irreversible.
 export function fitTabs(

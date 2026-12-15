@@ -18,6 +18,8 @@ import { Center } from '@astryxdesign/core/Center';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { ListTree } from 'lucide-react';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { readShortcut, shortcutOwner, type ShortcutId } from './lib/shortcuts';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -1303,6 +1305,30 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     />
   ) : null;
 
+  const outlineLabel = floatingOutline.isHovering ? '保持大纲展开' : outlineOpen ? '隐藏右侧大纲' : '显示右侧大纲';
+  const outlineButton = outline && (
+    <IconButton {...outlineTrigger}
+      label={outlineLabel}
+      tooltip={outlineLabel}
+      variant={outlineOpen ? 'secondary' : 'ghost'}
+      size="sm"
+      icon={<Icon icon={ListTree} size="sm" />} />
+  );
+  const outlineOverlay = outline && outlineWidth === null && (
+    <VStack
+      as="aside"
+      id="mdkit-floating-outline"
+      ref={outlineAsideRef}
+      hidden={!floatingOutline.isOpen}
+      aria-label="文档大纲"
+      onFocusCapture={floatingOutline.onFocus}
+      gap={0}
+      padding={3}
+      className="mdkit-surface-panel mdkit-floating-outline">
+      {floatingOutline.isOpen && outline}
+    </VStack>
+  );
+
   const showYamlPreview = frontmatter && settings.showYamlInPreview && viewMode !== 'source'
     && parsedDoc?.hasFrontmatter && (parsedDoc.parseError !== null || Object.keys(parsedDoc.data).length > 0);
   const preview = inEditor && activeTab && parsedDoc && viewMode !== 'source' ? (
@@ -1346,11 +1372,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       <header className="mdkit-topbar">
         <TitleBar
           sidebarStyle={settings.integratedTitleBar && !isSidebarCollapsed ? sidebarPanelStyle : undefined}
-          outline={outline ? {
-            open: outlineOpen,
-            hovering: floatingOutline.isHovering,
-            trigger: outlineTrigger,
-          } : undefined}
+          outlineButton={settings.showEditorToolbar ? null : outlineButton}
           sidebarTrigger={floatingSidebar.triggerProps}
         />
       </header>
@@ -1410,7 +1432,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
               <Layout
                 height="fill"
                 header={hasOpenDocument ? (
-                  <VStack gap={0}>
+                  <VStack gap={0} className="mdkit-editor-header">
                     {!settings.integratedTitleBar && (
                       <LayoutHeader hasDivider padding={2}>
                         <EditorTabs />
@@ -1420,8 +1442,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                       <EditorToolbar
                         canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
                         onProperties={frontmatter && viewMode !== 'source' && !showYamlPreview ? openProperties : undefined}
+                        outlineButton={outlineButton}
                       />
                     )}
+                    {settings.showEditorToolbar && outlineOverlay}
                     {activeTab?.diskChange && (
                       <DocumentChangeBanner key={`disk-${activeTab.id}`} tab={activeTab} onSaveAs={() => handleSaveShortcut(true)} />
                     )}
@@ -1577,20 +1601,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           </VStack>
           {activeView === 'editor' && hasOpenDocument && <StatusBar />}
         </main>
-        {outline && outlineWidth === null && (
-          <VStack
-            as="aside"
-            id="mdkit-floating-outline"
-            ref={outlineAsideRef}
-            hidden={!floatingOutline.isOpen}
-            aria-label="文档大纲"
-            onFocusCapture={floatingOutline.onFocus}
-            gap={0}
-            padding={3}
-            className="mdkit-surface-panel mdkit-floating-outline">
-            {floatingOutline.isOpen && outline}
-          </VStack>
-        )}
+        {!settings.showEditorToolbar && outlineOverlay}
       </HStack>
 
       {/* Layer 2: 上层浮层与临时反馈 (Dialog / CommandPalette / Toast) */}

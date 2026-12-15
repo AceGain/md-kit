@@ -278,6 +278,15 @@ body,
   min-height: 0;
 }
 
+.mdkit-editor-header {
+  position: relative;
+}
+
+.mdkit-editor-header > .mdkit-floating-outline {
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+}
+
 .mdkit-editor-toolbar {
   flex-shrink: 0;
 }

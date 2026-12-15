@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { OverflowList } from '@astryxdesign/core/OverflowList';
 import { Button } from '@astryxdesign/core/Button';
@@ -9,6 +9,7 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Divider } from '@astryxdesign/core/Divider';
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
@@ -36,6 +37,11 @@ interface Tool {
   icon: LucideIcon;
   extension?: 'taskLists' | 'tables' | 'math' | 'mermaid';
 }
+
+const headingOptions = ([0, 1, 2, 3, 4, 5, 6] as const).map<{ label: string; action: EditorAction }>(level => ({
+  label: level === 0 ? '正文' : `标题 ${level}`,
+  action: level === 0 ? 'paragraph' : `heading${level}`,
+}));
 
 const groups: { tools: Tool[]; keepTogether?: boolean }[] = [
   { tools: [
@@ -68,12 +74,11 @@ const groups: { tools: Tool[]; keepTogether?: boolean }[] = [
 ];
 
 export const EditorToolbar = memo(function EditorToolbar({
-  canvasViewport, onProperties,
-}: { canvasViewport: HTMLElement | null; onProperties?: () => void }) {
+  canvasViewport, onProperties, outlineButton,
+}: { canvasViewport: HTMLElement | null; onProperties?: () => void; outlineButton: ReactNode }) {
   const showToast = useToast();
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const viewMode = useEditorStore((s) => s.viewMode);
-  const integratedTitleBar = useEditorStore((s) => s.settings.integratedTitleBar);
   const extensions = useEditorStore((s) => s.settings.markdown);
   const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
@@ -183,12 +188,10 @@ export const EditorToolbar = memo(function EditorToolbar({
     else run(action);
   };
 
-  const headings = [
-    <DropdownMenuItem key="paragraph" label="正文" onClick={() => run('paragraph')} />,
-    ...([1, 2, 3, 4, 5, 6] as const).map(level => (
-      <DropdownMenuItem key={level} label={'标题 ' + level} onClick={() => run(`heading${level}`)} />
-    )),
-  ];
+  const currentHeading = headingOptions[status?.heading ?? 0] ?? headingOptions[0];
+  const headings = headingOptions.map(({ action, label }) => (
+    <DropdownMenuItem key={action} label={label} onClick={() => run(action)} />
+  ));
   const historyButtons = !compact && (
     <HStack key="history" gap={1} vAlign="center">
       <Divider orientation="vertical" />
@@ -234,6 +237,7 @@ export const EditorToolbar = memo(function EditorToolbar({
         ref={toolbar}
         label="编辑工具栏"
         size="sm"
+        gap={iconsOnly ? 1.5 : 2}
         className="mdkit-editor-toolbar"
         dividers={['bottom']}
         onMouseDown={(event) => { if (event.currentTarget.contains(event.target as Node)) event.preventDefault(); }}
@@ -253,7 +257,23 @@ export const EditorToolbar = memo(function EditorToolbar({
                   gap={1}
                   style={{ overflow: 'visible' }}
                   overflowRenderer={more}>
-                  <DropdownMenu key="heading" button={{ label: status?.heading ? '标题 ' + status.heading : '正文', variant: 'ghost', isDisabled: !target }}>
+                  <DropdownMenu key="heading" button={{
+                    label: currentHeading.label,
+                    variant: 'ghost',
+                    isDisabled: !target,
+                    // All labels share one grid cell so OverflowList always measures the widest.
+                    children: (
+                      <Text type="inherit" color="inherit" aria-hidden="true"
+                        style={{ display: 'grid', justifyItems: 'start' }}>
+                        {headingOptions.map(option => (
+                          <Text key={option.action} type="inherit" color="inherit" textWrap="nowrap"
+                            style={{ gridArea: '1 / 1', visibility: option === currentHeading ? undefined : 'hidden' }}>
+                            {option.label}
+                          </Text>
+                        ))}
+                      </Text>
+                    ),
+                  }}>
                     {headings}
                   </DropdownMenu>
                   {available.map(({ tools, divider }) => {
@@ -275,18 +295,19 @@ export const EditorToolbar = memo(function EditorToolbar({
                 </OverflowList>
               </HStack>
             </HStack>
-            {integratedTitleBar && (
-              <>
-                <ViewModeSwitch compact={iconsOnly} />
-                <Divider orientation="vertical" />
-              </>
-            )}
-            <Button label="保存" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
-              tooltip={withShortcut('保存', shortcuts.save)}
-              icon={<Icon icon={Save} size="sm" />} onClick={() => void save()} />
-            <Button label="另存为" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
-              tooltip={withShortcut('另存为', shortcuts.saveAs)}
-              icon={<Icon icon={FilePenLine} size="sm" />} onClick={() => void save(true)} />
+            <HStack role="group" aria-label="视图控制" gap={iconsOnly ? 1 : 1.5} vAlign="center">
+              <ViewModeSwitch compact={iconsOnly} />
+              {outlineButton}
+            </HStack>
+            <Divider orientation="vertical" />
+            <HStack role="group" aria-label="文件操作" gap={1} vAlign="center">
+              <Button label="保存" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
+                tooltip={withShortcut('保存', shortcuts.save)}
+                icon={<Icon icon={Save} size="sm" />} onClick={() => void save()} />
+              <Button label="另存为" variant="ghost" isIconOnly={iconsOnly} style={fileButtonStyle}
+                tooltip={withShortcut('另存为', shortcuts.saveAs)}
+                icon={<Icon icon={FilePenLine} size="sm" />} onClick={() => void save(true)} />
+            </HStack>
             <Divider orientation="vertical" />
             <IconButton label="隐藏编辑工具栏" tooltip="隐藏工具栏（可在设置中恢复）" variant="ghost"
               icon={<Icon icon={PanelTopClose} size="sm" />} onClick={() => updateSettings({ showEditorToolbar: false })} />

@@ -135,7 +135,7 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="使用一体式标题栏"
-                    description="开启后，文档标签移至标题栏，视图切换移至工具栏右侧。关闭后，标签在工具栏上方单独显示。"
+                    description="开启后，文档标签移至标题栏。关闭后，标签在工具栏上方单独显示。"
                     value={settings.integratedTitleBar}
                     onChange={(val) => updateSettings({ integratedTitleBar: val })}
                     labelPosition="start"
@@ -179,7 +179,7 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="显示右侧大纲（TOC）"
-                    description="空间充足时常驻右侧，空间不足时可从标题栏打开浮动大纲。"
+                    description="空间充足时常驻右侧，空间不足时可用视图切换旁的大纲按钮打开浮动大纲。"
                     value={settings.showOutline}
                     onChange={(val) => updateSettings({ showOutline: val })}
                     labelPosition="start"
@@ -197,7 +197,7 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="显示编辑工具栏"
-                    description="在文档上方显示保存、撤销、格式和插入操作"
+                    description="在文档上方显示格式、插入、撤销、视图切换、大纲和保存操作。隐藏工具栏时，视图切换和大纲按钮移至标题栏。"
                     value={settings.showEditorToolbar}
                     onChange={(value) => updateSettings({ showEditorToolbar: value })}
                     labelPosition="start"
