@@ -1277,23 +1277,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const narrowYieldCeiling = `max(${SIDEBAR_MIN_WIDTH}px, min(${SIDEBAR_NARROW_MAX_PERCENT}%, calc(100% - ${MAIN_PANEL_MIN_WIDTH}px)))`;
   const fixedSidebarWidth = sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH;
-  const sidebarPanelStyle: CSSProperties = settings.autoResizeSidebar
-    ? sidebarManualWidth === null
-      ? {
-          width: `${SIDEBAR_AUTO_RATIO_PERCENT}%`,
-          minWidth: SIDEBAR_MIN_WIDTH,
-          maxWidth: `min(${SIDEBAR_AUTO_MAX_WIDTH}px, ${narrowYieldCeiling})`,
-        }
-      : {
-          width: sidebarManualWidth,
-          minWidth: SIDEBAR_MIN_WIDTH,
-          maxWidth: `min(${SIDEBAR_MAX_WIDTH}px, ${narrowYieldCeiling})`,
-        }
-    : {
-        width: fixedSidebarWidth,
-        minWidth: SIDEBAR_MIN_WIDTH,
-        maxWidth: SIDEBAR_MAX_WIDTH,
-      };
+  const autoWidth = settings.autoResizeSidebar && sidebarManualWidth === null;
+  const preferredWidth = autoWidth ? `${SIDEBAR_AUTO_RATIO_PERCENT}%` : `${fixedSidebarWidth}px`;
+  const maxWidth = settings.autoResizeSidebar
+    ? `min(${autoWidth ? SIDEBAR_AUTO_MAX_WIDTH : SIDEBAR_MAX_WIDTH}px, ${narrowYieldCeiling})`
+    : `${SIDEBAR_MAX_WIDTH}px`;
+  const sidebarWidth = `clamp(${SIDEBAR_MIN_WIDTH}px, ${preferredWidth}, ${maxWidth})`;
 
   const isFixedScrollStage =
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
@@ -1374,6 +1363,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       gap={0}
       height="100dvh"
       className="mdkit-shell"
+      style={{ '--mdkit-sidebar-width': sidebarWidth } as CSSProperties}
+      data-sidebar-collapsed={isSidebarCollapsed}
       onContextMenuCapture={(event) => {
         const target = event.target;
         // Keep native clipboard commands on text fields and editable lines.
@@ -1387,7 +1378,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
         <TitleBar
-          sidebarStyle={settings.integratedTitleBar && !isSidebarCollapsed ? sidebarPanelStyle : undefined}
           outlineButton={settings.showEditorToolbar ? null : outlineButton}
           sidebarTrigger={floatingSidebar.triggerProps}
         />
@@ -1400,45 +1390,46 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         gap={0}
         paddingInline={2}
         paddingBlockEnd={2}>
-        <aside
-          id="mdkit-sidebar"
-          ref={sidebarAsideRef}
-          hidden={isSidebarCollapsed && !floatingSidebar.isOpen}
-          className="mdkit-surface-panel mdkit-sidebar-panel"
-          style={isSidebarCollapsed ? undefined : sidebarPanelStyle}
-          data-floating={isSidebarCollapsed ? 'true' : undefined}
-          onFocusCapture={floatingSidebar.onFocus}
-          aria-label="左侧菜单栏">
-          <Sidebar />
-        </aside>
+        <HStack className="mdkit-sidebar-dock" gap={0}>
+          <aside
+            id="mdkit-sidebar"
+            ref={sidebarAsideRef}
+            inert={isSidebarCollapsed && !floatingSidebar.isOpen}
+            className="mdkit-surface-panel mdkit-sidebar-panel"
+            data-floating={isSidebarCollapsed && floatingSidebar.isOpen ? 'true' : undefined}
+            onFocusCapture={floatingSidebar.onFocus}
+            aria-label="左侧菜单栏">
+            <Sidebar />
+          </aside>
 
-        <StackItem
-          hidden={isSidebarCollapsed}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="调节左侧菜单栏宽度"
-          aria-valuenow={
-            settings.autoResizeSidebar
-              ? (sidebarManualWidth ?? undefined)
-              : fixedSidebarWidth
-          }
-          aria-valuemin={SIDEBAR_MIN_WIDTH}
-          aria-valuemax={SIDEBAR_MAX_WIDTH}
-          aria-valuetext={
-            settings.autoResizeSidebar && sidebarManualWidth === null
-              ? '自动'
-              : `${fixedSidebarWidth}px`
-          }
-          className="mdkit-sash mdkit-resize-sash"
-          data-dragging={isResizingSidebar ? 'true' : undefined}
-          data-disabled={isSidebarCollapsed ? 'true' : undefined}
-          onPointerEnter={updateSashHighlight}
-          onPointerDown={handleSashPointerDown}
-          onPointerMove={handleSashPointerMove}
-          onPointerUp={handleSashPointerUp}
-          onPointerCancel={handleSashPointerUp}
-          onLostPointerCapture={handleSashPointerUp}
-          onDoubleClick={handleSashDoubleClick} />
+          <StackItem
+            aria-hidden={isSidebarCollapsed || undefined}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调节左侧菜单栏宽度"
+            aria-valuenow={
+              settings.autoResizeSidebar
+                ? (sidebarManualWidth ?? undefined)
+                : fixedSidebarWidth
+            }
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuetext={
+              settings.autoResizeSidebar && sidebarManualWidth === null
+                ? '自动'
+                : `${fixedSidebarWidth}px`
+            }
+            className="mdkit-sash mdkit-resize-sash"
+            data-dragging={isResizingSidebar ? 'true' : undefined}
+            data-disabled={isSidebarCollapsed ? 'true' : undefined}
+            onPointerEnter={updateSashHighlight}
+            onPointerDown={handleSashPointerDown}
+            onPointerMove={handleSashPointerMove}
+            onPointerUp={handleSashPointerUp}
+            onPointerCancel={handleSashPointerUp}
+            onLostPointerCapture={handleSashPointerUp}
+            onDoubleClick={handleSashDoubleClick} />
+        </HStack>
 
         <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel"
           data-centered={canvas ? true : undefined}

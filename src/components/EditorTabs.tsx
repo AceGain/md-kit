@@ -16,9 +16,7 @@ import { withShortcut } from '../lib/shortcuts';
 import { fitTabs } from '../lib/tabOverflow';
 import { TabSwitcher } from './TabSwitcher';
 
-export const EditorTabs = memo(function EditorTabs({ onNaturalWidth }: {
-  onNaturalWidth?: (width: number) => void;
-}) {
+export const EditorTabs = memo(function EditorTabs() {
   const tabs = useEditorStore(selectTabLabels);
   const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const activeTabId = useEditorStore((s) => s.activeTabId);
@@ -34,11 +32,7 @@ export const EditorTabs = memo(function EditorTabs({ onNaturalWidth }: {
     const row = rowRef.current;
     const add = addRef.current;
     const list = row?.querySelector('.mdkit-editor-tabs');
-    if (!row || !add) return;
-    if (!list) {
-      onNaturalWidth?.(add.getBoundingClientRect().width);
-      return;
-    }
+    if (!row || !add || !list) return;
     const buttons = Array.from(list.querySelectorAll('.mdkit-editor-tab'));
     const measure = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -53,7 +47,6 @@ export const EditorTabs = memo(function EditorTabs({ onNaturalWidth }: {
         };
       });
       const gap = parseFloat(getComputedStyle(list).columnGap);
-      onNaturalWidth?.(sizes.reduce((width, tab) => width + tab.chrome + tab.title + gap, slot - gap));
       const next = fitTabs(sizes, recent, row.getBoundingClientRect().width, gap, slot, 3.5 * rem);
       setLayout(prev => prev.titleLimit === next.titleLimit && prev.hidden.size === next.hidden.size &&
         [...next.hidden].every(id => prev.hidden.has(id)) ? prev : next);
@@ -64,7 +57,7 @@ export const EditorTabs = memo(function EditorTabs({ onNaturalWidth }: {
     observer.observe(add);
     buttons.forEach(button => observer.observe(button));
     return () => observer.disconnect();
-  }, [tabs, recent, onNaturalWidth]);
+  }, [tabs, recent]);
 
   return (
     <HStack ref={rowRef} gap={1} vAlign="center" className="mdkit-title-tabs">

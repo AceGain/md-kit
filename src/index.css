@@ -163,11 +163,79 @@ body,
   flex-shrink: 0;
 }
 
+@property --mdkit-sidebar-collapse {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.mdkit-title-start {
+  --menu-slot: calc(var(--size-element-sm) + var(--spacing-1));
+  /* The logo, its gap and four icon buttons. Expanded sizes come from the sidebar. */
+  --compact-width: calc(var(--spacing-7) + var(--spacing-2) + 3 * var(--menu-slot) + var(--size-element-sm));
+  flex-shrink: 0;
+  min-width: 0;
+  width: calc(var(--mdkit-sidebar-width) + (var(--compact-width) - var(--mdkit-sidebar-width)) * var(--mdkit-sidebar-collapse));
+}
+
+.mdkit-shell[data-sidebar-collapsed='true'] {
+  --mdkit-sidebar-collapse: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mdkit-shell:not([data-resizing]) {
+    transition: --mdkit-sidebar-collapse var(--duration-medium-min) var(--ease-standard);
+  }
+
+  .mdkit-shell:not([data-resizing]) .mdkit-sidebar-dock {
+    transition: visibility var(--duration-medium-min);
+  }
+}
+
+/* Let the search button release the menu's space gradually as it shrinks. */
+.mdkit-title-start #mdkit-sidebar-trigger {
+  margin-inline-end: calc(-1 * var(--menu-slot));
+  opacity: clamp(0, var(--mdkit-sidebar-collapse) * 4 - 3, 1);
+}
+
+.mdkit-titlebar-search,
+.mdkit-titlebar-search-icon {
+  flex: 1 1 0%;
+  margin-inline-start: calc(var(--mdkit-sidebar-collapse) * var(--menu-slot));
+}
+
+.mdkit-titlebar-search-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: inherit;
+  opacity: calc(1 - var(--mdkit-sidebar-collapse));
+  pointer-events: none;
+}
+
+.mdkit-titlebar-search-icon .astryx-icon {
+  position: relative;
+  inset-inline-start: calc((var(--mdkit-sidebar-collapse) - 1) * var(--mdkit-search-offset, 0%));
+}
+
 .mdkit-titlebar-search {
   background-color: var(--color-background-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-element);
   color: var(--color-text-secondary);
+}
+
+/* Keep the label at its natural width until the button has room to reveal it. */
+.mdkit-titlebar-search > :first-child {
+  flex: none;
+  position: relative;
+  inset-inline-start: calc(var(--mdkit-sidebar-collapse) * var(--mdkit-search-offset, 0%));
+}
+
+.mdkit-titlebar-search > :first-child > :not(:first-child) {
+  opacity: clamp(0, 1 - var(--mdkit-sidebar-collapse) * 16, 1);
+  pointer-events: none;
 }
 
 .mdkit-titlebar-search:hover {
@@ -264,8 +332,26 @@ body,
   background-color: var(--color-background-surface);
 }
 
-.mdkit-sidebar-panel {
+/* Slide the panel and its resize handle together without reflowing the file tree. */
+.mdkit-sidebar-dock {
+  --dock-width: calc(var(--mdkit-sidebar-width) + var(--spacing-2));
   flex-shrink: 0;
+  width: var(--dock-width);
+  margin-inline-start: calc(-1 * var(--dock-width) * var(--mdkit-sidebar-collapse));
+}
+
+.mdkit-shell[data-sidebar-collapsed='true'] .mdkit-sidebar-dock {
+  visibility: hidden;
+}
+
+/* Keep the animated value out of the editor and navigation subtrees. */
+.mdkit-main-panel,
+.mdkit-sidebar-panel {
+  --mdkit-sidebar-collapse: 0;
+}
+
+.mdkit-sidebar-panel {
+  flex: 1;
 }
 
 .mdkit-sidebar-panel[data-floating='true'],
@@ -280,6 +366,7 @@ body,
 }
 
 .mdkit-sidebar-panel[data-floating='true'] {
+  visibility: visible;
   inset-block-end: var(--spacing-2);
   inset-inline-start: var(--spacing-2);
 }
@@ -307,9 +394,7 @@ body,
   flex-shrink: 0;
 }
 
-.mdkit-sidebar-panel[hidden],
-.mdkit-floating-outline[hidden],
-.mdkit-resize-sash[hidden] {
+.mdkit-floating-outline[hidden] {
   display: none;
 }
 

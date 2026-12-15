@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fitTabs, shouldCompactSearch } from '../src/lib/tabOverflow.ts';
+import { fitTabs, fitTitleSearch } from '../src/lib/tabOverflow.ts';
 
 const sizes = ['A', 'B', 'C', 'D'].map(id => ({ id, chrome: 40, title: 100 }));
 const recent = ['D', 'B', 'C', 'A'];
 const fit = (width: number) => fitTabs(sizes, recent, width, 2, 32, 50);
 
-test('search never moves the first tab past the sidebar, even with only one short tab', () => {
-  assert.equal(shouldCompactSearch(180, 500, 80), true);
-  assert.equal(shouldCompactSearch(180, 500, 179.5), true);
-  assert.equal(shouldCompactSearch(180, -40, 180), false);
-  assert.equal(shouldCompactSearch(180, -40, 200), false);
+test('expanded sidebar keeps a search label even when the full text does not fit', () => {
+  assert.equal(fitTitleSearch(80, 120, 60), 'short');
+  assert.equal(fitTitleSearch(119.5, 120, 60), 'short');
+  assert.equal(fitTitleSearch(120, 120, 60), 'label');
+  assert.equal(fitTitleSearch(179.5, 120, 60), 'label');
+  assert.equal(fitTitleSearch(180, 120, 60), 'full');
 });
 
-test('with the sidebar collapsed search can use space left by the tabs', () => {
-  assert.equal(shouldCompactSearch(180, 180, null), false);
-  assert.equal(shouldCompactSearch(180, 179, null), true);
+test('search reserves only the space needed by the configured shortcut', () => {
+  assert.equal(fitTitleSearch(180, 120, 110), 'label');
+  assert.equal(fitTitleSearch(230, 120, 110), 'full');
+  assert.equal(fitTitleSearch(120, 120, 0), 'full');
 });
 
 test('compress names before folding, without charging for a hidden menu button', () => {

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Button } from '@astryxdesign/core/Button';
 import { Kbd } from '@astryxdesign/core/Kbd';
@@ -19,7 +19,7 @@ import {
 import { useEditorStore } from '../store/useEditorStore';
 import { useUpdateStore } from '../store/useUpdateStore';
 import { withShortcut } from '../lib/shortcuts';
-import { shouldCompactSearch } from '../lib/tabOverflow';
+import { fitTitleSearch } from '../lib/tabOverflow';
 import type { FloatingTriggerProps } from '../lib/useFloatingSidebar';
 import { EditorTabs } from './EditorTabs';
 import { ViewModeSwitch } from './ViewModeSwitch';
@@ -70,13 +70,12 @@ const themeModes = {
 } as const;
 
 interface TitleBarProps {
-  sidebarStyle?: CSSProperties;
   outlineButton: ReactNode;
   sidebarTrigger: FloatingTriggerProps;
 }
 
 export const TitleBar = memo(function TitleBar({
-  sidebarStyle, outlineButton, sidebarTrigger,
+  outlineButton, sidebarTrigger,
 }: TitleBarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
@@ -92,37 +91,54 @@ export const TitleBar = memo(function TitleBar({
   const inTauri = isTauriRuntime();
   const { integratedTitleBar } = settings;
   const hasTitleTabs = inEditor && integratedTitleBar;
-  const reserveSidebar = Boolean(sidebarStyle);
-  const [tabsWidth, setTabsWidth] = useState(0);
-  const [compactSearch, setCompactSearch] = useState(false);
+  const shortcut = settings.shortcuts.palette;
+  const [searchFit, setSearchFit] = useState<{
+    shortcut: string;
+    layout: ReturnType<typeof fitTitleSearch>;
+  } | null>(null);
+  const searchLayout = searchFit?.shortcut === shortcut ? searchFit.layout : undefined;
   const startRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
-  const actionsRef = useRef<HTMLElement>(null);
-  const fullSearchWidth = useRef(0);
+  const shortcutRef = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
-    if (!hasTitleTabs) {
-      setCompactSearch(false);
+    if (isSidebarCollapsed) {
+      setSearchFit(null);
       return;
     }
-    const start = startRef.current!;
-    const search = searchRef.current!;
-    const actions = actionsRef.current!;
-    const bar = start.parentElement!;
+    // Measure the full button before stretching it to fill the sidebar.
+    // Keep these widths while resizing so hiding the keys cannot change the threshold.
+    const sidebar = document.getElementById('mdkit-sidebar');
+    const start = startRef.current;
+    const search = searchRef.current;
+    if (!sidebar || !start || !search) return;
+    const keys = shortcutRef.current;
+    const gap = parseFloat(getComputedStyle(search).columnGap);
+    const shortcutWidth = keys ? keys.getBoundingClientRect().width + gap : 0;
+    const labelWidth = search.getBoundingClientRect().width - shortcutWidth;
     const measure = () => {
-      const button = search.getBoundingClientRect();
-      // Compare against the expanded size so switching to the icon cannot cause a resize loop.
-      if (!compactSearch) fullSearchWidth.current = button.width;
-      const gap = parseFloat(getComputedStyle(bar).columnGap);
-      const available = actions.getBoundingClientRect().left - button.left - 2 * gap - tabsWidth;
-      const reserved = reserveSidebar ? start.getBoundingClientRect().right - button.left : null;
-      setCompactSearch(shouldCompactSearch(fullSearchWidth.current, available, reserved));
+      // The sidebar slides offscreen at full width. Its right edge moves during the transition.
+      const left = search.getBoundingClientRect().left - parseFloat(getComputedStyle(search).marginInlineStart);
+      const available = sidebar.getBoundingClientRect().width - (left - start.getBoundingClientRect().left);
+      const layout = fitTitleSearch(available, labelWidth, shortcutWidth);
+      setSearchFit(prev => prev?.shortcut === shortcut && prev.layout === layout ? prev : { shortcut, layout });
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [bar, start, search, actions]) observer.observe(element);
+    observer.observe(sidebar);
     return () => observer.disconnect();
-  }, [hasTitleTabs, compactSearch, tabsWidth, reserveSidebar]);
+  }, [isSidebarCollapsed, shortcut]);
+
+  useLayoutEffect(() => {
+    if (isSidebarCollapsed || !searchLayout) return;
+    // Keep the magnifier on the same path when the label and keys unmount.
+    const search = searchRef.current;
+    const content = search?.firstElementChild;
+    const icon = content?.firstElementChild;
+    if (!search || !content || !icon) return;
+    const offset = (content.getBoundingClientRect().width - icon.getBoundingClientRect().width) / 2;
+    search.style.setProperty('--mdkit-search-offset', `${offset}px`);
+  }, [isSidebarCollapsed, searchLayout, shortcut]);
 
   const theme = themeModes[settings.colorMode] ?? themeModes.system;
   const nextTheme = themeModes[theme.next].label;
@@ -170,15 +186,14 @@ export const TitleBar = memo(function TitleBar({
       className="mdkit-titlebar"
       data-window-focused={isWindowFocused ? 'true' : 'false'}
       onMouseDown={handleTitleBarMouseDown}>
-      <HStack ref={startRef} gap={2} vAlign="center" className="mdkit-title-start"
-        style={{ ...sidebarStyle, flexShrink: 0 }}>
+      <HStack ref={startRef} gap={2} vAlign="center" className="mdkit-title-start">
         <img
           src="/icon.svg"
           alt="MD Kit"
           className="mdkit-titlebar-icon"
           draggable={false}
         />
-        <HStack gap={1} vAlign="center" style={{ flexShrink: 0 }}>
+        <HStack gap={1} vAlign="center" style={{ flex: '1 1 auto', minWidth: 0 }}>
           {themeButton}
           <IconButton
             id="mdkit-sidebar-toggle"
@@ -210,20 +225,23 @@ export const TitleBar = memo(function TitleBar({
           <Button
             ref={searchRef}
             label="命令 / 搜索"
-            isIconOnly={compactSearch}
-            className={compactSearch ? undefined : 'mdkit-titlebar-search'}
-            endContent={!compactSearch && settings.shortcuts.palette
-              ? <Kbd keys={settings.shortcuts.palette} /> : undefined}
-            tooltip={withShortcut('命令 / 搜索', settings.shortcuts.palette)}
+            isIconOnly={isSidebarCollapsed}
+            className={isSidebarCollapsed ? 'mdkit-titlebar-search-icon' : 'mdkit-titlebar-search'}
+            style={!isSidebarCollapsed && !searchLayout ? { flex: 'none', maxWidth: 'none' } : undefined}
+            endContent={!isSidebarCollapsed && (!searchLayout || searchLayout === 'full') && shortcut
+              ? <Kbd ref={shortcutRef} keys={shortcut} /> : undefined}
+            tooltip={withShortcut('命令 / 搜索', shortcut)}
             variant="ghost"
             size="sm"
             icon={<Icon icon={MagnifyingGlassIcon} size="sm" />}
             onClick={() => setCommandPaletteOpen(true)}
-          />
+          >
+            {searchLayout === 'short' ? '搜索' : undefined}
+          </Button>
         </HStack>
       </HStack>
-      {hasTitleTabs && <EditorTabs onNaturalWidth={reserveSidebar ? undefined : setTabsWidth} />}
-      <HStack ref={actionsRef} gap={1.5} vAlign="center" className="mdkit-title-actions">
+      {hasTitleTabs && <EditorTabs />}
+      <HStack gap={1.5} vAlign="center" className="mdkit-title-actions">
         {outlineButton && <ViewModeSwitch compact={integratedTitleBar} />}
         {outlineButton}
         {inTauri && (
