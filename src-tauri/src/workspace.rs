@@ -173,6 +173,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn search_counts_cr_lf_and_crlf_and_skips_open_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mix.md");
+        fs::write(&file, "\u{feff}zero\rone\r\nneedle\ntwo\rneedle").unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let hits = crate::search_workspace(root.clone(), "needle".into(), None).unwrap();
+        assert_eq!(hits.iter().map(|hit| hit.line).collect::<Vec<_>>(), [3, 5]);
+        assert!(hits.iter().all(|hit| hit.snippet == "needle"));
+        let open = vec![file.to_string_lossy().to_string()];
+        assert!(
+            crate::search_workspace(root, "needle".into(), Some(open))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn depth_limit_is_reported_to_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("deeper")).unwrap();
+        assert!(scan_dir(dir.path(), MAX_DEPTH, false).unwrap().truncated);
+        assert!(
+            !scan_dir(dir.path(), MAX_DEPTH - 1, false)
+                .unwrap()
+                .truncated
+        );
+    }
+
+    #[test]
     fn filter_preserves_documents_and_attachment_only_folders() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

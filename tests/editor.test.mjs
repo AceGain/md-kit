@@ -360,3 +360,92 @@ test('editing repeated lines retains each separator even for large mixed files',
     }
   }
 });
+
+test('workspace search ignores disk hits for open files and uses edits made during the scan', async () => {
+  const gate = Promise.withResolvers();
+  let excluded;
+  mockIPC((cmd, args) => {
+    if (cmd === 'read_text_file') return 'old';
+    if (cmd === 'search_workspace') { excluded = args.exclude; return gate.promise; }
+  });
+  const path = 'C:/notes/a.md';
+  await state().openFileByPath(path);
+  store.setState({ workspaces: [{ name: 'notes', path: 'C:/notes', tree: [] }] });
+  const pending = state().runWorkspaceSearch('needle');
+  edit('line\n\nNeedle');
+  gate.resolve([{ path: 'c:\\notes\\A.md', name: 'a.md', line: 1, snippet: 'old needle' }]);
+  await pending;
+  assert.deepEqual(excluded, [path]);
+  assert.deepEqual(state().searchHits.map(x => x.line), [3]);
+  edit('gone');
+  await state().runWorkspaceSearch('needle');
+  assert.deepEqual(state().searchHits, []);
+});
+
+test('directory delete checks inactive unsaved tabs, pending saves and unrelated siblings', async () => {
+  const gate = Promise.withResolvers();
+  const deleted = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'read_text_file') return 'base';
+    if (cmd === 'write_text_file') return gate.promise;
+    if (cmd === 'delete_entry') deleted.push(args.path);
+  });
+  await state().openFileByPath('C:/notes/sub/a.md');
+  edit('draft');
+  const id = current().id;
+  await state().openFileByPath('C:/notes2/b.md');
+  edit('other');
+  const remove = () => state().deleteEntryInWorkspace('c:\\NOTES', 'C:/');
+  await assert.rejects(remove(), /未保存/);
+  const pending = state().saveTabById(id);
+  await assert.rejects(remove(), /正在保存/);
+  assert.deepEqual(deleted, []);
+  gate.resolve();
+  await pending;
+  await remove();
+  assert.equal(deleted.length, 1);
+  assert.equal(current().content, 'other');
+});
+
+test('an edit arriving during a native delete survives as an unsaved draft', async () => {
+  const gate = Promise.withResolvers();
+  mockIPC(cmd => cmd === 'read_text_file' ? 'base' : gate.promise);
+  await state().openFileByPath('C:/notes/a.md');
+  const pending = state().deleteEntryInWorkspace('C:/notes', 'C:/');
+  edit('late input');
+  await assert.rejects(state().saveActiveFile(), /正在删除/);
+  gate.resolve();
+  await pending;
+  assert.equal(current().filePath, null);
+  assert.equal(current().content, 'late input');
+  assert.ok(dirtyTabs().includes(current()));
+});
+
+test('Save As reserves its destination against simultaneous directory deletion', async () => {
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  mockIPC(cmd => {
+    if (cmd === 'read_text_file') return 'base';
+    if (cmd === 'plugin:dialog|save') return 'C:/target/copy.md';
+    if (cmd === 'write_text_file') { started.resolve(); return gate.promise; }
+  });
+  await state().openFileByPath('C:/other/a.md');
+  edit('draft');
+  const pending = state().saveActiveFile(true);
+  await started.promise;
+  try {
+    await assert.rejects(state().deleteEntryInWorkspace('C:/target', 'C:/'), /正在保存/);
+  } finally {
+    gate.resolve();
+    await pending;
+  }
+  assert.equal(current().filePath, 'C:/target/copy.md');
+});
+
+test('setting the same query again keeps its results available', async () => {
+  edit('line\nmarker');
+  await state().runWorkspaceSearch('marker');
+  state().setSearchQuery('marker');
+  assert.equal(state().searchHits[0]?.line, 2);
+  assert.equal(state().isSearching, false);
+});
