@@ -6,9 +6,11 @@ use std::path::{Component, Path, PathBuf};
 use tauri::Manager;
 
 mod document_save;
+mod document_watcher;
 mod open_files;
 mod workspace;
 
+use document_watcher::DocumentWatcher;
 use workspace::{IGNORED_DIRS, MAX_DEPTH, is_markdown_file};
 
 #[derive(Serialize)]
@@ -21,8 +23,33 @@ pub struct SearchHit {
 }
 
 #[tauri::command]
-fn read_text_file(path: String) -> Result<String, String> {
-    fs::read_to_string(&path).map_err(|e| format!("Failed to read file {path}: {e}"))
+async fn read_text_file(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::read_to_string(&path).map_err(|e| format!("Failed to read file {path}: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// Check paths rather than open file handles so atomic replacements are visible too.
+fn document_stamp(path: &Path) -> String {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => match meta.modified() {
+            Ok(time) => format!("{time:?}:{}", meta.len()),
+            Err(_) => "unknown".into(),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing".into(),
+        _ => "unreadable".into(),
+    }
+}
+
+#[tauri::command]
+async fn document_stamps(paths: Vec<PathBuf>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paths.iter().map(|path| document_stamp(path)).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -409,6 +436,23 @@ mod tests {
     }
 
     #[test]
+    fn document_stamp_tracks_replacement_and_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("笔记.md");
+        assert_eq!(document_stamp(&path), "missing");
+        fs::write(&path, "old").unwrap();
+        let before = document_stamp(&path);
+        assert_eq!(document_stamp(&path), before);
+        let mut temp = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        temp.write_all(b"new text").unwrap();
+        temp.persist(&path).unwrap();
+        assert_ne!(document_stamp(&path), before);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(document_stamp(&path), "missing");
+        assert_eq!(document_stamp(dir.path()), "unreadable");
+    }
+
+    #[test]
     fn replace_document_preserves_bytes_and_cleans_up_on_partial_write() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("笔记.md");
@@ -603,6 +647,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(open_files::forward));
     builder
         .setup(|app| {
+            app.manage(DocumentWatcher::new(app.handle().clone())?);
             #[cfg(desktop)]
             {
                 app.handle().plugin(
@@ -633,6 +678,8 @@ pub fn run() {
             workspace::read_dir_tree,
             workspace::open_workspace_attachment,
             read_text_file,
+            document_stamps,
+            document_watcher::set_document_watches,
             write_text_file,
             create_markdown_file,
             create_directory,

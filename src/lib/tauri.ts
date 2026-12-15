@@ -82,6 +82,23 @@ export async function openWorkspaceAttachment(root: string, path: string): Promi
   await invoke<void>('open_workspace_attachment', { root, path });
 }
 
+export function documentStamps(paths: string[]) {
+  return invoke<string[]>('document_stamps', { paths });
+}
+
+export interface DocumentChange {
+  path: string;
+  renamedTo?: string | null;
+}
+
+export function listenDocumentChanges(receive: (changes: DocumentChange[]) => void) {
+  return listen<DocumentChange[]>('documents-changed', event => receive(event.payload));
+}
+
+export function setDocumentWatches(paths: string[]) {
+  return invoke<void>('set_document_watches', { paths });
+}
+
 export async function readTextFile(path: string): Promise<string> {
   if (!isTauriRuntime()) {
     throw new Error('Not running inside Tauri desktop runtime');
