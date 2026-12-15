@@ -117,7 +117,7 @@ export function SettingsView() {
                       文档画布宽度
                     </Text>
                     <Text type="supporting" color="secondary">
-                      控制阅读与写作区域的最大行宽
+                      预览和源码视图的画布最大宽度，含页内留白和行号，不含大纲。空间不足时自动缩小。
                     </Text>
                   </VStack>
                   <Selector
