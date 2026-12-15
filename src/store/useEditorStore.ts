@@ -251,15 +251,17 @@ function createWelcomeTab(): DocumentTab {
 
 let tabCounter = 1;
 
-export function diskTab(filePath: string, raw: string): DocumentTab {
+export function diskSnapshot(raw: string) {
   const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  return { content, savedContent: content, ...diskFormat(raw) };
+}
+
+export function diskTab(filePath: string, raw: string): DocumentTab {
   return {
     id: `tab-${Date.now()}-${++tabCounter}`,
     title: getFileNameFromPath(filePath),
     filePath,
-    content,
-    savedContent: content,
-    ...diskFormat(raw),
+    ...diskSnapshot(raw),
     revision: 1,
     updatedAt: Date.now(),
   };
@@ -270,6 +272,7 @@ const workspaceReads = new Map<string, symbol>();
 const deleting = new Set<string>();
 const writingPaths = new Set<string>();
 const writes = new Map<string, Promise<string | null>>();
+export const isWriting = (id: string) => writes.has(id);
 const flushers = new Map<string, Set<() => void>>();
 
 export function registerEditor(tabId: string, flush: () => void) {
@@ -287,10 +290,50 @@ export function flushEditors(tabId?: string | null) {
   flushers.get(tabId)?.forEach((flush) => flush());
 }
 
+export function needsSave(tab: DocumentTab) {
+  return tab.content !== tab.savedContent || tab.diskChange === 'missing';
+}
+
 export function dirtyTabs() {
   const state = useEditorStore.getState();
   flushEditors(state.activeTabId);
-  return useEditorStore.getState().tabs.filter((t) => t.content !== t.savedContent);
+  return useEditorStore.getState().tabs.filter(needsSave);
+}
+
+// Share path updates between workspace actions and confirmed external renames.
+// Preserve tab IDs, pending edits, selection history and the saved disk baseline.
+export function remapDocumentPaths(srcPath: string, movedPath: string) {
+  useEditorStore.setState((state) => {
+    const nextTabs = state.tabs.map((tab) => {
+      if (!tab.filePath) return tab;
+      const remapped = remapMovedPath(tab.filePath, srcPath, movedPath);
+      if (!remapped) return tab;
+      return {
+        ...tab,
+        filePath: remapped,
+        title: getFileNameFromPath(remapped),
+      };
+    });
+    const nextRecent = state.recentFiles.map((item) => {
+      const remapped = remapMovedPath(item.path, srcPath, movedPath);
+      if (!remapped) return item;
+      return {
+        ...item,
+        path: remapped,
+        name: getFileNameFromPath(remapped),
+      };
+    });
+    try {
+      localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
+    } catch {
+      // ignore
+    }
+    return { tabs: nextTabs, recentFiles: nextRecent };
+  });
+}
+
+export async function waitForDocumentWrite(id: string) {
+  while (writes.has(id)) await writes.get(id)!.catch(() => null);
 }
 
 export async function finishWrites() {
@@ -534,7 +577,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     flushEditors(tabId);
     const tab = get().tabs.find((t) => t.id === tabId);
     if (!tab) return;
-    if (tab.content !== tab.savedContent) {
+    if (needsSave(tab)) {
       set({ pendingCloseTabId: tabId });
       return;
     }
@@ -623,7 +666,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (previous) await previous.catch(() => null);
       const current = get().tabs.find((tab) => tab.id === tabId);
       if (!current) return null;
-      const path = (!forceSaveAs && current.filePath) ||
+      const path = (!forceSaveAs && !current.diskChange && current.filePath) ||
         await saveMarkdownFileDialog(current.title || 'Untitled.md');
       if (!path) return null;
       const encoded = diskText(current, snapshot.content);
@@ -662,7 +705,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         return {
           tabs: state.tabs.map((tab) =>
             tab.id === tabId && tab.filePath === current.filePath
-              ? { ...tab, title: name, filePath: path, savedContent: snapshot.content, ...format }
+              ? { ...tab, title: name, filePath: path, savedContent: snapshot.content, diskChange: undefined, ...format }
               : tab,
           ),
           recentFiles,
@@ -769,41 +812,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   renameEntryInWorkspace: async (path, workspaceRoot, newName) => {
     const nextPath = await renameEntry(path, newName);
-    if (normalizeFsPath(nextPath) !== normalizeFsPath(path) || nextPath !== path) {
-      set((state) => {
-        const nextTabs = state.tabs.map((tab) => {
-          if (!tab.filePath) return tab;
-          const remapped = remapMovedPath(tab.filePath, path, nextPath);
-          if (!remapped) return tab;
-          return {
-            ...tab,
-            filePath: remapped,
-            title: getFileNameFromPath(remapped),
-          };
-        });
-        const nextRecent = state.recentFiles.map((item) => {
-          const remapped = remapMovedPath(item.path, path, nextPath);
-          if (!remapped) return item;
-          return {
-            ...item,
-            path: remapped,
-            name: getFileNameFromPath(remapped),
-          };
-        });
-        try {
-          localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
-        } catch {
-          // ignore
-        }
-        return {
-          tabs: nextTabs,
-          recentFiles: nextRecent,
-          pendingRenameEntry: null,
-        };
-      });
-    } else {
-      set({ pendingRenameEntry: null });
-    }
+    if (nextPath !== path) remapDocumentPaths(path, nextPath);
+    set({ pendingRenameEntry: null });
     await get().refreshWorkspaceTree(workspaceRoot);
     return nextPath;
   },
@@ -822,7 +832,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     flushEditors(get().activeTabId);
     if ([...writingPaths].some(target => isSameOrInsidePath(target, path)) ||
         get().tabs.some(tab => affected(tab) &&
-        (tab.content !== tab.savedContent || writes.has(tab.id)))) {
+        (needsSave(tab) || writes.has(tab.id)))) {
       throw new Error('存在未保存或正在保存的文档，请先保存或关闭相关标签');
     }
     if ([...deleting].some(base => isSameOrInsidePath(path, base) || isSameOrInsidePath(base, path))) {
@@ -839,7 +849,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // An edit delivered while the native delete was in flight must survive.
       const nextTabs = state.tabs.flatMap((tab): DocumentTab[] => {
         if (!affected(tab)) return [tab];
-        return tab.content === tab.savedContent ? [] : [{ ...tab, filePath: null }];
+        return tab.content === tab.savedContent ? [] : [{ ...tab, filePath: null, diskChange: undefined }];
       });
       let nextActiveId = state.activeTabId;
       if (nextActiveId && !nextTabs.some((t) => t.id === nextActiveId)) {
@@ -880,33 +890,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const destDir = await openFolderDialog();
     if (!destDir) return null;
     const movedPath = await moveEntryTo(srcPath, destDir);
-    set((state) => {
-      const nextTabs = state.tabs.map((tab) => {
-        if (!tab.filePath) return tab;
-        const remapped = remapMovedPath(tab.filePath, srcPath, movedPath);
-        if (!remapped) return tab;
-        return {
-          ...tab,
-          filePath: remapped,
-          title: getFileNameFromPath(remapped),
-        };
-      });
-      const nextRecent = state.recentFiles.map((item) => {
-        const remapped = remapMovedPath(item.path, srcPath, movedPath);
-        if (!remapped) return item;
-        return {
-          ...item,
-          path: remapped,
-          name: getFileNameFromPath(remapped),
-        };
-      });
-      try {
-        localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
-      } catch {
-        // ignore
-      }
-      return { tabs: nextTabs, recentFiles: nextRecent };
-    });
+    remapDocumentPaths(srcPath, movedPath);
     await get().refreshWorkspaceTree();
     return movedPath;
   },
@@ -1152,7 +1136,7 @@ export function watchAutoSave(onError: (message: string) => void) {
   const sync = (state: EditorStore, prev?: EditorStore) => {
     if (state.tabs === prev?.tabs && state.settings.autoSave === prev.settings.autoSave) return;
     const eligible = new Set(state.settings.autoSave
-      ? state.tabs.filter((t) => t.filePath && t.content !== t.savedContent).map((t) => t.id)
+      ? state.tabs.filter((t) => t.filePath && !t.diskChange && t.content !== t.savedContent).map((t) => t.id)
       : []);
     for (const [id, timer] of timers) {
       if (!eligible.has(id)) {
@@ -1190,18 +1174,21 @@ export function selectTabLabels({ tabs }: EditorStore) {
   if (labels.length !== tabs.length || tabs.some((tab, i) => {
     const old = labels[i];
     return old.id !== tab.id || old.title !== tab.title ||
-      old.filePath !== tab.filePath || old.dirty !== (tab.content !== tab.savedContent);
+      old.filePath !== tab.filePath || old.dirty !== needsSave(tab);
   })) {
     const names = new Map<string, number>();
     for (const tab of tabs) {
       const name = tab.title.toLowerCase();
       names.set(name, (names.get(name) ?? 0) + 1);
     }
-    labels = tabs.map(({ id, title, filePath, content, savedContent }) => ({
-      id, title, filePath, dirty: content !== savedContent,
-      directory: filePath && names.get(title.toLowerCase())! > 1
-        ? filePath.slice(0, -title.length) : undefined,
-    }));
+    labels = tabs.map(tab => {
+      const { id, title, filePath } = tab;
+      return {
+        id, title, filePath, dirty: needsSave(tab),
+        directory: filePath && names.get(title.toLowerCase())! > 1
+          ? filePath.slice(0, -title.length) : undefined,
+      };
+    });
   }
   return labels;
 }

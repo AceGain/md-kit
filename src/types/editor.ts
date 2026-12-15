@@ -51,6 +51,7 @@ export interface DocumentTab {
   eol: '\n' | '\r\n' | '\r';
   /** Original UTF-8 text including BOM and line endings, for safe replacement. */
   savedDisk?: string;
+  diskChange?: 'modified' | 'missing' | 'unreadable';
   mixedEol?: boolean;
   /** Monotonic content version, independent of the active view. */
   revision: number;

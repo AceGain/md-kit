@@ -67,6 +67,8 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
+import { DocumentChangeBanner } from './components/DocumentChangeBanner';
+import { watchDocuments } from './store/documentSync';
 import { outlineWidthRem } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
@@ -992,6 +994,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
 
   useEffect(() => watchAutoSave((body) => showToast({ body, type: 'error' })), [showToast]);
+  useEffect(() => watchDocuments(body => showToast({ body, uniqueID: body })), [showToast]);
 
   useEffect(() => {
     if (!searchTarget || searchTarget.tabId !== activeTabId || !sourceScrollEl) return;
@@ -1394,6 +1397,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                         canvasViewport={viewMode === 'source' ? sourceScrollEl : scrollContainerEl}
                         onProperties={openProperties}
                       />
+                    )}
+                    {activeTab?.diskChange && (
+                      <DocumentChangeBanner key={`disk-${activeTab.id}`} tab={activeTab} onSaveAs={() => handleSaveShortcut(true)} />
                     )}
                     {properties}
                   </VStack>

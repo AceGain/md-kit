@@ -7,7 +7,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Icon } from '@astryxdesign/core/Icon';
 import { FolderIcon } from '@heroicons/react/24/outline';
-import { useEditorStore } from '../store/useEditorStore';
+import { needsSave, useEditorStore } from '../store/useEditorStore';
 
 function detectIndentSize(content: string): number {
   const sample = content.length > 4096 ? content.slice(0, 4096) : content;
@@ -75,7 +75,7 @@ export const StatusBar = memo(function StatusBar() {
     return null;
   }
 
-  const isDirty = activeTab.content !== activeTab.savedContent;
+  const isDirty = needsSave(activeTab);
 
   return (
     <footer className="mdkit-statusbar" aria-label="底部状态栏">

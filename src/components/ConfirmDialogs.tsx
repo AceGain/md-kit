@@ -12,7 +12,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
-import { dirtyTabs, finishWrites, useEditorStore } from '../store/useEditorStore';
+import { dirtyTabs, finishWrites, needsSave, useEditorStore } from '../store/useEditorStore';
 import { useUpdateStore } from '../store/useUpdateStore';
 import { destroyWindow, getFileNameFromPath, guardWindowClose, isTauriRuntime } from '../lib/tauri';
 
@@ -45,7 +45,7 @@ export function ConfirmDialogs() {
 
   const deletionTabs = useEditorStore(s => pendingDeleteEntry ? s.tabs : null);
   const unsavedNames = pendingDeleteEntry && deletionTabs ? deletionTabs
-    .filter(t => t.filePath && t.content !== t.savedContent && isSameOrInsidePath(t.filePath, pendingDeleteEntry.path))
+    .filter(t => t.filePath && needsSave(t) && isSameOrInsidePath(t.filePath, pendingDeleteEntry.path))
     .map(t => t.title) : [];
 
   const closeTab = useEditorStore((s) => s.closeTab);
@@ -90,7 +90,7 @@ export function ConfirmDialogs() {
   }), []);
 
   const exitTabs = useEditorStore((s) => exiting ? s.tabs : null);
-  const unsaved = exitTabs?.filter((tab) => tab.content !== tab.savedContent) ?? [];
+  const unsaved = exitTabs?.filter(needsSave) ?? [];
 
   useEffect(() => {
     if (!exiting || unsaved.length || isSaving) return;
