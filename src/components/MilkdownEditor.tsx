@@ -22,6 +22,7 @@ import { Plugin, TextSelection } from '@milkdown/kit/prose/state';
 import { focusEditorActions, publishEditorActions, registerEditorActions, type EditorAction, type ActionPayload } from '../lib/editorActions';
 import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/previewMarkdown';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
+import { restoredPosition, trackPosition } from '../store/updateSession';
 import { languages } from '@codemirror/language-data';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { configureMarkdownExtensions } from '../lib/markdownExtensions';
@@ -451,10 +452,26 @@ function createSession(
     let disposed = false;
     let disconnectHints: (() => void) | undefined;
     let unregisterActions: (() => void) | undefined;
+    let stopTracking: (() => void) | undefined;
     void created.then(() => {
       if (disposed) return;
       disconnectHints = observeToolHints(root, publishHints);
       const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
+      const restart = restoredPosition(props.docKey, 'preview');
+      if (restart) {
+        const doc = view.state.doc;
+        const pos = doc.resolve(Math.max(0, Math.min(restart.cursor, doc.content.size)));
+        view.dispatch(view.state.tr.setSelection(TextSelection.near(pos)));
+        requestAnimationFrame(() => {
+          if (disposed) return;
+          if (scroller) scroller.scrollTop = restart.scroll;
+          restart.done();
+        });
+      }
+      stopTracking = trackPosition(props.docKey, 'preview', () => ({
+        cursor: view.state.selection.head,
+        scroll: scroller?.scrollTop ?? 0,
+      }));
       unregisterActions = registerEditorActions(props.docKey, 'preview', {
         editHeader: (before, after) => {
           if (view.composing) return false;
@@ -567,6 +584,7 @@ function createSession(
     requestAnimationFrame(layout);
     return () => {
       disposed = true;
+      stopTracking?.();
       disconnectHints?.();
       unregisterActions?.();
       unregister();

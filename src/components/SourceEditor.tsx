@@ -41,6 +41,7 @@ import {
 } from '@codemirror/language';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
+import { restoredPosition, trackPosition } from '../store/updateSession';
 import type { CursorInfo } from '../types/editor';
 import { focusEditorActions, publishEditorActions, registerEditorActions } from '../lib/editorActions';
 import { markdownAction } from '../lib/markdownActions';
@@ -414,6 +415,7 @@ export const SourceEditor = memo(function SourceEditor({
     ];
     const saved = sessions.get(docKey);
     sessions.delete(docKey);
+    const restart = restoredPosition(docKey, 'source');
     let restoring = saved?.state.doc === initialValueRef.current ? saved : undefined;
     const state = restoring
       ? EditorState.fromJSON(restoring.state, { extensions }, historyFields)
@@ -425,6 +427,10 @@ export const SourceEditor = memo(function SourceEditor({
       parent: host,
     });
     viewRef.current = view;
+    const stopTracking = trackPosition(docKey, 'source', () => ({
+      cursor: view.state.selection.main.head,
+      scroll: view.scrollDOM.scrollTop,
+    }));
     const unregister = registerEditor(docKey, flushEmitNow);
     const unregisterActions = registerEditorActions(docKey, 'source', {
       selectedText: () => {
@@ -505,14 +511,23 @@ export const SourceEditor = memo(function SourceEditor({
         return true;
       },
     });
-    const restoreFrame = requestAnimationFrame(() => { restoring = undefined; });
-    if (restoring) {
+    const restoreFrame = requestAnimationFrame(() => {
+      restoring = undefined;
+      if (restart) {
+        view.scrollDOM.scrollTop = restart.scroll;
+        restart.done();
+      }
+    });
+    if (restart) {
+      view.dispatch({ selection: { anchor: Math.max(0, Math.min(restart.cursor, state.doc.length)) } });
+    } else if (restoring) {
       view.dispatch({ selection: state.selection, effects: setFlashLineEffect.of(null) });
     }
     onScrollElementReadyRef.current?.(view.scrollDOM);
 
     return () => {
       cancelAnimationFrame(restoreFrame);
+      stopTracking();
       unregister();
       unregisterActions();
       flushEmitNow();

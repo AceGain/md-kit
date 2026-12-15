@@ -247,6 +247,21 @@ function createWelcomeTab(): DocumentTab {
 }
 
 let tabCounter = 1;
+
+export function diskTab(filePath: string, raw: string): DocumentTab {
+  const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  return {
+    id: `tab-${Date.now()}-${++tabCounter}`,
+    title: getFileNameFromPath(filePath),
+    filePath,
+    content,
+    savedContent: content,
+    ...diskFormat(raw),
+    revision: 1,
+    updatedAt: Date.now(),
+  };
+}
+
 let searchGeneration = 0;
 const workspaceReads = new Map<string, symbol>();
 const deleting = new Set<string>();
@@ -552,22 +567,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
     flushEditors(get().activeTabId);
-    const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-    const name = getFileNameFromPath(filePath);
-    const tab: DocumentTab = {
-      id: `tab-${Date.now()}-${++tabCounter}`,
-      title: name,
-      filePath,
-      content,
-      savedContent: content,
-      ...diskFormat(raw),
-      revision: 1,
-      updatedAt: Date.now(),
-    };
+    const tab = diskTab(filePath, raw);
 
     set((state) => {
       const nextRecent: RecentFile[] = [
-        { path: filePath, name, openedAt: Date.now() },
+        { path: filePath, name: tab.title, openedAt: Date.now() },
         ...state.recentFiles.filter((r) => r.path !== filePath),
       ].slice(0, 15);
       try {
