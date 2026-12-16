@@ -251,7 +251,7 @@ test('missing files retain recoverable content, require close confirmation and r
   assert.equal(current().content, 'original');
   assert.deepEqual(dirtyTabs(), [current()]);
   state().requestCloseTab(current().id);
-  assert.equal(state().pendingCloseTabId, current().id);
+  assert.deepEqual(state().pendingCloseTabIds, [current().id]);
   state().cancelCloseTab();
   disk.set('a.md', 'restored');
   await check();

@@ -410,7 +410,7 @@ interface EditorStore {
   isSidebarCollapsed: boolean;
   sidebarManualWidth: number | null;
   splitRatio: number;
-  pendingCloseTabId: string | null;
+  pendingCloseTabIds: readonly string[];
   pendingRemoveWorkspacePath: string | null;
   pendingCreateEntry: {
     kind: 'file' | 'folder';
@@ -427,6 +427,8 @@ interface EditorStore {
   selectTab: (tabId: string, cycleOrder?: readonly string[]) => void;
   closeTab: (tabId: string) => void;
   requestCloseTab: (tabId: string) => void;
+  requestCloseTabs: (tabIds: readonly string[]) => void;
+  closeTabs: (tabIds: readonly string[]) => void;
   cancelCloseTab: () => void;
   updateTabContent: (tabId: string, content: string, revision: number) => void;
   openFileByPath: (filePath: string) => Promise<void>;
@@ -546,7 +548,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   isSidebarCollapsed: false,
   sidebarManualWidth: loadStoredSidebarManualWidth(),
   splitRatio: loadStoredSplitRatio(),
-  pendingCloseTabId: null,
+  pendingCloseTabIds: [],
   pendingRemoveWorkspacePath: null,
   pendingCreateEntry: null,
   pendingRenameEntry: null,
@@ -587,47 +589,51 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }));
   },
 
-  closeTab: (tabId) => {
+  closeTab: (tabId) => get().closeTabs([tabId]),
+
+  closeTabs: (tabIds) => {
+    const closing = new Set(tabIds);
     set((state) => {
-      const idx = state.tabs.findIndex((t) => t.id === tabId);
-      if (idx === -1) return state;
-      const nextTabs = state.tabs.filter((t) => t.id !== tabId);
-      let nextActiveId = state.activeTabId;
-      if (state.activeTabId === tabId) {
-        if (nextTabs.length === 0) {
-          nextActiveId = null;
-        } else {
-          const fallbackIdx = Math.min(idx, nextTabs.length - 1);
-          nextActiveId = nextTabs[fallbackIdx].id;
-        }
+      const tabs = state.tabs.filter(tab => !closing.has(tab.id));
+      if (tabs.length === state.tabs.length) return state;
+      let active = state.activeTabId;
+      if (active && closing.has(active)) {
+        const index = state.tabs.findIndex(tab => tab.id === active);
+        active = state.tabs.slice(index + 1).find(tab => !closing.has(tab.id))?.id
+          ?? tabs[tabs.length - 1]?.id ?? null;
       }
       return {
-        ...tabSelection(nextTabs, nextActiveId, state.recentTabIds),
-        pendingCloseTabId:
-          state.pendingCloseTabId === tabId ? null : state.pendingCloseTabId,
+        ...tabSelection(tabs, active, state.recentTabIds),
+        pendingCloseTabIds: state.pendingCloseTabIds.filter(id => !closing.has(id)),
       };
     });
   },
 
-  requestCloseTab: (tabId) => {
-    flushEditors(tabId);
-    const tab = get().tabs.find((t) => t.id === tabId);
-    if (!tab) return;
-    if (needsSave(tab)) {
-      set({ pendingCloseTabId: tabId });
-      return;
+  requestCloseTab: (tabId) => get().requestCloseTabs([tabId]),
+
+  requestCloseTabs: (tabIds) => {
+    // Keep the whole selection open until the user decides. A save dialog
+    // may open another document, so never infer targets from the active tab.
+    const closing = new Set(tabIds);
+    tabIds.forEach(flushEditors);
+    const targets = get().tabs.filter(tab => closing.has(tab.id));
+    for (const tab of targets) {
+      const pending = writes.get(tab.id);
+      if (pending) {
+        // An undo while writing can make an apparently clean tab dirty again.
+        void pending.then(() => get().requestCloseTabs(tabIds), () => {});
+        return;
+      }
     }
-    const pending = writes.get(tabId);
-    if (pending) {
-      // The user may have undone an edit while that edit was still being written.
-      void pending.then(() => get().requestCloseTab(tabId), () => {});
-      return;
+    if (targets.some(needsSave)) {
+      set({ pendingCloseTabIds: targets.map(tab => tab.id) });
+    } else {
+      get().closeTabs(tabIds);
     }
-    get().closeTab(tabId);
   },
 
   cancelCloseTab: () => {
-    set({ pendingCloseTabId: null });
+    set({ pendingCloseTabIds: [] });
   },
 
   updateTabContent: (tabId, content, revision) => {

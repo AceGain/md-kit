@@ -72,6 +72,53 @@ test('tab history tracks activation independently of position and removes closed
   assert.deepEqual(state().recentTabIds, []);
 });
 
+test('batch close flushes drafts, cancels atomically and preserves tabs opened during confirmation', async () => {
+  mockIPC(() => 'saved');
+  for (const name of ['a', 'b', 'c']) await state().openFileByPath(name + '.md');
+  const [a, b, c] = state().tabs;
+  const dispose = registerEditor(c.id, () => edit('unsaved'));
+  const targets = [a.id, c.id];
+  state().requestCloseTabs(targets);
+  dispose();
+  assert.deepEqual(state().pendingCloseTabIds, targets);
+  assert.equal(state().tabs.length, 3);
+  state().cancelCloseTab();
+  assert.deepEqual(state().pendingCloseTabIds, []);
+  assert.equal(current().content, 'unsaved');
+  state().requestCloseTabs(targets);
+  await state().openFileByPath('new.md');
+  const opened = current().id;
+  state().closeTabs(state().pendingCloseTabIds);
+  assert.deepEqual(state().tabs.map(tab => tab.id), [b.id, opened]);
+  assert.deepEqual(state().recentTabIds, [opened, b.id]);
+  assert.equal(state().activeTabId, opened);
+  assert.deepEqual(state().pendingCloseTabIds, []);
+});
+
+test('batch close waits for writes and rechecks every target after saving', async () => {
+  const gate = Promise.withResolvers();
+  mockIPC(cmd => cmd === 'read_text_file' ? 'saved' : gate.promise);
+  for (const name of ['a', 'b', 'c', 'd']) await state().openFileByPath(name + '.md');
+  const [a, b, c, d] = state().tabs;
+  state().selectTab(b.id);
+  edit('new');
+  const writing = state().saveTabById(b.id);
+  state().requestCloseTabs([b.id, c.id]);
+  assert.equal(state().tabs.length, 4);
+  state().updateTabContent(c.id, 'changed during write', c.revision);
+  gate.resolve();
+  await writing;
+  assert.deepEqual(state().pendingCloseTabIds, [b.id, c.id]);
+  await state().saveTabById(c.id);
+  state().requestCloseTabs(state().pendingCloseTabIds);
+  assert.deepEqual(state().tabs.map(tab => tab.id), [a.id, d.id]);
+  assert.equal(state().activeTabId, d.id);
+  assert.deepEqual(state().recentTabIds, [d.id, a.id]);
+  state().requestCloseTabs([a.id, d.id]);
+  assert.deepEqual(state().tabs, []);
+  assert.equal(state().activeTabId, null);
+});
+
 test('flush before switching and ignore stale or closed document callbacks', () => {
   state().createNewTab();
   const { id, revision } = current();
@@ -84,7 +131,7 @@ test('flush before switching and ignore stale or closed document callbacks', () 
   assert.equal(current().content, template);
   assert.equal(dirtyTabs().length, 2);
   state().requestCloseTab(id);
-  assert.equal(state().pendingCloseTabId, id);
+  assert.deepEqual(state().pendingCloseTabIds, [id]);
   state().closeTab(id);
   state().updateTabContent(id, 'too late', revision + 1);
   assert.equal(current().content, template);
@@ -101,7 +148,7 @@ test('save completion only marks the snapshot as saved and close rechecks it', a
   await saving;
   assert.equal(current().savedContent, 'A');
   state().requestCloseTab(current().id);
-  assert.equal(state().pendingCloseTabId, current().id);
+  assert.deepEqual(state().pendingCloseTabIds, [current().id]);
   await state().saveActiveFile();
   state().requestCloseTab(current().id);
   assert.equal(state().tabs.length, 0);
@@ -248,7 +295,7 @@ test('closing after an undo waits for the earlier write to settle', async () => 
   assert.equal(current().id, id);
   gate.resolve();
   await writing;
-  assert.equal(state().pendingCloseTabId, id);
+  assert.deepEqual(state().pendingCloseTabIds, [id]);
   assert.equal(current().savedContent, 'after');
 });
 

@@ -32,9 +32,8 @@ export function ConfirmDialogs() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const [exiting, setExiting] = useState(false);
-  const pendingCloseTab = useEditorStore((s) =>
-    s.pendingCloseTabId ? s.tabs.find((t) => t.id === s.pendingCloseTabId) : undefined,
-  );
+  const closingIds = useEditorStore((s) => s.pendingCloseTabIds);
+  const closing = closingIds.length > 0;
   const workspaces = useEditorStore((s) => s.workspaces);
   const pendingRemoveWorkspacePath = useEditorStore(
     (s) => s.pendingRemoveWorkspacePath,
@@ -48,7 +47,7 @@ export function ConfirmDialogs() {
     .filter(t => t.filePath && needsSave(t) && isSameOrInsidePath(t.filePath, pendingDeleteEntry.path))
     .map(t => t.title) : [];
 
-  const closeTab = useEditorStore((s) => s.closeTab);
+  const closeTabs = useEditorStore((s) => s.closeTabs);
   const cancelCloseTab = useEditorStore((s) => s.cancelCloseTab);
   const saveTabById = useEditorStore((s) => s.saveTabById);
   const removeWorkspaceFolder = useEditorStore((s) => s.removeWorkspaceFolder);
@@ -89,8 +88,10 @@ export function ConfirmDialogs() {
     setExiting(true);
   }), []);
 
-  const exitTabs = useEditorStore((s) => exiting ? s.tabs : null);
-  const unsaved = exitTabs?.filter(needsSave) ?? [];
+  const openTabs = useEditorStore((s) => exiting || closing ? s.tabs : null);
+  const unsaved = openTabs?.filter(tab => (exiting || closingIds.includes(tab.id)) && needsSave(tab)) ?? [];
+  const names = unsaved.map(tab => tab.filePath && openTabs?.some(other =>
+    other.id !== tab.id && other.title === tab.title) ? tab.filePath : tab.title);
 
   useEffect(() => {
     if (!exiting || unsaved.length || isSaving) return;
@@ -105,7 +106,7 @@ export function ConfirmDialogs() {
       showToast({ type: 'error', body: String(err) });
     });
     return () => { cancelled = true; };
-  }, [exiting, unsaved.length, isSaving, showToast, exitTabs]);
+  }, [exiting, unsaved.length, isSaving, showToast, openTabs]);
 
   const cancel = () => {
     setExiting(false);
@@ -120,11 +121,11 @@ export function ConfirmDialogs() {
 
   // Keep the native close listener active, but don't mount hidden dialogs
   // with autofocus fields during startup.
-  if (!exiting && !pendingCloseTab && !pendingWorkspace && !pendingCreateEntry &&
+  if (!exiting && !closing && !pendingWorkspace && !pendingCreateEntry &&
       !pendingRenameEntry && !pendingDeleteEntry) return null;
 
   const handleSaveAndClose = async () => {
-    if ((!exiting && !pendingCloseTab) || isSaving) return;
+    if ((!exiting && !closing) || isSaving) return;
     setIsSaving(true);
     try {
       if (exiting) {
@@ -138,17 +139,19 @@ export function ConfirmDialogs() {
         if (dirtyTabs().length) setExiting(false);
         return;
       }
-      if (!pendingCloseTab) return;
-      const saved = await saveTabById(pendingCloseTab.id, false);
-      if (saved) {
-        showToast({ body: `已保存到 ${saved}`, uniqueID: 'save-and-close' });
-        useEditorStore.getState().requestCloseTab(pendingCloseTab.id);
-      } else if (!isTauriRuntime()) {
-        showToast({
-          body: '浏览器预览模式无法写入磁盘，请通过桌面端保存或选择「不保存」关闭',
-          uniqueID: 'save-browser-close',
-        });
+      for (const tab of unsaved) {
+        const saved = await saveTabById(tab.id);
+        if (!saved) {
+          if (!isTauriRuntime()) showToast({
+            body: '浏览器预览模式无法写入磁盘，请通过桌面端保存或选择「不保存」关闭',
+            uniqueID: 'save-browser-close',
+          });
+          return;
+        }
+        if (unsaved.length === 1) showToast({ body: `已保存到 ${saved}`, uniqueID: 'save-and-close' });
       }
+      // Recheck the entire selection after asynchronous saves and file pickers.
+      useEditorStore.getState().requestCloseTabs(closingIds);
     } catch (err) {
       setExiting(false);
       showToast({
@@ -246,7 +249,7 @@ export function ConfirmDialogs() {
   return (
     <>
       <Dialog
-        isOpen={exiting ? unsaved.length > 0 : Boolean(pendingCloseTab)}
+        isOpen={exiting ? unsaved.length > 0 : closing}
         onOpenChange={(open) => {
           if (!open && !isSaving) {
             cancel();
@@ -257,7 +260,8 @@ export function ConfirmDialogs() {
         <Layout
           header={
             <DialogHeader
-              title={exiting ? '退出前保存所有更改？' : '是否保存对文档的更改？'}
+              title={exiting ? '退出前保存所有更改？' : closingIds.length > 1
+                ? `关闭 ${closingIds.length} 个标签页？` : '是否保存对文档的更改？'}
               onOpenChange={(open) => {
                 if (!open && !isSaving) {
                   cancel();
@@ -266,10 +270,11 @@ export function ConfirmDialogs() {
             />
           }
           content={
-            <LayoutContent>
-              <Text type="body">
-                文档「{exiting ? unsaved.map((tab) => tab.title).join('、') : pendingCloseTab?.title}」
-                有尚未保存的更改。如果直接关闭，这些更改将会丢失。
+            <LayoutContent isScrollable>
+              <Text type="body" style={{ overflowWrap: 'anywhere' }}>
+                {unsaved.length
+                  ? `文档「${names.join('」、「')}」有尚未保存的更改。如果直接关闭，这些更改将会丢失。`
+                  : '所有更改均已保存。'}
               </Text>
             </LayoutContent>
           }
@@ -277,15 +282,15 @@ export function ConfirmDialogs() {
             <LayoutFooter>
               <HStack gap={2} hAlign="between" vAlign="center">
                 <Button
-                  label="不保存"
+                  label={unsaved.length > 1 ? '全部不保存' : '不保存'}
                   variant="destructive"
-                  isDisabled={isSaving}
+                  isDisabled={isSaving || !unsaved.length}
                   onClick={() => {
                     if (exiting) {
                       setExiting(false);
                       void destroyWindow().catch((err) => showToast({ type: 'error', body: String(err) }));
-                    } else if (pendingCloseTab) {
-                      closeTab(pendingCloseTab.id);
+                    } else if (closing) {
+                      closeTabs(closingIds);
                     }
                   }}
                 />
@@ -297,7 +302,8 @@ export function ConfirmDialogs() {
                     onClick={cancel}
                   />
                   <Button
-                    label={exiting ? '全部保存并退出' : '保存并关闭'}
+                    label={exiting ? '全部保存并退出' : unsaved.length > 1
+                      ? '全部保存并关闭' : unsaved.length ? '保存并关闭' : '关闭'}
                     variant="primary"
                     isLoading={isSaving}
                     onClick={() => void handleSaveAndClose()}
