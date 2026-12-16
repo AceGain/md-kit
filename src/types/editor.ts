@@ -91,6 +91,7 @@ export interface AppSettings {
   integratedTitleBar: boolean;
   autoResizeSidebar: boolean;
   showTreeGuides: boolean;
+  showRecentFiles: boolean;
   showOtherFiles: boolean;
   showOutline: boolean;
   showEditorToolbar: boolean;

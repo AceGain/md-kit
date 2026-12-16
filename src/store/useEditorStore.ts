@@ -104,6 +104,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   integratedTitleBar: false,
   autoResizeSidebar: true,
   showTreeGuides: false,
+  showRecentFiles: true,
   showOtherFiles: false,
   showOutline: true,
   showEditorToolbar: true,
@@ -135,15 +136,42 @@ function loadStoredSettings(): AppSettings {
   }
 }
 
+// A rename can land on a stale recent path. Keep one record per file, in
+// recency order, including across Windows casing or slash changes.
+function uniqueRecent(files: RecentFile[]) {
+  const seen = new Set<string>();
+  return files.filter(file => {
+    if (typeof file?.path !== 'string' || !file.path || typeof file.name !== 'string') return false;
+    const key = normalizeFsPath(file.path);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 15);
+}
+
 function loadStoredRecent(): RecentFile[] {
   try {
     const raw = localStorage.getItem(STORAGE_RECENT_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? uniqueRecent(parsed) : [];
   } catch {
     return [];
   }
+}
+
+function persistRecent(files: RecentFile[]) {
+  const recentFiles = uniqueRecent(files);
+  try {
+    localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(recentFiles));
+  } catch {
+    // A storage quota error should not block file operations.
+  }
+  return recentFiles;
+}
+
+function recordRecent(files: RecentFile[], path: string, name: string) {
+  return persistRecent([{ path, name, openedAt: Date.now() }, ...files]);
 }
 
 function loadStoredRecentSort(): RecentSortOrder {
@@ -326,12 +354,7 @@ export function remapDocumentPaths(srcPath: string, movedPath: string) {
         name: getFileNameFromPath(remapped),
       };
     });
-    try {
-      localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
-    } catch {
-      // ignore
-    }
-    return { tabs: nextTabs, recentFiles: nextRecent };
+    return { tabs: nextTabs, recentFiles: persistRecent(nextRecent) };
   });
 }
 
@@ -355,6 +378,14 @@ export function tabSelection(tabs: DocumentTab[], activeTabId: string | null, pr
   recentTabIds.push(...remaining);
   return { tabs, activeTabId, recentTabIds };
 }
+
+type EntryTarget = {
+  path: string;
+  name: string;
+  isDir: boolean;
+  // Recently opened files can be outside every workspace.
+  workspaceRoot: string | null;
+};
 
 interface EditorStore {
   tabs: DocumentTab[];
@@ -387,18 +418,8 @@ interface EditorStore {
     workspaceRoot: string;
     parentName: string;
   } | null;
-  pendingRenameEntry: {
-    path: string;
-    name: string;
-    isDir: boolean;
-    workspaceRoot: string;
-  } | null;
-  pendingDeleteEntry: {
-    path: string;
-    name: string;
-    isDir: boolean;
-    workspaceRoot: string;
-  } | null;
+  pendingRenameEntry: EntryTarget | null;
+  pendingDeleteEntry: EntryTarget | null;
   settings: AppSettings;
 
   // Tab & document actions
@@ -431,33 +452,23 @@ interface EditorStore {
     workspaceRoot: string,
     name: string,
   ) => Promise<string>;
-  requestRenameEntry: (payload: {
-    path: string;
-    name: string;
-    isDir: boolean;
-    workspaceRoot: string;
-  }) => void;
+  requestRenameEntry: (payload: EntryTarget) => void;
   cancelRenameEntry: () => void;
   renameEntryInWorkspace: (
     path: string,
-    workspaceRoot: string,
+    workspaceRoot: string | null,
     newName: string,
   ) => Promise<string>;
-  requestDeleteEntry: (payload: {
-    path: string;
-    name: string;
-    isDir: boolean;
-    workspaceRoot: string;
-  }) => void;
+  requestDeleteEntry: (payload: EntryTarget) => void;
   cancelDeleteEntry: () => void;
   deleteEntryInWorkspace: (
     path: string,
-    workspaceRoot: string,
+    workspaceRoot: string | null,
     isDir: boolean,
   ) => Promise<void>;
   duplicateEntryInWorkspace: (
     path: string,
-    workspaceRoot: string,
+    workspaceRoot: string | null,
   ) => Promise<string>;
   copyEntryToFolder: (srcPath: string) => Promise<string | null>;
   moveEntryToFolder: (srcPath: string) => Promise<string | null>;
@@ -472,6 +483,7 @@ interface EditorStore {
   resetSidebarWidth: () => void;
   setSplitRatio: (ratio: number) => void;
   resetSplitRatio: () => void;
+  removeRecentFile: (path: string) => void;
   clearRecentFiles: () => void;
   setRecentSortOrder: (order: RecentSortOrder) => void;
   setWorkspaceSortOrder: (order: WorkspaceSortOrder) => void;
@@ -653,22 +665,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     flushEditors(get().activeTabId);
     const tab = diskTab(filePath, raw);
 
-    set((state) => {
-      const nextRecent: RecentFile[] = [
-        { path: filePath, name: tab.title, openedAt: Date.now() },
-        ...state.recentFiles.filter((r) => r.path !== filePath),
-      ].slice(0, 15);
-      try {
-        localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
-      } catch {
-        // ignore storage quota errors
-      }
-      return {
-        ...tabSelection([...state.tabs, tab], tab.id, state.recentTabIds),
-        activeView: 'editor',
-        recentFiles: nextRecent,
-      };
-    });
+    set((state) => ({
+      ...tabSelection([...state.tabs, tab], tab.id, state.recentTabIds),
+      activeView: 'editor',
+      recentFiles: recordRecent(state.recentFiles, filePath, tab.title),
+    }));
   },
 
   openFileViaDialog: async () => {
@@ -716,25 +717,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       }
       const format = diskFormat(text, current.eol);
       const name = getFileNameFromPath(path);
-      set((state) => {
-        const recentFiles = [
-          { path, name, openedAt: Date.now() },
-          ...state.recentFiles.filter((file) => file.path !== path),
-        ].slice(0, 15);
-        try {
-          localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(recentFiles));
-        } catch {
-          // A storage quota error does not invalidate the disk write.
-        }
-        return {
-          tabs: state.tabs.map((tab) =>
-            tab.id === tabId && tab.filePath === current.filePath
-              ? { ...tab, title: name, filePath: path, savedContent: snapshot.content, diskChange: undefined, ...format }
-              : tab,
-          ),
-          recentFiles,
-        };
-      });
+      set((state) => ({
+        tabs: state.tabs.map((tab) =>
+          tab.id === tabId && tab.filePath === current.filePath
+            ? { ...tab, title: name, filePath: path, savedContent: snapshot.content, diskChange: undefined, ...format }
+            : tab,
+        ),
+        recentFiles: recordRecent(state.recentFiles, path, name),
+      }));
 
       if (current.filePath !== path) {
         await Promise.all(get().workspaces
@@ -838,7 +828,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const nextPath = await renameEntry(path, newName);
     if (nextPath !== path) remapDocumentPaths(path, nextPath);
     set({ pendingRenameEntry: null });
-    await get().refreshWorkspaceTree(workspaceRoot);
+    if (workspaceRoot) await get().refreshWorkspaceTree(workspaceRoot);
     return nextPath;
   },
 
@@ -882,23 +872,18 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const nextRecent = state.recentFiles.filter(
         (item) => !isSameOrInsidePath(item.path, path),
       );
-      try {
-        localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(nextRecent));
-      } catch {
-        // ignore
-      }
       return {
         ...tabSelection(nextTabs, nextActiveId, state.recentTabIds),
-        recentFiles: nextRecent,
+        recentFiles: persistRecent(nextRecent),
         pendingDeleteEntry: null,
       };
     });
-    await get().refreshWorkspaceTree(workspaceRoot);
+    if (workspaceRoot) await get().refreshWorkspaceTree(workspaceRoot);
   },
 
   duplicateEntryInWorkspace: async (path, workspaceRoot) => {
     const copiedPath = await duplicateEntry(path);
-    await get().refreshWorkspaceTree(workspaceRoot);
+    if (workspaceRoot) await get().refreshWorkspaceTree(workspaceRoot);
     return copiedPath;
   },
 
@@ -1052,6 +1037,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // ignore
     }
     set({ splitRatio: SPLIT_RATIO_DEFAULT });
+  },
+
+  removeRecentFile: (path) => {
+    const key = normalizeFsPath(path);
+    set(state => ({
+      recentFiles: persistRecent(state.recentFiles.filter(file => normalizeFsPath(file.path) !== key)),
+    }));
   },
 
   clearRecentFiles: () => {

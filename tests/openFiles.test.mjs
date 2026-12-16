@@ -20,6 +20,54 @@ beforeEach(() => {
   };
 });
 
+test('hiding recent files preserves history, and removing one record leaves the documents intact', async () => {
+  const commands = [];
+  mockIPC(cmd => { commands.push(cmd); return 'contents'; });
+  assert.equal(editor().settings.showRecentFiles, true);
+  await editor().openFileByPath('C:/notes/a.md');
+  editor().updateSettings({ showRecentFiles: false });
+  assert.equal(JSON.parse(localStorage.getItem('mdkit.settings.v1')).showRecentFiles, false);
+  await editor().openFileByPath('D:/notes/b.md');
+  assert.equal(editor().recentFiles.length, 2);
+  const { tabs, activeTabId } = editor();
+  editor().removeRecentFile('c:\\NOTES\\a.md');
+  assert.deepEqual(editor().recentFiles.map(item => item.name), ['b.md']);
+  assert.deepEqual(JSON.parse(localStorage.getItem('mdkit.recent.v1')), editor().recentFiles);
+  assert.equal(editor().tabs, tabs);
+  assert.equal(editor().activeTabId, activeTabId);
+  assert.deepEqual(commands, ['read_text_file', 'read_text_file']);
+  editor().resetSettings();
+  assert.equal(editor().settings.showRecentFiles, true);
+  assert.equal(editor().recentFiles.length, 1);
+});
+
+test('file actions outside workspaces update tabs and history without scanning unrelated folders', async () => {
+  const commands = [];
+  mockIPC((cmd, args) => {
+    commands.push([cmd, args]);
+    if (cmd === 'read_text_file') return 'text';
+    if (cmd === 'rename_entry') return 'D:/renamed.md';
+    if (cmd === 'duplicate_entry') return 'D:/renamed 副本.md';
+  });
+  useEditorStore.setState({
+    workspaces: [{ name: 'notes', path: 'C:/notes', tree: [] }],
+    recentFiles: [{ path: 'd:\\RENAMED.md', name: 'RENAMED.md', openedAt: 1 }],
+  });
+  await editor().openFileByPath('D:/original.md');
+  const id = editor().activeTabId;
+  const path = await editor().renameEntryInWorkspace('D:/original.md', null, 'renamed.md');
+  assert.equal(editor().activeTabId, id);
+  assert.equal(editor().tabs[0].filePath, path);
+  assert.equal(editor().recentFiles.length, 1);
+  assert.equal(editor().recentFiles[0].path, path);
+  await editor().duplicateEntryInWorkspace(path, null);
+  await editor().deleteEntryInWorkspace(path, null, false);
+  assert.deepEqual(editor().tabs, []);
+  assert.deepEqual(editor().recentFiles, []);
+  assert.deepEqual(commands.map(([cmd]) => cmd), ['read_text_file', 'rename_entry', 'duplicate_entry', 'delete_entry']);
+  assert.deepEqual(commands.at(-1)[1], { path, isDir: false });
+});
+
 test('welcome opens once by default, and can be enabled for later launches', () => {
   assert.equal(editor().settings.showWelcomeOnStartup, false);
   initializeStartupTabs(false);

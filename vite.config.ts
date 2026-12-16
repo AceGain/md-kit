@@ -10,7 +10,7 @@ const host = process.env.TAURI_DEV_HOST;
 const startupGroups: [string, RegExp][] = [
   ["react", /node_modules\/(?:react(?:-dom)?|scheduler)\//],
   ["primitives", /@astryxdesign\/core\/dist\/(?:Button|Icon|Stack|Text|Layout)\//],
-  ["menus", /@astryxdesign\/core\/dist\/(?:DropdownMenu|Tooltip|Toast|Dialog)\//],
+  ["menus", /@astryxdesign\/core\/dist\/(?:ContextMenu|DropdownMenu|Tooltip|Toast|Dialog)\//],
   ["astryx", /node_modules\/@astryxdesign\/core\//],
   ["katex", /node_modules\/katex\//],
   ["cm-view", /node_modules\/@codemirror\/(?:view|state|commands)\//],
@@ -32,7 +32,7 @@ export default defineConfig(() => ({
   // Let Vite resolve the adapter's worker URL outside dependency prebundling.
   optimizeDeps: {
     exclude: ["elkjs/lib/elk.bundled.js"],
-    include: ["elkjs/lib/elk-api.js", "fflate"],
+    include: ["elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu"],
   },
   build: {
     rolldownOptions: {

@@ -37,7 +37,8 @@ export function relativeFilePath(directory: string, file: string): string | null
   const parts = from.slice(root.length).split('/').filter(Boolean);
   const target = to.slice(destination.length).split('/').filter(Boolean);
   let i = 0;
-  while (i < parts.length && i < target.length - 1 && parts[i] === target[i]) i++;
+  const matches = (a: string, b: string) => root === '/' ? a === b : a.toLowerCase() === b.toLowerCase();
+  while (i < parts.length && i < target.length - 1 && matches(parts[i], target[i])) i++;
   return [...parts.slice(i).map(() => '..'), ...target.slice(i)].join('/');
 }
 

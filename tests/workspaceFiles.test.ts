@@ -11,6 +11,8 @@ test('only known attachments have the default app action', () => {
 test('copied paths are workspace-relative and insertion uses the document directory', () => {
   const file = 'C:\\book\\images\\01 (v2)#%.png';
   assert.equal(relativeFilePath('C:\\book\\', file), 'images/01 (v2)#%.png');
+  assert.equal(relativeFilePath('c:/BOOK', file), 'images/01 (v2)#%.png');
+  assert.equal(relativeFilePath('/Book', '/book/name.md'), '../book/name.md');
   assert.equal(attachmentUrl('c:/book/docs/intro.md', file), '../images/01%20%28v2%29%23%25.png');
   assert.equal(attachmentUrl('/notes.md', '/附件/表格.pdf'), encodeURIComponent('附件') + '/' + encodeURIComponent('表格') + '.pdf');
   assert.equal(attachmentUrl('C:/x.md', 'D:/y.png'), undefined);

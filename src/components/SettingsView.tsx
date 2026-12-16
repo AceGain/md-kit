@@ -433,6 +433,18 @@ export function SettingsView() {
                 </HStack>
                 <Divider />
 
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="在侧边栏显示「最近」"
+                    description="关闭后仍会记录最近打开的文档，可在命令面板中查找。"
+                    value={settings.showRecentFiles}
+                    onChange={(showRecentFiles) => updateSettings({ showRecentFiles })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
                 <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>
                   <VStack gap={0.5}>
                     <Text type="body" weight="semibold">

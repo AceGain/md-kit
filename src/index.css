@@ -515,6 +515,13 @@ body,
   opacity: 1;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .mdkit-sidenav-inner .astryx-side-nav-item:has(> .mdkit-recent-file):not(:hover, :focus-within, :has([aria-expanded='true'])) > .mdkit-recent-file + span {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 /* Top-level workspace rows (level 1):
  * - No expand/collapse chevron (clicking the row still toggles expand/collapse)
  * - Empty level-1 workspaces stay flush-left with non-empty workspaces

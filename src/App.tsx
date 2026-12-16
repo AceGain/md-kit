@@ -1117,7 +1117,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    if (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="alertdialog"]')) return;
+    if (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
     const keys = readShortcut(event);
     const id = keys && shortcutOwner(settings.shortcuts, keys);
     if (id === 'recentTab' || id === 'reverseRecentTab') {

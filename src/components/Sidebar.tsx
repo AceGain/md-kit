@@ -1,5 +1,5 @@
-import { Activity, memo, useEffect, useMemo, useState } from 'react';
-import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import { Activity, memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { ContextMenu, type ContextMenuOption } from '@astryxdesign/core/ContextMenu';
 import {
   SideNav,
   SideNavItem,
@@ -16,6 +16,7 @@ import {
 } from '@astryxdesign/core/DropdownMenu';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
@@ -29,10 +30,6 @@ import {
   FilmIcon,
   DocumentIcon,
   PaperClipIcon,
-  ArrowTopRightOnSquareIcon,
-  ClipboardIcon,
-  LinkIcon,
-  FolderPlusIcon,
   DocumentTextIcon,
   DocumentPlusIcon,
   Cog6ToothIcon,
@@ -42,21 +39,16 @@ import {
   SwatchIcon,
   PencilSquareIcon,
   CommandLineIcon,
-  XMarkIcon,
   ArrowsUpDownIcon,
   TrashIcon,
   CheckIcon,
-  PencilIcon,
-  DocumentDuplicateIcon,
-  FolderArrowDownIcon,
-  ArrowRightStartOnRectangleIcon,
 } from '@heroicons/react/24/outline';
-import { EllipsisVerticalIcon as EllipsisVerticalSolidIcon } from '@heroicons/react/24/solid';
+import { FileMenuButton, fileMenuItems, openAttachment } from './FileMenus';
+import { RowContextMenu } from './RowContextMenu';
 import { useEditorStore } from '../store/useEditorStore';
 import { SidebarUpdate } from './UpdateSettings';
-import { getFileNameFromPath, openWorkspaceAttachment } from '../lib/tauri';
-import { getEditorActionTarget } from '../lib/editorActions';
-import { attachmentUrl, isAttachment, relativeFilePath } from '../lib/workspaceFiles';
+import { getFileNameFromPath } from '../lib/tauri';
+import { normalizeFsPath, workspaceForFile } from '../lib/workspaceFiles';
 import type { FileNode, SettingsSection } from '../types/editor';
 
 const SETTINGS_NAV_ITEMS: {
@@ -82,7 +74,7 @@ const SETTINGS_NAV_ITEMS: {
     key: 'workspace',
     label: '文件与工作区',
     icon: FolderIcon,
-    keywords: '文件 工作区 工作空间 启动应用时显示欢迎页 欢迎使用 文件树 目录 文件夹 自动保存 图片 assets 最近记录 显示其他文件 附件 过滤 PDF TXT',
+    keywords: '文件 工作区 工作空间 启动应用时显示欢迎页 欢迎使用 文件树 目录 文件夹 自动保存 图片 assets 在侧边栏显示「最近」 最近打开记录 最近文档 最近文件 最近记录 显示最近 隐藏最近 关闭最近 显示其他文件 附件 过滤 PDF TXT',
   },
   {
     key: 'shortcuts',
@@ -224,6 +216,7 @@ export const Sidebar = memo(function Sidebar() {
   const activeView = useEditorStore((s) => s.activeView);
   const workspaces = useEditorStore((s) => s.workspaces);
   const workspaceSortOrder = useEditorStore((s) => s.workspaceSortOrder);
+  const showRecentFiles = useEditorStore((s) => s.settings.showRecentFiles);
   const recentFiles = useEditorStore((s) => s.recentFiles);
   const recentSortOrder = useEditorStore((s) => s.recentSortOrder);
   const showTreeGuides = useEditorStore((s) => s.settings.showTreeGuides);
@@ -238,23 +231,12 @@ export const Sidebar = memo(function Sidebar() {
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
   const openFileByPath = useEditorStore((s) => s.openFileByPath);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
-  const requestRemoveWorkspace = useEditorStore(
-    (s) => s.requestRemoveWorkspace,
-  );
   const requestCreateEntry = useEditorStore((s) => s.requestCreateEntry);
-  const requestRenameEntry = useEditorStore((s) => s.requestRenameEntry);
-  const requestDeleteEntry = useEditorStore((s) => s.requestDeleteEntry);
-  const duplicateEntryInWorkspace = useEditorStore(
-    (s) => s.duplicateEntryInWorkspace,
-  );
-  const copyEntryToFolder = useEditorStore((s) => s.copyEntryToFolder);
-  const moveEntryToFolder = useEditorStore((s) => s.moveEntryToFolder);
-  const refreshWorkspaceTree = useEditorStore((s) => s.refreshWorkspaceTree);
   const clearRecentFiles = useEditorStore((s) => s.clearRecentFiles);
   const setRecentSortOrder = useEditorStore((s) => s.setRecentSortOrder);
   const setWorkspaceSortOrder = useEditorStore((s) => s.setWorkspaceSortOrder);
   const setActiveView = useEditorStore((s) => s.setActiveView);
-  const handleOpenPath = async (filePath: string) => {
+  const handleOpenPath = useCallback(async (filePath: string) => {
     setSelectedOther(null);
     try {
       await openFileByPath(filePath);
@@ -264,7 +246,7 @@ export const Sidebar = memo(function Sidebar() {
         type: 'error',
       });
     }
-  };
+  }, [openFileByPath, showToast]);
 
   const handleOpenFileDialog = async () => {
     try {
@@ -294,61 +276,6 @@ export const Sidebar = memo(function Sidebar() {
     }
   };
 
-  const handleDuplicateEntry = async (
-    entryPath: string,
-    workspaceRoot: string,
-  ) => {
-    try {
-      const copiedPath = await duplicateEntryInWorkspace(
-        entryPath,
-        workspaceRoot,
-      );
-      showToast({
-        body: `已复制为「${getFileNameFromPath(copiedPath)}」`,
-        uniqueID: 'ws-duplicated',
-      });
-    } catch (err) {
-      showToast({
-        body: `复制失败：${err instanceof Error ? err.message : String(err)}`,
-        type: 'error',
-      });
-    }
-  };
-
-  const handleCopyEntryTo = async (entryPath: string) => {
-    try {
-      const copiedPath = await copyEntryToFolder(entryPath);
-      if (copiedPath) {
-        showToast({
-          body: `已复制到 ${copiedPath}`,
-          uniqueID: 'ws-copied-to',
-        });
-      }
-    } catch (err) {
-      showToast({
-        body: `复制失败：${err instanceof Error ? err.message : String(err)}`,
-        type: 'error',
-      });
-    }
-  };
-
-  const handleMoveEntryTo = async (entryPath: string) => {
-    try {
-      const movedPath = await moveEntryToFolder(entryPath);
-      if (movedPath) {
-        showToast({
-          body: `已移动到 ${movedPath}`,
-          uniqueID: 'ws-moved-to',
-        });
-      }
-    } catch (err) {
-      showToast({
-        body: `移动失败：${err instanceof Error ? err.message : String(err)}`,
-        type: 'error',
-      });
-    }
-  };
-
   const sortedRecentFiles = useMemo(() => {
     if (recentSortOrder === 'recent') return recentFiles;
     const copy = [...recentFiles];
@@ -360,48 +287,8 @@ export const Sidebar = memo(function Sidebar() {
     return copy;
   }, [recentFiles, recentSortOrder]);
 
-  const workspaceTreeItems: TreeListItemData[] = useMemo(() => {
-    const activateAttachment = async (node: FileNode, root: string, reveal = false) => {
-      try {
-        if (reveal || !isAttachment(node.kind)) await revealItemInDir(node.path);
-        else await openWorkspaceAttachment(root, node.path);
-      } catch (err) {
-        showToast({ body: `无法打开「${node.name}」：${String(err)}`, type: 'error' });
-      }
-    };
-
-    const copyPath = async (path: string) => {
-      try {
-        await navigator.clipboard.writeText(path);
-        showToast({ body: '已复制路径', uniqueID: 'ws-copy-path' });
-      } catch {
-        showToast({ body: '无法写入剪贴板', type: 'error' });
-      }
-    };
-
-    const insertAttachment = (node: FileNode) => {
-      const { activeTabId, viewMode, tabs } = useEditorStore.getState();
-      const document = tabs.find((tab) => tab.id === activeTabId)?.filePath;
-      if (!document) {
-        showToast({ body: '请先保存当前文档，再插入相对路径。' });
-        return;
-      }
-      const url = attachmentUrl(document, node.path);
-      if (!url) {
-        showToast({ body: '文档与附件位于不同磁盘，无法生成相对路径。' });
-        return;
-      }
-      const target = getEditorActionTarget(activeTabId, viewMode);
-      const action = node.kind === 'image' ? 'image' : 'link';
-      try {
-        if (target?.run(action, { url, text: target.selectedText() || node.name })) return;
-      } catch (err) {
-        showToast({ body: `插入失败：${String(err)}`, type: 'error' });
-        return;
-      }
-      showToast({ body: '当前位置无法插入附件', type: 'error' });
-    };
-
+  const { workspaceTreeItems, menus } = useMemo(() => {
+    const menus = new Map<string, ContextMenuOption[]>();
     const selectedPath = showOtherFiles && selectedOther ? selectedOther : activeFilePath;
     const sortNodes = (nodes: FileNode[]): FileNode[] => {
       if (workspaceSortOrder === 'added') return nodes;
@@ -414,109 +301,45 @@ export const Sidebar = memo(function Sidebar() {
       });
     };
 
-    const renderNodeActions = (node: FileNode, workspaceRoot: string) => (
-      <HStack
-        className="mdkit-tree-row-actions"
-        gap={0.5}
-        vAlign="center"
-        onClick={(e) => e.stopPropagation()}>
-        <DropdownMenu
-          alignment="end"
-          renderTrigger={(triggerProps) => (
+    const rowActions = (id: string, node: FileNode, root: string, isRoot = false) => {
+      const items = fileMenuItems(node, root, isRoot ? 'root' : 'tree', handleOpenPath, showToast);
+      menus.set(id, items);
+      return (
+        <HStack
+          className="mdkit-tree-row-actions"
+          gap={0.5}
+          vAlign="center"
+          onClick={e => e.stopPropagation()}>
+          {isRoot && (
             <IconButton
-              {...triggerProps}
-              label={`${node.name} 更多操作`}
-              tooltip="更多操作"
+              label={`在 ${node.name} 中新建文件`}
+              tooltip="新建文件"
               variant="ghost"
               size="sm"
-              icon={<Icon icon={EllipsisVerticalSolidIcon} size="sm" />}
-            />
-          )}>
-          {isAttachment(node.kind) && (
-            <DropdownMenuItem
-              label="使用系统默认应用打开"
-              icon={ArrowTopRightOnSquareIcon}
-              onClick={() => void activateAttachment(node, workspaceRoot)}
+              icon={<Icon icon={DocumentPlusIcon} size="xsm" />}
+              onClick={() => requestCreateEntry({
+                kind: 'file', parentDir: root, workspaceRoot: root, parentName: node.name,
+              })}
             />
           )}
-          {isAttachment(node.kind) && (
-            <DropdownMenuItem
-              label={node.kind === 'image' ? '插入图片到当前文档' : '插入链接到当前文档'}
-              icon={node.kind === 'image' ? PhotoIcon : LinkIcon}
-              onClick={() => insertAttachment(node)}
-            />
-          )}
-          <DropdownMenuItem
-            label="在文件管理器中显示"
-            icon={FolderOpenIcon}
-            onClick={() => void activateAttachment(node, workspaceRoot, true)}
-          />
-          <DropdownMenuItem
-            label="复制相对路径"
-            icon={ClipboardIcon}
-            onClick={() => void copyPath(relativeFilePath(workspaceRoot, node.path) ?? node.path)}
-          />
-          <DropdownMenuItem
-            label="复制绝对路径"
-            icon={ClipboardIcon}
-            onClick={() => void copyPath(node.path)}
-          />
-          <Divider />
-          <DropdownMenuItem
-            label="重命名"
-            icon={PencilIcon}
-            onClick={() =>
-              requestRenameEntry({
-                path: node.path,
-                name: node.name,
-                isDir: node.kind === 'folder',
-                workspaceRoot,
-              })
-            }
-          />
-          <DropdownMenuItem
-            label="复制"
-            icon={DocumentDuplicateIcon}
-            onClick={() => void handleDuplicateEntry(node.path, workspaceRoot)}
-          />
-          <DropdownMenuItem
-            label="复制到"
-            icon={FolderArrowDownIcon}
-            onClick={() => void handleCopyEntryTo(node.path)}
-          />
-          <DropdownMenuItem
-            label="移动到"
-            icon={ArrowRightStartOnRectangleIcon}
-            onClick={() => void handleMoveEntryTo(node.path)}
-          />
-          <Divider />
-          <DropdownMenuItem
-            label="删除"
-            icon={TrashIcon}
-            variant="destructive"
-            onClick={() =>
-              requestDeleteEntry({
-                path: node.path,
-                name: node.name,
-                isDir: node.kind === 'folder',
-                workspaceRoot,
-              })
-            }
-          />
-        </DropdownMenu>
-      </HStack>
-    );
+          <FileMenuButton name={node.name} items={items} />
+        </HStack>
+      );
+    };
 
     const mapNodes = (
       nodes: FileNode[],
       workspaceRoot: string,
     ): TreeListItemData[] =>
       sortNodes(nodes).map((node): TreeListItemData => {
+        // The same path may appear in more than one nested workspace.
+        const id = JSON.stringify([workspaceRoot, node.path]);
+        const endContent = rowActions(id, node, workspaceRoot);
         if (node.kind === 'folder') {
           return {
-            id: node.path,
+            id,
             label: <Text maxLines={1}>{node.name}</Text>,
-            endContent: renderNodeActions(node, workspaceRoot),
+            endContent,
             isExpanded: false,
             startContent: !node.children?.tree.length ? <Icon icon={FolderIcon} size="xsm" /> : undefined,
             children: mapNodes(node.children?.tree ?? [], workspaceRoot),
@@ -524,16 +347,16 @@ export const Sidebar = memo(function Sidebar() {
         }
         const isDocument = node.kind === 'document';
         return {
-          id: node.path,
+          id,
           label: <Text maxLines={1} color={isDocument ? 'inherit' : 'secondary'}>{node.name}</Text>,
           startContent: <Icon icon={fileIcons[node.kind]} size="xsm" />,
-          endContent: renderNodeActions(node, workspaceRoot),
-          isSelected: selectedPath === node.path,
+          endContent,
+          isSelected: !!selectedPath && normalizeFsPath(selectedPath) === normalizeFsPath(node.path),
           onClick: (event) => {
             if (isDocument) return void handleOpenPath(node.path);
             setSelectedOther(node.path);
             // Keyboard activation produces a click with detail 0.
-            if (event.detail === 2 || event.detail === 0) void activateAttachment(node, workspaceRoot);
+            if (event.detail === 2 || event.detail === 0) void openAttachment(node, workspaceRoot, showToast);
           },
         };
       });
@@ -547,89 +370,21 @@ export const Sidebar = memo(function Sidebar() {
               : compareDisplayNames(b.name, a.name),
           );
 
-    return orderedWorkspaces.map((ws) => ({
-      id: `ws:${ws.path}`,
-      label: <Text maxLines={1}>{ws.name}</Text>,
-      description: ws.readError ? '无法读取目录' : ws.truncated ? '部分目录过深或无法读取' : undefined,
-      startContent: <Icon icon={FolderIcon} size="xsm" />,
-      isExpanded: false,
-      endContent: (
-        <HStack
-          className="mdkit-tree-row-actions"
-          gap={0.5}
-          vAlign="center"
-          onClick={(e) => e.stopPropagation()}>
-          <IconButton
-            label={`在 ${ws.name} 中新建文件`}
-            tooltip="新建文件"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={DocumentPlusIcon} size="xsm" />}
-            onClick={(e) => {
-              e.stopPropagation();
-              requestCreateEntry({
-                kind: 'file',
-                parentDir: ws.path,
-                workspaceRoot: ws.path,
-                parentName: ws.name,
-              });
-            }}
-          />
-          <DropdownMenu
-            alignment="end"
-            menuWidth={180}
-            renderTrigger={(triggerProps) => (
-              <IconButton
-                {...triggerProps}
-                label={`${ws.name} 更多操作`}
-                tooltip="更多操作"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={EllipsisVerticalSolidIcon} size="sm" />}
-              />
-            )}>
-            <DropdownMenuItem
-              label="新建目录"
-              icon={FolderPlusIcon}
-              onClick={() =>
-                requestCreateEntry({
-                  kind: 'folder',
-                  parentDir: ws.path,
-                  workspaceRoot: ws.path,
-                  parentName: ws.name,
-                })
-              }
-            />
-            <DropdownMenuItem
-              label="刷新目录"
-              icon={ArrowPathIcon}
-              onClick={() => void refreshWorkspaceTree(ws.path)}
-            />
-            <Divider />
-            <DropdownMenuItem
-              label="从工作空间移除"
-              icon={XMarkIcon}
-              variant="destructive"
-              onClick={() => requestRemoveWorkspace(ws.path)}
-            />
-          </DropdownMenu>
-        </HStack>
-      ),
-      children: ws.tree.length > 0 ? mapNodes(ws.tree, ws.path) : undefined,
-    }));
-  }, [
-    workspaces,
-    workspaceSortOrder,
-    activeFilePath,
-    selectedOther,
-    showOtherFiles,
-    showToast,
-    refreshWorkspaceTree,
-    requestCreateEntry,
-    requestRemoveWorkspace,
-    requestRenameEntry,
-    requestDeleteEntry,
-  ]);
+    const workspaceTreeItems: TreeListItemData[] = orderedWorkspaces.map(ws => {
+      const id = `ws:${ws.path}`;
+      return {
+        id,
+        label: <Text maxLines={1}>{ws.name}</Text>,
+        description: ws.readError ? '无法读取目录' : ws.truncated ? '部分目录过深或无法读取' : undefined,
+        startContent: <Icon icon={FolderIcon} size="xsm" />,
+        isExpanded: false,
+        endContent: rowActions(id, { name: ws.name, path: ws.path, kind: 'folder' }, ws.path, true),
+        children: ws.tree.length > 0 ? mapNodes(ws.tree, ws.path) : undefined,
+      };
+    });
+    return { workspaceTreeItems, menus };
+  }, [workspaces, workspaceSortOrder, activeFilePath, selectedOther, showOtherFiles,
+    showToast, handleOpenPath, requestCreateEntry]);
 
   const isSettings = activeView === 'settings';
   return (
@@ -661,93 +416,110 @@ export const Sidebar = memo(function Sidebar() {
 
           <Divider />
 
-          <SideNavSection title="最近" isHeaderHidden>
-            <SideNavItem
-              label="最近"
-              className="mdkit-nav-group-toggle"
-              collapsible={{ defaultIsCollapsed: false }}
-              actions={
-                <>
-                  <DropdownMenu
-                    alignment="end"
-                    menuWidth={180}
-                    renderTrigger={(triggerProps) => (
-                      <IconButton
-                        {...triggerProps}
-                        label="排序最近文档"
-                        tooltip="排序"
-                        variant="ghost"
-                        size="sm"
-                        icon={<Icon icon={ArrowsUpDownIcon} size="xsm" />}
+          {showRecentFiles && (
+            <SideNavSection title="最近" isHeaderHidden>
+              <SideNavItem
+                label="最近"
+                className="mdkit-nav-group-toggle"
+                collapsible={{ defaultIsCollapsed: false }}
+                actions={
+                  <>
+                    <DropdownMenu
+                      alignment="end"
+                      menuWidth={180}
+                      renderTrigger={(triggerProps) => (
+                        <IconButton
+                          {...triggerProps}
+                          label="排序最近文档"
+                          tooltip="排序"
+                          variant="ghost"
+                          size="sm"
+                          icon={<Icon icon={ArrowsUpDownIcon} size="xsm" />}
+                        />
+                      )}>
+                      <DropdownMenuItem
+                        label="最近打开优先"
+                        endContent={
+                          recentSortOrder === 'recent' ? (
+                            <Icon icon={CheckIcon} size="xsm" />
+                          ) : undefined
+                        }
+                        onClick={() => setRecentSortOrder('recent')}
                       />
-                    )}>
-                    <DropdownMenuItem
-                      label="最近打开优先"
-                      endContent={
-                        recentSortOrder === 'recent' ? (
-                          <Icon icon={CheckIcon} size="xsm" />
-                        ) : undefined
-                      }
-                      onClick={() => setRecentSortOrder('recent')}
-                    />
-                    <DropdownMenuItem
-                      label="名称 A → Z"
-                      endContent={
-                        recentSortOrder === 'name-asc' ? (
-                          <Icon icon={CheckIcon} size="xsm" />
-                        ) : undefined
-                      }
-                      onClick={() => setRecentSortOrder('name-asc')}
-                    />
-                    <DropdownMenuItem
-                      label="名称 Z → A"
-                      endContent={
-                        recentSortOrder === 'name-desc' ? (
-                          <Icon icon={CheckIcon} size="xsm" />
-                        ) : undefined
-                      }
-                      onClick={() => setRecentSortOrder('name-desc')}
-                    />
-                  </DropdownMenu>
-                  <IconButton
-                    label="清空最近文档"
-                    tooltip="清空最近记录"
-                    variant="ghost"
-                    size="sm"
-                    isDisabled={recentFiles.length === 0}
-                    icon={<Icon icon={TrashIcon} size="xsm" />}
-                    onClick={() => {
-                      clearRecentFiles();
-                      showToast({
-                        body: '已清空最近打开记录',
-                        uniqueID: 'clear-recent',
-                      });
-                    }}
-                  />
-                </>
-              }>
-              {sortedRecentFiles.length === 0 ? (
-                <VStack padding={2}>
-                  <Text type="supporting" color="secondary">
-                    暂无最近打开的文档
-                  </Text>
-                </VStack>
-              ) : (
-                <VStack gap={0.5} style={{ paddingTop: 'var(--spacing-1)' }}>
-                  {sortedRecentFiles.map((item) => (
-                    <SideNavItem
-                      key={item.path}
-                      label={item.name}
-                      icon={DocumentTextIcon}
+                      <DropdownMenuItem
+                        label="名称 A → Z"
+                        endContent={
+                          recentSortOrder === 'name-asc' ? (
+                            <Icon icon={CheckIcon} size="xsm" />
+                          ) : undefined
+                        }
+                        onClick={() => setRecentSortOrder('name-asc')}
+                      />
+                      <DropdownMenuItem
+                        label="名称 Z → A"
+                        endContent={
+                          recentSortOrder === 'name-desc' ? (
+                            <Icon icon={CheckIcon} size="xsm" />
+                          ) : undefined
+                        }
+                        onClick={() => setRecentSortOrder('name-desc')}
+                      />
+                    </DropdownMenu>
+                    <IconButton
+                      label="清空最近文档"
+                      tooltip="清空最近记录"
+                      variant="ghost"
                       size="sm"
-                      isSelected={activeFilePath === item.path}
-                      onClick={() => void handleOpenPath(item.path)}
+                      isDisabled={recentFiles.length === 0}
+                      icon={<Icon icon={TrashIcon} size="xsm" />}
+                      onClick={() => {
+                        clearRecentFiles();
+                        showToast({
+                          body: '已清空最近打开记录',
+                          uniqueID: 'clear-recent',
+                        });
+                      }}
                     />
-                  ))}
-                </VStack>
-              )}
-            </SideNavItem>
-          </SideNavSection>
+                  </>
+                }>
+                {sortedRecentFiles.length === 0 ? (
+                  <VStack padding={2}>
+                    <Text type="supporting" color="secondary">
+                      暂无最近打开的文档
+                    </Text>
+                  </VStack>
+                ) : (
+                  <VStack gap={0.5} style={{ paddingTop: 'var(--spacing-1)' }}>
+                    {sortedRecentFiles.map(item => {
+                      const root = workspaceForFile(workspaces, item.path)?.path ?? null;
+                      const items = fileMenuItems({ ...item, kind: 'document' }, root, 'recent', handleOpenPath, showToast);
+                      return (
+                        <ContextMenu
+                          key={item.path}
+                          label={`最近文档 ${item.name}`}
+                          size="sm"
+                          menuWidth="14rem"
+                          style={{ maxHeight: '80dvh' }}
+                          items={items}>
+                          <Tooltip content={item.path} placement="end" touchTrigger="none">
+                            <SideNavItem
+                              className="mdkit-recent-file"
+                              label={item.name}
+                              icon={DocumentTextIcon}
+                              size="sm"
+                              isSelected={!!activeFilePath && normalizeFsPath(activeFilePath) === normalizeFsPath(item.path)}
+                              onClick={() => void handleOpenPath(item.path)}
+                              actions={<FileMenuButton name={item.name} items={items} />}
+                            />
+                          </Tooltip>
+                        </ContextMenu>
+                      );
+                    })}
+                  </VStack>
+                )}
+              </SideNavItem>
+            </SideNavSection>
+          )}
 
           <SideNavSection title="工作空间" isHeaderHidden>
             <SideNavItem
@@ -831,11 +603,13 @@ export const Sidebar = memo(function Sidebar() {
                 </VStack>
               ) : (
                 <VStack style={{ paddingTop: 'var(--spacing-1)' }}>
-                  <TreeList
-                    items={workspaceTreeItems}
-                    density="compact"
-                    variant={showTreeGuides ? 'lineGuides' : 'noGuides'}
-                  />
+                  <RowContextMenu scope="tree" itemsFor={id => menus.get(id)}>
+                    <TreeList
+                      items={workspaceTreeItems}
+                      density="compact"
+                      variant={showTreeGuides ? 'lineGuides' : 'noGuides'}
+                    />
+                  </RowContextMenu>
                 </VStack>
               )}
             </SideNavItem>
