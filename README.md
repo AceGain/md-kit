@@ -133,6 +133,21 @@ pnpm tauri build
 pnpm build
 ```
 
+### 检查主题对比度
+
+`pnpm test` 会同时检查 Neutral 浅色和深色主题。正文对比度的项目目标为 7:1，辅助文字和语法高亮为 4.5:1，必要图标、控件边界和状态标记为 3:1。装饰线和可操作控件使用不同的颜色变量。
+
+修改主题或升级 Astryx、Milkdown、CodeMirror、Mermaid 后，运行 `pnpm test:contrast`。脚本启动独立的本地 Vite 服务和无头 Chrome，检查两种主题下的编辑器、设置、搜索和命令面板。可用 `CHROMIUM_PATH` 指定本机 Chrome 或 Edge 可执行文件。
+
+要留图比对，可在 PowerShell 中指定截图目录并运行测试。
+
+```powershell
+$env:CONTRAST_SCREENSHOTS = Join-Path $env:TEMP 'mdkit-contrast'
+pnpm test:contrast
+```
+
+浏览器测试会将无法自动判定的内容列为 `manual review`。复查时重点关注渐变、叠层、图表和细线图标。Windows 桌面端还需在不同壁纸下检查 Mica 标题栏，覆盖窗口获得和失去焦点的状态。
+
 ### 构建自动更新包
 
 普通 `pnpm tauri build` 无需更新私钥。发布自动更新时使用 `pnpm build:updater`，它会加载 `src-tauri/tauri.updater.conf.json`，为安装包生成同名的 `.sig` 文件。更新签名与操作系统的代码签名相互独立。
