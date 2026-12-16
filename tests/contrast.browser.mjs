@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { contrast } from './contrast.mjs';
+import { checkMermaidRaces } from './mermaidRaces.mjs';
+import { checkDiagramThemes } from './mermaidScreenshots.mjs';
 
 const require = createRequire(import.meta.url);
 const shots = process.env.CONTRAST_SCREENSHOTS;
@@ -160,17 +162,7 @@ async function run(browser, url, mode) {
   }, fixture);
   await check(page, '.milkdown .bullet svg', 'fill', 3);
   await check(page, '.milkdown blockquote', 'backgroundColor', 3, '::before');
-  const diagram = page.locator('.mdkit-mermaid-preview > svg').first();
-  await diagram.waitFor();
-  const before = await diagram.screenshot();
-  for (const colorMode of [mode === 'dark' ? 'light' : 'dark', mode]) {
-    const id = await diagram.getAttribute('id');
-    await page.evaluate(colorMode => window.editor().updateSettings({ colorMode }), colorMode);
-    await page.waitForFunction(id => document.querySelector('.mdkit-mermaid-preview > svg')?.id !== id, id);
-    await check(page, '.mdkit-mermaid-preview .nodeLabel p');
-    await check(page, '.mdkit-mermaid-preview .flowchart-link', 'stroke', 3);
-  }
-  assert.ok(before.equals(await diagram.screenshot()), 'Diagram changed after restoring the original theme');
+  await checkDiagramThemes(page, mode, check, shots);
   for (const view of ['wysiwyg', 'split', 'source']) {
     await page.evaluate(view => window.editor().setViewMode(view), view);
     if (view !== 'source') {
@@ -235,7 +227,9 @@ try {
   browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: 'chrome' });
-  for (const mode of ['light', 'dark']) await run(browser, server.resolvedUrls.local[0], mode);
+  const url = server.resolvedUrls.local[0];
+  await checkMermaidRaces(browser, url);
+  for (const mode of ['light', 'dark']) await run(browser, url, mode);
   assert.equal(failures.size, 0, [...failures].join('\n'));
   console.log(checks, 'contrast checks passed');
 } finally {
