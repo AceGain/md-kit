@@ -1,4 +1,6 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Kbd } from '@astryxdesign/core/Kbd';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Section } from '@astryxdesign/core/Section';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -8,7 +10,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Divider } from '@astryxdesign/core/Divider';
-import { CommandPalette } from '@astryxdesign/core/CommandPalette';
+import { CommandPalette, CommandPaletteFooter, CommandPaletteInput } from '@astryxdesign/core/CommandPalette';
 import { createStaticSource } from '@astryxdesign/core/Typeahead';
 import { useToast } from '@astryxdesign/core/Toast';
 import {
@@ -17,7 +19,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { flushEditors, selectTabLabels, useEditorStore } from '../store/useEditorStore';
 import { normalizeFsPath } from '../lib/workspaceFiles';
-import { withShortcut } from '../lib/shortcuts';
+import { readShortcut, withShortcut } from '../lib/shortcuts';
 
 interface SearchDialogProps {
   isDark: boolean;
@@ -42,6 +44,7 @@ export const SearchDialog = memo(function SearchDialog({
 
   const isCommandPaletteOpen = useEditorStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
+  const paletteInput = useRef<HTMLInputElement>(null);
 
   const tabs = useEditorStore(selectTabLabels);
   const inEditor = useEditorStore(s => s.activeView === 'editor' && !!s.activeTabId);
@@ -75,7 +78,6 @@ export const SearchDialog = memo(function SearchDialog({
       { id: 'cmd:open-folder', label: withShortcut('打开工作区文件夹…', shortcuts.openFolder), auxiliaryData: { group: '命令' } },
       { id: 'cmd:save', label: withShortcut('保存当前文档', shortcuts.save), auxiliaryData: { group: '命令' } },
       { id: 'cmd:save-as', label: withShortcut('另存为…', shortcuts.saveAs), auxiliaryData: { group: '命令' } },
-      { id: 'cmd:search', label: withShortcut('在工作区中全文搜索', shortcuts.search), auxiliaryData: { group: '命令' } },
       {
         id: 'cmd:mode-wysiwyg',
         label: '切换为所见即所得预览模式',
@@ -161,8 +163,7 @@ export const SearchDialog = memo(function SearchDialog({
       void saveActiveFile(id === 'cmd:save-as').catch((err) =>
         showToast({ type: 'error', body: '保存失败，' + String(err) }),
       );
-    } else if (id === 'cmd:search') setSearchOpen(true);
-    else if (id === 'cmd:mode-wysiwyg') setViewMode('wysiwyg');
+    } else if (id === 'cmd:mode-wysiwyg') setViewMode('wysiwyg');
     else if (id === 'cmd:mode-split') setViewMode('split');
     else if (id === 'cmd:mode-source') setViewMode('source');
     else if (id === 'cmd:toggle-outline') onToggleOutline();
@@ -184,6 +185,13 @@ export const SearchDialog = memo(function SearchDialog({
         }),
       );
     }
+  };
+
+  const openFullTextSearch = () => {
+    const query = paletteInput.current?.value.trim() ?? '';
+    setCommandPaletteOpen(false);
+    setSearchOpen(true);
+    setSearchQuery(query);
   };
 
   const handleHitClick = async (hitPath: string, line: number) => {
@@ -229,6 +237,8 @@ export const SearchDialog = memo(function SearchDialog({
             <TextInput
               label="搜索关键字"
               isLabelHidden
+              hasAutoFocus
+              hasClear
               width="100%"
               startIcon={MagnifyingGlassIcon}
               placeholder="输入关键字搜索 Markdown 内容…"
@@ -239,7 +249,7 @@ export const SearchDialog = memo(function SearchDialog({
               <Text type="supporting" color="secondary">
                 {workspaces.length > 0
                   ? `范围：${workspaces.map(w => w.name).join('、')}${workspaces.some(w => w.truncated) ? '（部分目录过深或无法读取）' : ''}`
-                  : '提示：打开本地文件夹可对整个目录执行 Rust 全文检索'}
+                  : '打开工作区文件夹后，可搜索整个目录中的文档。'}
               </Text>
               {searchQuery.trim() && (
                 <Badge
@@ -280,8 +290,41 @@ export const SearchDialog = memo(function SearchDialog({
         isOpen={isCommandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
         searchSource={searchSource}
-        label="命令面板与文档快速跳转"
-        emptySearchText="没有匹配的命令或文档"
+        label="命令与搜索"
+        input={
+          <CommandPaletteInput
+            ref={paletteInput}
+            label="搜索命令或文档"
+            placeholder="搜索命令、文档或正文…"
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              const input = event.currentTarget;
+              // Let the palette handle Enter whenever its result list is open.
+              const searchOnEnter = event.key === 'Enter' && input.value.trim() &&
+                input.getAttribute('aria-expanded') === 'false';
+              if (!searchOnEnter && readShortcut(event.nativeEvent) !== settings.shortcuts.search) return;
+              event.preventDefault();
+              openFullTextSearch();
+            }}
+            endContent={
+              <Button
+                label="全文搜索"
+                variant="ghost"
+                size="sm"
+                endContent={settings.shortcuts.search ? <Kbd keys={settings.shortcuts.search} /> : undefined}
+                onClick={openFullTextSearch}
+              />
+            }
+          />
+        }
+        footer={
+          <CommandPaletteFooter>
+            <HStack gap={1} vAlign="center"><Kbd keys="up" /><Kbd keys="down" />选择</HStack>
+            <HStack gap={1} vAlign="center"><Kbd keys="enter" />确认</HStack>
+            <HStack gap={1} vAlign="center"><Kbd keys="escape" />关闭</HStack>
+          </CommandPaletteFooter>
+        }
+        emptySearchText="没有匹配的命令或文档，按 Enter 全文搜索"
         emptyBootstrapText="输入命令或文件名"
         onValueChange={handleCommandSelect}
       />

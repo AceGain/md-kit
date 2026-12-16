@@ -253,7 +253,6 @@ export const Sidebar = memo(function Sidebar() {
   const clearRecentFiles = useEditorStore((s) => s.clearRecentFiles);
   const setRecentSortOrder = useEditorStore((s) => s.setRecentSortOrder);
   const setWorkspaceSortOrder = useEditorStore((s) => s.setWorkspaceSortOrder);
-  const setSearchOpen = useEditorStore((s) => s.setSearchOpen);
   const setActiveView = useEditorStore((s) => s.setActiveView);
   const handleOpenPath = async (filePath: string) => {
     setSelectedOther(null);
@@ -657,11 +656,6 @@ export const Sidebar = memo(function Sidebar() {
               label="打开"
               icon={FolderOpenIcon}
               onClick={() => void handleOpenFileDialog()}
-            />
-            <SideNavItem
-              label="搜索"
-              icon={MagnifyingGlassIcon}
-              onClick={() => setSearchOpen(true)}
             />
           </SideNavSection>
 
