@@ -225,6 +225,7 @@ body,
 .mdkit-titlebar-search,
 .mdkit-titlebar-search-icon {
   flex: 1 1 0%;
+  max-width: 14rem;
   margin-inline-start: calc(var(--mdkit-sidebar-collapse) * var(--menu-slot));
 }
 

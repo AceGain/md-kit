@@ -106,21 +106,22 @@ export const TitleBar = memo(function TitleBar({
       setSearchFit(null);
       return;
     }
-    // Measure the full button before stretching it to fill the sidebar.
+    // Measure the full button before fitting it within the sidebar and search width cap.
     // Keep these widths while resizing so hiding the keys cannot change the threshold.
     const sidebar = document.getElementById('mdkit-sidebar');
     const start = startRef.current;
     const search = searchRef.current;
     if (!sidebar || !start || !search) return;
     const keys = shortcutRef.current;
-    const gap = parseFloat(getComputedStyle(search).columnGap);
+    const searchStyle = getComputedStyle(search);
+    const gap = parseFloat(searchStyle.columnGap);
     const shortcutWidth = keys ? keys.getBoundingClientRect().width + gap : 0;
     const labelWidth = search.getBoundingClientRect().width - shortcutWidth;
     const measure = () => {
       // The sidebar slides offscreen at full width. Its right edge moves during the transition.
-      const left = search.getBoundingClientRect().left - parseFloat(getComputedStyle(search).marginInlineStart);
+      const left = search.getBoundingClientRect().left - parseFloat(searchStyle.marginInlineStart);
       const available = sidebar.getBoundingClientRect().width - (left - start.getBoundingClientRect().left);
-      const layout = fitTitleSearch(available, labelWidth, shortcutWidth);
+      const layout = fitTitleSearch(Math.min(available, parseFloat(searchStyle.maxWidth)), labelWidth, shortcutWidth);
       setSearchFit(prev => prev?.shortcut === shortcut && prev.layout === layout ? prev : { shortcut, layout });
     };
     measure();
@@ -227,7 +228,7 @@ export const TitleBar = memo(function TitleBar({
             label="命令 / 搜索"
             isIconOnly={isSidebarCollapsed}
             className={isSidebarCollapsed ? 'mdkit-titlebar-search-icon' : 'mdkit-titlebar-search'}
-            style={!isSidebarCollapsed && !searchLayout ? { flex: 'none', maxWidth: 'none' } : undefined}
+            style={!isSidebarCollapsed && !searchLayout ? { flex: 'none', minWidth: 'max-content' } : undefined}
             endContent={!isSidebarCollapsed && (!searchLayout || searchLayout === 'full') && shortcut
               ? <Kbd ref={shortcutRef} keys={shortcut} /> : undefined}
             tooltip={withShortcut('命令 / 搜索', shortcut)}
