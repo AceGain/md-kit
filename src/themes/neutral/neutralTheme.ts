@@ -401,7 +401,7 @@ export const neutralTheme = defineTheme({
 
     switch: {
       base: {
-        '--color-background-gray': 'var(--color-border-emphasized)',
+        '--color-background-gray': 'var(--color-border-control)',
       },
     },
 

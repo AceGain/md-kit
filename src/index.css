@@ -1037,8 +1037,52 @@ body,
   background: var(--color-accent);
 }
 
-.mdkit-milkdown-host .milkdown-block-handle {
+/* Scope Crepe's shared outline token to the actual controls. In particular,
+   keep the table grid and menu separators independent of their icons. */
+.mdkit-milkdown-host :is(
+  .milkdown-block-handle, .milkdown-table-block .handle,
+  .milkdown-slash-menu .menu-group li, .milkdown-link-edit, .milkdown-link-preview,
+  .milkdown-image-block, .milkdown-image-inline, .milkdown-code-block .tools,
+  .milkdown-list-item-block .label-wrapper
+) {
   --crepe-color-outline: var(--color-icon-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label.ordered,
+.mdkit-milkdown-host .milkdown .crepe-placeholder::before,
+.mdkit-milkdown-host .milkdown .milkdown-slash-menu .menu-group h6,
+.mdkit-milkdown-host .milkdown .milkdown-code-block .preview-panel .preview-label,
+.mdkit-milkdown-host .milkdown .link-importer .placeholder .text,
+.mdkit-milkdown-host .milkdown input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror blockquote:not(.mdkit-mermaid-preview *)::before {
+  background-color: var(--color-border-control);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror hr:not(.mdkit-mermaid-preview *, .ProseMirror-selectednode) {
+  background-color: var(--color-border-emphasized);
+}
+
+.mdkit-milkdown-host .milkdown-table-block table.children :is(th, td) {
+  border-color: var(--color-border-emphasized);
+}
+
+.mdkit-milkdown-host .milkdown-table-block .selectedCell::after {
+  opacity: 1;
+  background-color: color-mix(in srgb, var(--color-info) 12%, transparent);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-text-info);
+}
+
+.mdkit-milkdown-host .milkdown .image-wrapper .operation > .operation-item {
+  opacity: 1;
+}
+
+.mdkit-milkdown-host .milkdown :is(button, input, a, [tabindex='0']):focus-visible:not([contenteditable]) {
+  outline: var(--spacing-0-5) solid var(--color-text-info);
+  outline-offset: var(--border-width);
 }
 
 /* Fit both block controls, their gap and the Crepe offset in the left inset. */
@@ -1071,7 +1115,7 @@ body,
 }
 
 .mdkit-property-row:focus-visible {
-  outline: var(--spacing-0-5) solid var(--color-border-emphasized);
+  outline: var(--spacing-0-5) solid var(--color-text-info);
 }
 
 .mdkit-property-row:is(:hover, :focus-visible) {

@@ -432,7 +432,7 @@ export const neutralTheme = {
     },
     "switch": {
       "base": {
-        "--color-background-gray": "var(--color-border-emphasized)"
+        "--color-background-gray": "var(--color-border-control)"
       }
     },
     "progress-bar": {

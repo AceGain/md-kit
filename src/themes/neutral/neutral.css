@@ -536,7 +536,7 @@
   }
 
   .astryx-switch {
-    --color-background-gray: var(--color-border-emphasized);
+    --color-background-gray: var(--color-border-control);
   }
 
   .astryx-progress-bar {
