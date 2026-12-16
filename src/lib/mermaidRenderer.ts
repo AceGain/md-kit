@@ -62,15 +62,16 @@ export function fitJourneyLabels(svg: Element) {
 export async function renderMermaidDiagram(
   source: string,
   isDark: boolean,
-): Promise<{ html: string; afterMount?: () => void }> {
+): Promise<{ html: string; id?: string; afterMount?: () => void }> {
   const id = `mdkit-mermaid-${++renderCounter}`;
   try {
     const { default: mermaid } = await import('mermaid');
     ensureMermaidInitialized(mermaid, isDark);
     const { svg, diagramType } = await mermaid.render(id, source.trim());
     const html = `<div class="mdkit-mermaid-preview">${svg}</div>`;
-    if (diagramType !== 'journey') return { html };
+    if (diagramType !== 'journey') return { html, id };
     return {
+      id,
       html,
       afterMount() {
         const diagram = document.getElementById(id);

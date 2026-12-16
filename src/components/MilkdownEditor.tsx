@@ -307,6 +307,30 @@ function createSession(
     if (attached) props.onLayoutUpdated?.();
   };
 
+  // Crepe refreshes previews on text/language edits only. Key callbacks by the
+  // mounted SVG so deleted blocks don't retain their Vue view or source.
+  const diagrams = new WeakMap<Element, () => void>();
+  async function renderDiagram(content: string, apply: (html: string) => void, previous?: Element) {
+    const dark = props.isDark;
+    const { id, html, afterMount } = await renderMermaidDiagram(content, dark);
+    if (previous && !root.contains(previous)) return;
+    if (dark !== props.isDark) {
+      void renderDiagram(content, apply, previous);
+      return;
+    }
+    apply(html);
+    requestAnimationFrame(() => {
+      const svg = id && root.querySelector('#' + id);
+      if (svg) {
+        const refresh = () => void renderDiagram(content, apply, svg);
+        diagrams.set(svg, refresh);
+        if (dark !== props.isDark) return refresh();
+      }
+      afterMount?.();
+      layout();
+    });
+  }
+
   const upload = async (file: File) => {
     try {
       return await saveUploadedImage(props.filePath, file, useEditorStore.getState().settings.defaultAssetsDir);
@@ -382,15 +406,7 @@ function createSession(
             if (!content.trim()) {
               return '<p class="mdkit-mermaid-empty">输入 Mermaid 语法以实时预览图表</p>';
             }
-            void renderMermaidDiagram(content, props.isDark).then(
-              ({ html, afterMount }) => {
-                applyPreview(html);
-                requestAnimationFrame(() => {
-                  afterMount?.();
-                  layout();
-                });
-              },
-            );
+            void renderDiagram(content, applyPreview);
             return undefined;
           }
           return null;
@@ -472,7 +488,10 @@ function createSession(
     const themeChanged = props.isDark !== next.isDark;
     props = next;
     if (!ready) return;
-    if (themeChanged) crepe.editor.action(setCodeMirrorTheme(props.isDark ? oneDarkTheme : []));
+    if (themeChanged) {
+      crepe.editor.action(setCodeMirrorTheme(props.isDark ? oneDarkTheme : []));
+      root.querySelectorAll('.mdkit-mermaid-preview > svg').forEach(svg => diagrams.get(svg)?.());
+    }
     const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
     view.dom.spellcheck = props.spellCheck;
     if (body === next.bodyMarkdown || pending) return;
