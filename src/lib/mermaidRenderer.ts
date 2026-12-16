@@ -6,13 +6,13 @@ let renderCounter = 0;
 function ensureMermaidInitialized(mermaid: typeof Mermaid, isDark: boolean) {
   const nextTheme = isDark ? 'dark' : 'default';
   if (currentTheme === nextTheme) return;
-  currentTheme = nextTheme;
   mermaid.initialize({
     startOnLoad: false,
     theme: nextTheme,
     securityLevel: 'loose',
     fontFamily: 'inherit',
   });
+  currentTheme = nextTheme;
 }
 
 function escapeHtml(text: string): string {
@@ -59,19 +59,34 @@ export function fitJourneyLabels(svg: Element) {
   for (const { label, min } of shrink) label.style.fontSize = `${min}%`;
 }
 
-export async function renderMermaidDiagram(
+// Mermaid queues render() internally, but initialize() changes global state
+// immediately. Serialize both across all blocks and editor sessions.
+let renderTail = Promise.resolve();
+
+export function renderMermaidDiagram(
   source: string,
   isDark: boolean,
-): Promise<{ html: string; id?: string; afterMount?: () => void }> {
+  current: () => boolean,
+) {
+  const result = renderTail.then(() => current() ? render(source, isDark, current) : undefined);
+  renderTail = result.then(() => {}, () => {});
+  return result;
+}
+
+async function render(
+  source: string,
+  isDark: boolean,
+  current: () => boolean,
+): Promise<{ html: string; afterMount?: () => void } | undefined> {
   const id = `mdkit-mermaid-${++renderCounter}`;
   try {
     const { default: mermaid } = await import('mermaid');
+    if (!current()) return;
     ensureMermaidInitialized(mermaid, isDark);
     const { svg, diagramType } = await mermaid.render(id, source.trim());
     const html = `<div class="mdkit-mermaid-preview">${svg}</div>`;
-    if (diagramType !== 'journey') return { html, id };
+    if (diagramType !== 'journey') return { html };
     return {
-      id,
       html,
       afterMount() {
         const diagram = document.getElementById(id);

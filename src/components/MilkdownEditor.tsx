@@ -28,7 +28,7 @@ import { languages } from '@codemirror/language-data';
 import { oneDarkTheme } from '@codemirror/theme-one-dark';
 import { editorHighlight } from '../themes/neutral/editorHighlight';
 import { configureMarkdownExtensions } from '../lib/markdownExtensions';
-import { renderMermaidDiagram } from '../lib/mermaidRenderer';
+import { createMermaidPreviews } from '../lib/mermaidPreviews';
 import {
   openExternalLink,
   resolveImageUrl,
@@ -307,29 +307,7 @@ function createSession(
     if (attached) props.onLayoutUpdated?.();
   };
 
-  // Crepe refreshes previews on text/language edits only. Key callbacks by the
-  // mounted SVG so deleted blocks don't retain their Vue view or source.
-  const diagrams = new WeakMap<Element, () => void>();
-  async function renderDiagram(content: string, apply: (html: string) => void, previous?: Element) {
-    const dark = props.isDark;
-    const { id, html, afterMount } = await renderMermaidDiagram(content, dark);
-    if (previous && !root.contains(previous)) return;
-    if (dark !== props.isDark) {
-      void renderDiagram(content, apply, previous);
-      return;
-    }
-    apply(html);
-    requestAnimationFrame(() => {
-      const svg = id && root.querySelector('#' + id);
-      if (svg) {
-        const refresh = () => void renderDiagram(content, apply, svg);
-        diagrams.set(svg, refresh);
-        if (dark !== props.isDark) return refresh();
-      }
-      afterMount?.();
-      layout();
-    });
-  }
+  const diagrams = extensions.mermaid ? createMermaidPreviews(layout) : undefined;
 
   const upload = async (file: File) => {
     try {
@@ -392,7 +370,7 @@ function createSession(
       [Crepe.Feature.CodeMirror]: {
         languages: extensions.codeHighlight ? languages : [],
         theme: props.isDark ? oneDarkTheme : [],
-        extensions: [editorHighlight],
+        extensions: diagrams ? [editorHighlight, diagrams.lifetime] : [editorHighlight],
         copyText: '复制',
         onCopy: confirmCodeCopy,
         searchPlaceholder: '搜索编程语言…',
@@ -401,16 +379,6 @@ function createSession(
         previewLoading: '正在渲染预览…',
         previewOnlyByDefault: true,
         previewToggleText: (previewOnly) => (previewOnly ? '编辑源码' : '隐藏源码'),
-        renderPreview: (language, content, applyPreview) => {
-          if (extensions.mermaid && language.toLowerCase() === 'mermaid') {
-            if (!content.trim()) {
-              return '<p class="mdkit-mermaid-empty">输入 Mermaid 语法以实时预览图表</p>';
-            }
-            void renderDiagram(content, applyPreview);
-            return undefined;
-          }
-          return null;
-        },
       },
       [Crepe.Feature.ImageBlock]: {
         proxyDomURL: (url) => resolveImageUrl(props.filePath, url),
@@ -487,10 +455,10 @@ function createSession(
   function sync(next: MilkdownEditorProps) {
     const themeChanged = props.isDark !== next.isDark;
     props = next;
+    if (attached) diagrams?.setTheme(props.isDark);
     if (!ready) return;
     if (themeChanged) {
       crepe.editor.action(setCodeMirrorTheme(props.isDark ? oneDarkTheme : []));
-      root.querySelectorAll('.mdkit-mermaid-preview > svg').forEach(svg => diagrams.get(svg)?.());
     }
     const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
     view.dom.spellcheck = props.spellCheck;
@@ -510,6 +478,7 @@ function createSession(
   }
 
   const created = (async () => {
+    if (diagrams) crepe.editor.use(diagrams.plugin);
     crepe.editor.config(ctx => ctx.update(trailingConfig.key, config => ({
       ...config,
       getNode(state) {
@@ -546,9 +515,10 @@ function createSession(
     requestAnimationFrame(layout);
   })();
 
-  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void) {
+  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void, dark: boolean) {
     attached = true;
     host.appendChild(root);
+    diagrams?.setTheme(dark);
     let disposed = false;
     let disconnectHints: (() => void) | undefined;
     let stopWritingSpace: (() => void) | undefined;
@@ -694,6 +664,7 @@ function createSession(
       unregister();
       flush();
       attached = false;
+      diagrams?.setTheme(undefined);
       scrollTop = scroller?.scrollTop ?? 0;
       root.remove();
       window.clearTimeout(cursorTimer);
@@ -741,7 +712,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       session = createSession(props, showToast, extensions);
       sessions.set(props.docKey, session);
     }
-    return session.attach(host.current!, setHints);
+    return session.attach(host.current!, setHints, props.isDark);
   }, [props.docKey, showToast, extensions]);
 
   useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props]);
