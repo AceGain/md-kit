@@ -1058,6 +1058,40 @@ body,
   opacity: 1;
 }
 
+.mdkit-milkdown-host .milkdown-list-item-block .label:is(.checked, .unchecked) {
+  display: grid;
+  place-items: center;
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label:is(.checked, .unchecked) > svg {
+  box-sizing: border-box;
+  inline-size: var(--spacing-4);
+  block-size: var(--spacing-4);
+  border-radius: var(--radius-page);
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label.unchecked > svg {
+  border: var(--spacing-0-5) solid var(--color-icon-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label.checked > svg {
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+@media (forced-colors: active) {
+  .mdkit-milkdown-host .milkdown-list-item-block .label.checked > svg {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label:is(.checked, .unchecked):not(.readonly):hover {
+  background-color: var(--color-overlay-hover);
+  border-radius: var(--radius-inner);
+}
+
 .mdkit-milkdown-host .milkdown .ProseMirror blockquote:not(.mdkit-mermaid-preview *)::before {
   background-color: var(--color-border-control);
 }

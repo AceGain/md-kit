@@ -334,6 +334,14 @@ function createSession(
       [Crepe.Feature.Latex]: extensions.math,
     },
     featureConfigs: {
+      [Crepe.Feature.ListItem]: {
+        // CSS paints the box on device pixels. Only the tick needs antialiasing.
+        checkBoxUncheckedIcon: '<svg aria-hidden="true" viewBox="0 0 16 16"></svg>',
+        checkBoxCheckedIcon: `<svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M3.5 8 6.5 11 12.5 5" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`,
+      },
       [Crepe.Feature.Toolbar]: {
         boldLabel: '加粗',
         italicLabel: '斜体',
