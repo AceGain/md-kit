@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { contrast } from './contrast.mjs';
 import { checkMermaidRaces } from './mermaidRaces.mjs';
 import { checkDiagramThemes } from './mermaidScreenshots.mjs';
+import { checkNavigation } from './navigation.browser.mjs';
 
 const require = createRequire(import.meta.url);
 const shots = process.env.CONTRAST_SCREENSHOTS;
@@ -228,6 +229,7 @@ try {
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: 'chrome' });
   const url = server.resolvedUrls.local[0];
+  await checkNavigation(browser, url, check);
   await checkMermaidRaces(browser, url);
   for (const mode of ['light', 'dark']) await run(browser, url, mode);
   assert.equal(failures.size, 0, [...failures].join('\n'));
