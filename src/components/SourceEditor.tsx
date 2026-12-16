@@ -34,12 +34,8 @@ import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { Strikethrough } from '@lezer/markdown';
 import { languages } from '@codemirror/language-data';
-import {
-  defaultHighlightStyle,
-  syntaxHighlighting,
-  syntaxTree,
-} from '@codemirror/language';
-import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
+import { syntaxTree } from '@codemirror/language';
+import { editorHighlight } from '../themes/neutral/editorHighlight';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { restoredPosition, trackPosition } from '../store/updateSession';
 import type { CursorInfo } from '../types/editor';
@@ -227,9 +223,7 @@ function buildLineNumbersExtension(show: boolean) {
 }
 
 function buildThemeExtension(isDark: boolean) {
-  return isDark
-    ? [darkSurfaceTheme, syntaxHighlighting(oneDarkHighlightStyle)]
-    : [lightSurfaceTheme, syntaxHighlighting(defaultHighlightStyle)];
+  return [isDark ? darkSurfaceTheme : lightSurfaceTheme, editorHighlight];
 }
 
 export const SourceEditor = memo(function SourceEditor({

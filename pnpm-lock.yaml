@@ -41,6 +41,9 @@ importers:
       '@heroicons/react':
         specifier: ^2.2.0
         version: 2.2.0(react@19.3.1)
+      '@lezer/highlight':
+        specifier: 1.2.5
+        version: 1.2.5
       '@lezer/markdown':
         specifier: 1.8.3
         version: 1.8.3

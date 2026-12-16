@@ -25,7 +25,8 @@ import { changedBlocks, patchPreviewBlock, replaceSourceBlock } from '../lib/pre
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { restoredPosition, trackPosition } from '../store/updateSession';
 import { languages } from '@codemirror/language-data';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { oneDarkTheme } from '@codemirror/theme-one-dark';
+import { editorHighlight } from '../themes/neutral/editorHighlight';
 import { configureMarkdownExtensions } from '../lib/markdownExtensions';
 import { renderMermaidDiagram } from '../lib/mermaidRenderer';
 import {
@@ -335,7 +336,8 @@ function createSession(
       },
       [Crepe.Feature.CodeMirror]: {
         languages: extensions.codeHighlight ? languages : [],
-        theme: props.isDark ? oneDark : [],
+        theme: props.isDark ? oneDarkTheme : [],
+        extensions: [editorHighlight],
         copyText: '复制',
         searchPlaceholder: '搜索编程语言…',
         noResultText: '未找到语言',
@@ -438,7 +440,7 @@ function createSession(
     const themeChanged = props.isDark !== next.isDark;
     props = next;
     if (!ready) return;
-    if (themeChanged) crepe.editor.action(setCodeMirrorTheme(props.isDark ? oneDark : []));
+    if (themeChanged) crepe.editor.action(setCodeMirrorTheme(props.isDark ? oneDarkTheme : []));
     const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
     view.dom.spellcheck = props.spellCheck;
     if (body === next.bodyMarkdown || pending) return;
