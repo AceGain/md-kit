@@ -200,12 +200,17 @@ fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
 }
 
 #[tauri::command]
-fn delete_entry(path: String) -> Result<(), String> {
+fn delete_entry(path: String, is_dir: bool) -> Result<(), String> {
     let target = Path::new(&path);
     if !target.exists() {
         return Err("目标文件或目录不存在".to_string());
     }
-    if target.is_dir() {
+    // A recent document's old path may now refer to a directory. Never
+    // upgrade a confirmed file deletion to a recursive directory deletion.
+    if target.is_dir() != is_dir {
+        return Err("目标类型已变化，请重新确认文件或目录".to_string());
+    }
+    if is_dir {
         fs::remove_dir_all(target).map_err(|e| format!("删除目录失败：{e}"))
     } else {
         fs::remove_file(target).map_err(|e| format!("删除文件失败：{e}"))
@@ -440,6 +445,20 @@ mod tests {
         write: impl FnOnce(&mut fs::File) -> io::Result<()>,
     ) -> io::Result<()> {
         document_save::save_document(path, expected, b"", |f, _| write(f)).map(|_| ())
+    }
+
+    #[test]
+    fn deleting_a_recent_file_never_deletes_a_replacement_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.md");
+        fs::create_dir(&path).unwrap();
+        let child = path.join("keep.md");
+        fs::write(&child, "keep").unwrap();
+        assert!(delete_entry(path.to_string_lossy().into_owned(), false).is_err());
+        assert_eq!(fs::read_to_string(&child).unwrap(), "keep");
+        delete_entry(child.to_string_lossy().into_owned(), false).unwrap();
+        delete_entry(path.to_string_lossy().into_owned(), true).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

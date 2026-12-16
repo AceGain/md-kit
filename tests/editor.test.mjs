@@ -398,7 +398,7 @@ test('directory delete checks inactive unsaved tabs, pending saves and unrelated
   const id = current().id;
   await state().openFileByPath('C:/notes2/b.md');
   edit('other');
-  const remove = () => state().deleteEntryInWorkspace('c:\\NOTES', 'C:/');
+  const remove = () => state().deleteEntryInWorkspace('c:\\NOTES', 'C:/', true);
   await assert.rejects(remove(), /未保存/);
   const pending = state().saveTabById(id);
   await assert.rejects(remove(), /正在保存/);
@@ -414,7 +414,7 @@ test('an edit arriving during a native delete survives as an unsaved draft', asy
   const gate = Promise.withResolvers();
   mockIPC(cmd => cmd === 'read_text_file' ? 'base' : gate.promise);
   await state().openFileByPath('C:/notes/a.md');
-  const pending = state().deleteEntryInWorkspace('C:/notes', 'C:/');
+  const pending = state().deleteEntryInWorkspace('C:/notes', 'C:/', true);
   edit('late input');
   await assert.rejects(state().saveActiveFile(), /正在删除/);
   gate.resolve();
@@ -437,7 +437,7 @@ test('Save As reserves its destination against simultaneous directory deletion',
   const pending = state().saveActiveFile(true);
   await started.promise;
   try {
-    await assert.rejects(state().deleteEntryInWorkspace('C:/target', 'C:/'), /正在保存/);
+    await assert.rejects(state().deleteEntryInWorkspace('C:/target', 'C:/', true), /正在保存/);
   } finally {
     gate.resolve();
     await pending;

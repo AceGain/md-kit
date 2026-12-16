@@ -145,11 +145,11 @@ export async function createDirectory(
   return invoke<string>('create_directory', { parentDir, name });
 }
 
-export async function deleteEntry(path: string): Promise<void> {
+export async function deleteEntry(path: string, isDir: boolean): Promise<void> {
   if (!isTauriRuntime()) {
     throw new Error('浏览器预览模式无法删除本地文件或目录');
   }
-  await invoke<void>('delete_entry', { path });
+  await invoke<void>('delete_entry', { path, isDir });
 }
 
 export async function renameEntry(

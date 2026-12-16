@@ -227,6 +227,7 @@ export function ConfirmDialogs() {
       await deleteEntryInWorkspace(
         pendingDeleteEntry.path,
         pendingDeleteEntry.workspaceRoot,
+        pendingDeleteEntry.isDir,
       );
       showToast({
         body: `已删除「${targetName}」`,

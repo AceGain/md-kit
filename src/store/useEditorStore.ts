@@ -453,6 +453,7 @@ interface EditorStore {
   deleteEntryInWorkspace: (
     path: string,
     workspaceRoot: string,
+    isDir: boolean,
   ) => Promise<void>;
   duplicateEntryInWorkspace: (
     path: string,
@@ -850,7 +851,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({ pendingDeleteEntry: null });
   },
 
-  deleteEntryInWorkspace: async (path, workspaceRoot) => {
+  deleteEntryInWorkspace: async (path, workspaceRoot, isDir) => {
     const affected = (tab: DocumentTab) => tab.filePath && isSameOrInsidePath(tab.filePath, path);
     flushEditors(get().activeTabId);
     if ([...writingPaths].some(target => isSameOrInsidePath(target, path)) ||
@@ -863,7 +864,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
     deleting.add(path);
     try {
-      await deleteEntry(path);
+      await deleteEntry(path, isDir);
       flushEditors(get().activeTabId);
     } finally {
       deleting.delete(path);
