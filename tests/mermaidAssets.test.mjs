@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { packGrammars } from '../build/mermaidAssets.ts';
+import { elkWorkerScript } from '../src/lib/elkWorkerAsset.ts';
 
 test('packing preserves escaped grammar strings and lazy initialization', async () => {
   const source = [
@@ -32,6 +33,11 @@ test('Mermaid stays lazy and the complete ELK worker is packaged locally', async
   assert.ok(worker);
   const original = await readFile(new URL(import.meta.resolve('elkjs/lib/elk-worker.min.js')));
   assert.deepEqual(gunzipSync(worker.source), original);
+  for (const bytes of [worker.source, original]) {
+    const script = await elkWorkerScript(new Blob([bytes]));
+    assert.equal(script.type, 'text/javascript');
+    assert.deepEqual(Buffer.from(await script.arrayBuffer()), original);
+  }
   const chunks = output.filter(file => file.type === 'chunk');
   const entry = chunks.find(file => file.isEntry);
   assert.ok(entry.dynamicImports.some(name => name.includes('mermaid.core')));

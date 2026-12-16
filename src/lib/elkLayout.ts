@@ -1,6 +1,6 @@
 import ELK, { type ElkLayoutArguments, type ElkNode } from 'elkjs/lib/elk-api.js';
 import workerUrl from 'elkjs/lib/elk-worker.min.js?url';
-import { gunzipSync } from 'fflate';
+import { elkWorkerScript } from './elkWorkerAsset';
 
 async function createWorker() {
   // The dev server provides the original worker. Packaged apps embed its
@@ -8,10 +8,7 @@ async function createWorker() {
   if (!workerUrl.endsWith('.gz')) return new Worker(workerUrl);
   const response = await fetch(workerUrl);
   if (!response.ok) throw new Error(`ELK worker: HTTP ${response.status}`);
-  const bytes = response.body && typeof DecompressionStream !== 'undefined'
-    ? await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-    : gunzipSync(new Uint8Array(await response.arrayBuffer())).slice();
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
+  const url = URL.createObjectURL(await elkWorkerScript(await response.blob()));
   try {
     return new Worker(url);
   } finally {
