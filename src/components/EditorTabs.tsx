@@ -59,6 +59,8 @@ export const EditorTabs = memo(function EditorTabs() {
     return () => observer.disconnect();
   }, [tabs, recent]);
 
+  // Folded tabs stay in the DOM for measurement, but aren't visual neighbors.
+  let previousInactive = false;
   return (
     <HStack ref={rowRef} gap={1} vAlign="center" className="mdkit-title-tabs">
       {tabs.length > 0 && (
@@ -74,9 +76,13 @@ export const EditorTabs = memo(function EditorTabs() {
             const parent = tab.directory?.split(/[\\/]/).filter(Boolean).pop();
             const label = parent ? `${tab.title} · ${parent}` : tab.title;
             const hidden = layout.hidden.has(tab.id) && tab.id !== activeTabId;
+            const inactive = tab.id !== activeTabId;
+            const divider = !hidden && previousInactive && inactive;
+            if (!hidden) previousInactive = inactive;
             return (
               <Tab
                 key={tab.id}
+                data-divider={divider || undefined}
                 aria-hidden={hidden || undefined}
                 aria-disabled={hidden || undefined}
                 className="mdkit-editor-tab"

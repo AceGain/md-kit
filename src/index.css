@@ -307,8 +307,13 @@ body,
   line-height: 22px;
 }
 
-.mdkit-titlebar[data-window-focused='false'] {
+.mdkit-titlebar[data-window-focused='false'] .mdkit-titlebar-icon {
   opacity: 0.72;
+}
+
+/* Keep labels legible over the tinted wallpaper, also when the window blurs. */
+.mdkit-titlebar .mdkit-editor-tab:not([data-selected]) {
+  color: var(--color-text-accent);
 }
 
 .mdkit-titlebar-icon {
@@ -907,6 +912,20 @@ body,
   overflow: clip;
 }
 
+.mdkit-titlebar .mdkit-editor-tab[data-selected] {
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border);
+}
+
+.mdkit-editor-tab[data-divider]:not(:hover, .mdkit-editor-tab:hover + *)::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--border-width));
+  height: var(--spacing-4);
+  width: var(--border-width);
+  background-color: color-mix(in srgb, var(--color-text-primary) 20%, transparent);
+  pointer-events: none;
+}
+
 .mdkit-main-body .mdkit-editor-tabs {
   flex: 1 1 0%;
 }
@@ -941,14 +960,21 @@ body,
   width: calc(var(--spacing-4) + var(--spacing-0-5));
   height: calc(var(--spacing-4) + var(--spacing-0-5));
   border-radius: var(--radius-inner);
-  opacity: 0.55;
+  color: var(--color-icon-secondary);
   cursor: pointer;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
-.mdkit-tab-close:hover {
-  opacity: 1;
-  background-color: var(--color-overlay-hover);
+@media (hover: hover) and (pointer: fine) {
+  .mdkit-editor-tab:not([data-selected], :hover, :focus-within) .mdkit-tab-close {
+    opacity: 0;
+  }
+}
+
+.mdkit-tab-close:is(:hover, :focus-visible) {
+  color: var(--color-icon-primary);
+  background-color: var(--color-overlay-pressed);
 }
 
 /* ============================================================================
