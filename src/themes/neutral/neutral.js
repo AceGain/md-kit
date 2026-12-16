@@ -322,9 +322,10 @@ export const neutralTheme = {
     },
     "tab": {
       "base": {
-        "borderRadius": "var(--radius-element) var(--radius-element) 0 0",
+        "borderRadius": "var(--radius-element)",
+        "paddingBlock": "var(--spacing-1)",
         "paddingInline": "var(--spacing-3)",
-        "minHeight": "calc(var(--size-element-sm) + var(--spacing-2))"
+        "minHeight": "var(--size-element-sm)"
       },
       "selected": {
         "backgroundColor": "var(--color-background-surface)"

@@ -420,9 +420,10 @@
   }
 
   .astryx-tab {
-    border-radius: var(--radius-element) var(--radius-element) 0 0;
+    border-radius: var(--radius-element);
+    padding-block: var(--spacing-1);
     padding-inline: var(--spacing-3);
-    min-height: calc(var(--size-element-sm) + var(--spacing-2));
+    min-height: var(--size-element-sm);
   }
 
   .astryx-tab[data-selected="selected"] {

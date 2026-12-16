@@ -902,10 +902,6 @@ body,
   min-width: 12rem;
 }
 
-.mdkit-titlebar .mdkit-editor-tabs {
-  margin-block-start: var(--spacing-2);
-}
-
 .mdkit-editor-tabs {
   overflow: clip;
 }
@@ -915,9 +911,8 @@ body,
 }
 
 .mdkit-main-body .mdkit-editor-tab {
-  padding-block: var(--spacing-1);
+  border-radius: var(--radius-element) var(--radius-element) 0 0;
   padding-inline: var(--spacing-2);
-  min-height: var(--size-element-sm);
 }
 
 .mdkit-main-body .mdkit-editor-tab .astryx-tab-indicator {
