@@ -1,4 +1,4 @@
-import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -161,12 +161,18 @@ function FieldForm({ field, update, submit }: {
 }) {
   const { input, kind } = field;
   const change = (input: string) => update({ ...field, input });
+  function submitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // Closing restores focus to the property button before Chromium dispatches keypress.
+    event.preventDefault();
+    submit();
+  }
   return (
     <VStack gap={3}>
       <HStack gap={2} vAlign="end">
         <StackItem size="fill" style={{ minWidth: 0 }}>
           <TextInput label="属性名称" width="100%" value={field.name} hasAutoFocus={!field.original}
-            onChange={name => update({ ...field, name })} onEnter={submit} />
+            onChange={name => update({ ...field, name })} onKeyDown={submitOnEnter} />
         </StackItem>
         <Selector label="类型" value={kind} options={options} isDisabled={field.original !== undefined}
           onChange={kind => update({ ...field, kind: kind as PropertyKind, input: kind === 'boolean' ? 'false' : '' })} />
@@ -177,7 +183,7 @@ function FieldForm({ field, update, submit }: {
         <TextArea width="100%" label="属性值" description={kind === 'list' ? '每行填写一项' : undefined}
           value={input} onChange={change} rows={5} />
       ) : (
-        <TextInput label="属性值" width="100%" value={input} onChange={change} onEnter={submit}
+        <TextInput label="属性值" width="100%" value={input} onChange={change} onKeyDown={submitOnEnter}
           hasAutoFocus={!!field.original} placeholder={kind === 'date' ? 'YYYY-MM-DD' : undefined} />
       )}
     </VStack>

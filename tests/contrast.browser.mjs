@@ -131,6 +131,23 @@ async function run(browser, url, mode) {
   await page.locator('.milkdown-table-block td').first().hover();
   await check(page, '.milkdown-table-block .cell-handle[data-show=true] svg', 'fill', 3);
 
+  const author = page.getByRole('button', { name: '编辑「author」' });
+  await author.click();
+  const properties = page.getByRole('dialog', { name: '编辑属性' });
+  const value = properties.getByRole('textbox', { name: '属性值' });
+  await value.fill('New author');
+  await audit(page, mode + '-properties');
+  await check(page, 'dialog[open] .astryx-text-input input');
+  await check(page, 'dialog[open] .astryx-button:has-text("应用")');
+  // A real Enter press also exercises the browser's default button activation
+  // after the dialog restores focus to its opener.
+  await value.press('Enter');
+  assert.equal(await properties.isVisible(), false, 'Enter reopened the property editor');
+  await author.getByText('New author').waitFor();
+  await author.press('Enter');
+  await properties.getByRole('textbox', { name: '属性名称' }).press('Enter');
+  assert.equal(await properties.isVisible(), false, 'Enter on the name reopened the property editor');
+
   const fixture = [
     '# Contrast', '', '- Bullet', '', '> Quote', '', '~~~typescript',
     'const total = 42; // comment', 'console.log("test", total)', '~~~', '',
