@@ -32,6 +32,7 @@ test('integrated title bar is opt-in and layout changes preserve open documents'
 });
 
 test('YAML preview defaults on and hiding it preserves existing and new frontmatter', () => {
+  state().createNewTab();
   assert.equal(state().settings.showYamlInPreview, true);
   const original = current().content;
   state().updateSettings({ showYamlInPreview: false });
@@ -45,6 +46,7 @@ test('YAML preview defaults on and hiding it preserves existing and new frontmat
 
 test('tab history tracks activation independently of position and removes closed tabs', async () => {
   mockIPC(() => '');
+  state().createNewTab();
   const a = current().id;
   await state().openFileByPath('C:/docs/README.md');
   const b = current().id;
@@ -71,6 +73,7 @@ test('tab history tracks activation independently of position and removes closed
 });
 
 test('flush before switching and ignore stale or closed document callbacks', () => {
+  state().createNewTab();
   const { id, revision } = current();
   const dispose = registerEditor(id, () => state().updateTabContent(id, 'last input', revision));
   state().createNewTab();
@@ -101,7 +104,7 @@ test('save completion only marks the snapshot as saved and close rechecks it', a
   assert.equal(state().pendingCloseTabId, current().id);
   await state().saveActiveFile();
   state().requestCloseTab(current().id);
-  assert.equal(state().tabs.length, 1);
+  assert.equal(state().tabs.length, 0);
 });
 
 test('sequential saves, failed write, cancelled Save As and workspace refresh', async () => {
@@ -443,6 +446,7 @@ test('Save As reserves its destination against simultaneous directory deletion',
 });
 
 test('setting the same query again keeps its results available', async () => {
+  state().createNewTab();
   edit('line\nmarker');
   await state().runWorkspaceSearch('marker');
   state().setSearchQuery('marker');

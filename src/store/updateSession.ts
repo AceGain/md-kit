@@ -102,15 +102,14 @@ export async function restoreUpdateSession() {
   useEditorStore.setState(current => {
     // Never discard work if the user began editing while files were being read.
     const pristine = current.tabs === useEditorStore.getInitialState().tabs;
-    const keep = pristine && tabs.length ? [] : current.tabs;
-    const existing = new Set(keep.map(t => t.filePath && normalizeFsPath(t.filePath)));
-    const next = [...keep];
+    const existing = new Set(current.tabs.map(t => t.filePath && normalizeFsPath(t.filePath)));
+    const next = [...current.tabs];
     for (const tab of tabs) {
       if (tab.filePath && !existing.has(normalizeFsPath(tab.filePath))) next.push(tab);
       else restored.delete(tab.id);
     }
     const active = next.find(tab => tab.filePath === session.active) ?? next[0];
-    const selection = tabSelection(next, pristine ? active.id : current.activeTabId, current.recentTabIds);
+    const selection = tabSelection(next, pristine ? active?.id ?? null : current.activeTabId, current.recentTabIds);
     return pristine ? {
       ...selection, viewMode: session.mode,
       isSidebarCollapsed: session.collapsed === true,

@@ -18,14 +18,23 @@ export async function setWallpaperBackdrop(dark: boolean): Promise<boolean> {
   return invoke<boolean>('set_wallpaper_backdrop', { dark }).catch(() => false);
 }
 
-export function subscribeOpenFiles(openFile: (path: string) => Promise<unknown>, onError: (error: unknown) => void) {
+export function subscribeOpenFiles(
+  openFile: (path: string) => Promise<unknown>,
+  onError: (error: unknown) => void,
+  onStartup: (hasFiles: boolean) => void,
+) {
   if (!isTauriRuntime()) return;
   let disposed = false;
+  let firstDrain = true;
   let pending = Promise.resolve();
   const drain = () => {
     pending = pending.then(async () => {
       if (disposed) return;
       const paths = await invoke<string[]>('take_open_files');
+      if (firstDrain && !disposed) {
+        firstDrain = false;
+        onStartup(paths.length > 0);
+      }
       for (const path of paths) await openFile(path).catch(onError);
     }).catch(onError);
   };

@@ -97,6 +97,7 @@ export interface AppSettings {
   showYamlInPreview: boolean;
   showSourceLineNumbers: boolean;
   splitScrollSync: boolean;
+  showWelcomeOnStartup: boolean;
   autoSave: boolean;
   checkUpdatesOnStartup: boolean;
   autoDownloadUpdates: boolean;

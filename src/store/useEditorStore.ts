@@ -34,6 +34,7 @@ import type {
 } from '../types/editor';
 
 const STORAGE_SETTINGS_KEY = 'mdkit.settings.v1';
+const STORAGE_LAUNCHED_KEY = 'mdkit.launched.v1';
 const STORAGE_RECENT_KEY = 'mdkit.recent.v1';
 const STORAGE_RECENT_SORT_KEY = 'mdkit.recentSort.v1';
 const STORAGE_WORKSPACE_KEY = 'mdkit.workspace.v1';
@@ -109,6 +110,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showYamlInPreview: true,
   showSourceLineNumbers: true,
   splitScrollSync: true,
+  showWelcomeOnStartup: false,
   autoSave: false,
   checkUpdatesOnStartup: true,
   autoDownloadUpdates: true,
@@ -486,12 +488,32 @@ interface EditorStore {
   resetSettings: () => void;
 }
 
-const initialTab = createWelcomeTab();
+function recordLaunch(): boolean {
+  try {
+    if (localStorage.getItem(STORAGE_LAUNCHED_KEY) !== null) return false;
+    // Existing installations may have preferences or files from before this flag.
+    const firstLaunch = [STORAGE_SETTINGS_KEY, STORAGE_RECENT_KEY, STORAGE_WORKSPACES_KEY, STORAGE_WORKSPACE_KEY]
+      .every(key => localStorage.getItem(key) === null);
+    localStorage.setItem(STORAGE_LAUNCHED_KEY, '1');
+    return firstLaunch;
+  } catch {
+    return false;
+  }
+}
+
+export function initializeStartupTabs(hasStartupFiles: boolean) {
+  // Launching through a document counts as first use, even if the read fails.
+  const firstLaunch = recordLaunch();
+  const { tabs, settings } = useEditorStore.getState();
+  if (hasStartupFiles || tabs.length || (!firstLaunch && !settings.showWelcomeOnStartup)) return;
+  const tab = createWelcomeTab();
+  useEditorStore.setState(tabSelection([tab], tab.id, []));
+}
 
 export const useEditorStore = create<EditorStore>((set, get) => ({
-  tabs: [initialTab],
-  activeTabId: initialTab.id,
-  recentTabIds: [initialTab.id],
+  tabs: [],
+  activeTabId: null,
+  recentTabIds: [],
   viewMode: 'wysiwyg',
   activeView: 'editor',
   activeSettingsSection: 'appearance',

@@ -337,6 +337,18 @@ export function SettingsView() {
               <VStack gap={0}>
                 <VStack style={rowPadding}>
                   <Switch
+                    label="启动应用时显示欢迎页"
+                    description="通过文档启动时，直接打开文档，跳过欢迎页。"
+                    value={settings.showWelcomeOnStartup}
+                    onChange={(showWelcomeOnStartup) => updateSettings({ showWelcomeOnStartup })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
                     label="自动保存已关联本地路径的文档"
                     description="停止输入 1.5 秒后自动写回磁盘，未命名草稿仍需手动保存并指定路径。"
                     value={settings.autoSave}

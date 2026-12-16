@@ -146,6 +146,7 @@ test('a failed save keeps the verified package ready without exiting', async () 
     calls.push(cmd);
     if (cmd === 'write_text_file') return promise;
   });
+  editor().createNewTab();
   const tab = editor().tabs[0];
   useEditorStore.setState({ tabs: [{ ...tab, filePath: 'example.md', content: 'pending' }] });
   const saving = editor().saveActiveFile();
@@ -166,6 +167,7 @@ test('installation waits for writes and rechecks unsaved tabs before restarting'
     calls.push(cmd);
     if (cmd === 'write_text_file') return promise;
   });
+  editor().createNewTab();
   const tab = editor().tabs[0];
   useEditorStore.setState({ tabs: [{ ...tab, filePath: 'example.md', content: 'pending' }] });
   const saving = editor().saveActiveFile();
@@ -282,7 +284,7 @@ test('restart snapshot is consumed once, restores both panes and rereads current
     if (cmd === 'plugin:store|delete') snapshot = undefined;
   });
   for (const file of ['a.md', 'gone.md', 'z.md']) await editor().openFileByPath(file);
-  const first = editor().tabs[1].id;
+  const first = editor().tabs[0].id;
   editor().selectTab(first);
   editor().setViewMode('split');
   editor().setSidebarCollapsed(true);
@@ -306,6 +308,17 @@ test('restart snapshot is consumed once, restores both panes and rereads current
   position.done();
   assert.equal(restoredPosition(editor().activeTabId, 'source'), undefined);
   assert.equal(await restoreUpdateSession(), undefined);
+});
+
+test('a restart with no saved documents restores an empty editor', async () => {
+  const snapshot = { version: '1.0.1', files: [], active: null, mode: 'source', collapsed: false };
+  mockIPC(cmd => {
+    if (cmd === 'plugin:store|get') return [snapshot, true];
+  });
+  assert.deepEqual(await restoreUpdateSession(), { version: '1.0.1', missing: [] });
+  assert.deepEqual(editor().tabs, []);
+  assert.equal(editor().activeTabId, null);
+  assert.equal(editor().viewMode, 'source');
 });
 
 test('failure to persist restart state never exits the editor', async () => {

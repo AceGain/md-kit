@@ -41,6 +41,7 @@ import {
   SPLIT_RATIO_MIN,
   useEditorStore,
   flushEditors,
+  initializeStartupTabs,
   watchAutoSave,
 } from './store/useEditorStore';
 import {
@@ -332,7 +333,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const restart = useRef<ReturnType<typeof restoreUpdateSession> | null>(null);
   const notifyStartup = useEffectEvent((message: Parameters<typeof showToast>[0]) => showToast(message));
   useEffect(() => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      initializeStartupTabs(false);
+      return;
+    }
     let disposed = false;
     let stop: (() => void) | undefined;
     // Consume the saved session once, before draining requests from Explorer.
@@ -355,7 +359,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     }).finally(() => {
       if (!disposed) stop = subscribeOpenFiles(openFileByPath, error => {
         notifyStartup({ type: 'error', body: `打开文档失败：${String(error)}` });
-      });
+      }, initializeStartupTabs);
     });
     return () => { disposed = true; stop?.(); };
   }, [openFileByPath]);

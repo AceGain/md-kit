@@ -82,7 +82,7 @@ const SETTINGS_NAV_ITEMS: {
     key: 'workspace',
     label: '文件与工作区',
     icon: FolderIcon,
-    keywords: '文件 工作区 工作空间 文件树 目录 文件夹 自动保存 图片 assets 最近记录 显示其他文件 附件 过滤 PDF TXT',
+    keywords: '文件 工作区 工作空间 启动应用时显示欢迎页 欢迎使用 文件树 目录 文件夹 自动保存 图片 assets 最近记录 显示其他文件 附件 过滤 PDF TXT',
   },
   {
     key: 'shortcuts',
