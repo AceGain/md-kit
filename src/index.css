@@ -1139,8 +1139,116 @@ body,
   overflow-wrap: anywhere;
 }
 
-.mdkit-milkdown-host .milkdown-code-block .tools:not(:has(.preview-toggle-button)) .language-button {
+/* Pin the controls inside their own block, above CodeMirror's line numbers. */
+.mdkit-milkdown-host .milkdown .milkdown-code-block {
+  padding-block-start: 0;
+  border-radius: var(--radius-element);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .codemirror-host {
+  isolation: isolate;
+}
+
+/* Keep the editor, gutter and toolbar on the same surface. */
+.mdkit-milkdown-host .milkdown-code-block :is(.cm-editor, .cm-gutters) {
+  background-color: var(--crepe-color-surface);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-editor {
+  color: var(--color-text-primary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-gutters {
+  color: var(--color-text-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-focused :is(.cm-activeLine, .cm-activeLineGutter) {
+  background-color: color-mix(in srgb, var(--color-info) 9%, transparent);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-focused .cm-activeLineGutter {
+  color: var(--color-text-primary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-panel {
+  --crepe-color-outline: var(--color-border-control);
+  color: var(--color-text-primary);
+  background-color: var(--color-background-surface);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .language-list-item.no-result {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools {
+  position: sticky;
+  container-type: inline-size;
+  /* Both preview scrollports have spacing-4 above the canvas. */
+  inset-block-start: calc(-1 * var(--spacing-4));
+  z-index: 1;
+  padding-block: var(--spacing-1-5);
+  gap: var(--spacing-2);
+  background-color: var(--crepe-color-surface);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+/* Keep the language menu above the next block's controls. */
+.mdkit-milkdown-host .milkdown-code-block .tools:has(.language-button[data-expanded='true']) {
+  z-index: 2;
+}
+
+.mdkit-milkdown-host .milkdown .milkdown-code-block .tools :is(.language-button, .tools-button-group > button) {
+  min-block-size: var(--size-element-sm);
+  padding: var(--spacing-1) var(--spacing-2);
+  border-radius: var(--radius-inner);
+  gap: var(--spacing-1);
+  font-size: var(--text-supporting-size);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  background: transparent;
+  opacity: 1;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+
+  &:is(:hover, :focus-visible, [data-expanded='true']) {
+    background-color: var(--color-overlay-hover);
+    color: var(--color-text-primary);
+  }
+
+  &:active {
+    background-color: var(--color-overlay-pressed);
+  }
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .language-button {
+  margin-block-end: 0;
+  margin-inline-start: calc(-1 * var(--spacing-2));
   overflow-wrap: anywhere;
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .tools-button-group {
+  margin-inline-end: calc(-1 * var(--spacing-2));
+  white-space: nowrap;
+}
+
+/* Leave the language and copy labels intact in narrow split previews. */
+@container (width < 14rem) {
+  .mdkit-milkdown-host .milkdown-code-block .preview-toggle-button .milkdown-icon {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .language-button .expand-icon svg {
+  color: var(--color-icon-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .tools-button-group .copy-button[data-copied] {
+  color: var(--color-text-success);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .copy-button[data-copied] .milkdown-icon {
+  display: none;
 }
 
 /* Keep unbreakable formulas scrollable. Allow for glyphs above and below

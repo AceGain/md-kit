@@ -279,6 +279,29 @@ function createSession(
   let pending: { commit: MilkdownEditorProps['onChange']; before: ProseNode } | null = null;
   let timer = 0;
   let scrollTop = 0;
+  let clearCopyFeedback: (() => void) | undefined;
+
+  // Crepe calls onCopy after the clipboard write, keeping focus on the button.
+  function confirmCodeCopy() {
+    if (!attached) return;
+    clearCopyFeedback?.();
+    const button = root.querySelector('.milkdown-code-block .copy-button:focus');
+    const label = button?.lastChild;
+    if (!button || !(label instanceof Text)) {
+      showToast({ body: '代码已复制', uniqueID: 'code-copied' });
+      return;
+    }
+    const original = label.data;
+    label.data = '✓ 已复制';
+    button.toggleAttribute('data-copied', true);
+    const timeout = window.setTimeout(() => clearCopyFeedback?.(), 1500);
+    clearCopyFeedback = () => {
+      window.clearTimeout(timeout);
+      label.data = original;
+      button.removeAttribute('data-copied');
+      clearCopyFeedback = undefined;
+    };
+  }
 
   const layout = () => {
     if (attached) props.onLayoutUpdated?.();
@@ -339,6 +362,7 @@ function createSession(
         theme: props.isDark ? oneDarkTheme : [],
         extensions: [editorHighlight],
         copyText: '复制',
+        onCopy: confirmCodeCopy,
         searchPlaceholder: '搜索编程语言…',
         noResultText: '未找到语言',
         previewLabel: '图表 / 公式预览',
@@ -638,6 +662,7 @@ function createSession(
       stopWritingSpace?.();
       stopTracking?.();
       disconnectHints?.();
+      clearCopyFeedback?.();
       unregisterActions?.();
       unregister();
       flush();
