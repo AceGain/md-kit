@@ -1,3 +1,4 @@
+import { preloadEditors } from '../editors/editorLoader.ts';
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../lib/outlineLayout.ts';
 import { languagePreference } from '../i18n/languages.ts';
 import { applyLanguage, t } from '../i18n/index.ts';
@@ -660,6 +661,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
 
+    preloadEditors(get().viewMode);
     const raw = await readTextFile(filePath);
     if (Date.now() >= expiresAt) return;
     const openedDuringRead = findOpen();

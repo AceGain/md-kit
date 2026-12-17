@@ -1,3 +1,4 @@
+import { preloadEditors } from '../editors/editorLoader.ts';
 import { LazyStore } from '@tauri-apps/plugin-store';
 import { readTextFile } from '../lib/tauri.ts';
 import { normalizeFsPath } from '../lib/workspaceFiles.ts';
@@ -83,6 +84,7 @@ export async function restoreUpdateSession() {
     await clearUpdateSession();
     return;
   }
+  if (session.files.length) preloadEditors(session.mode);
   const tabs: DocumentTab[] = [];
   const seen = new Set<string>();
   const missing: string[] = [];

@@ -1,0 +1,476 @@
+.mdkit-milkdown-host {
+  width: 100%;
+  min-height: 0;
+}
+
+.mdkit-milkdown-host[data-fits-page] {
+  --mdkit-writing-space: 0;
+}
+
+.mdkit-milkdown-host .milkdown {
+  --crepe-color-background: var(--color-background-surface);
+  --crepe-color-on-background: var(--color-text-primary);
+  --crepe-color-surface: var(--color-background-muted);
+  --crepe-color-surface-low: var(--color-background-card);
+  --crepe-color-on-surface: var(--color-text-primary);
+  --crepe-color-on-surface-variant: var(--color-text-secondary);
+  --crepe-color-outline: var(--color-border-emphasized);
+  --crepe-color-primary: var(--color-accent);
+  --crepe-color-secondary: var(--color-accent-muted);
+  --crepe-color-on-secondary: var(--color-text-primary);
+  --crepe-color-inverse: var(--color-text-primary);
+  --crepe-color-on-inverse: var(--color-background-surface);
+  --crepe-color-inline-code: var(--color-text-primary);
+  --crepe-color-error: var(--color-error);
+  --crepe-color-hover: var(--color-overlay-hover);
+  --crepe-color-selected: var(--color-overlay-pressed);
+  --crepe-color-inline-area: var(--color-background-muted);
+
+  --crepe-base-font-size: var(--mdkit-editor-font-size, 15px);
+  --crepe-font-default: var(--font-family-body, system-ui, -apple-system, sans-serif);
+  --crepe-font-title: var(--font-family-heading, system-ui, -apple-system, sans-serif);
+  --crepe-font-code: var(--font-family-code, ui-monospace, Consolas, monospace);
+
+  background: transparent;
+  color: var(--color-text-primary);
+}
+
+/* Crepe uses its outline color for both borders and toolbar glyphs. */
+.mdkit-milkdown-host .milkdown-toolbar {
+  --crepe-color-surface: var(--color-background-popover);
+  --crepe-color-outline: var(--color-icon-accent);
+  --crepe-color-primary: var(--color-on-accent);
+  --crepe-color-hover: var(--color-overlay-pressed);
+  --crepe-color-selected: var(--color-accent-muted);
+}
+
+.mdkit-milkdown-host .milkdown-toolbar .toolbar-item.active {
+  background: var(--color-accent);
+}
+
+/* Scope Crepe's shared outline token to the actual controls. In particular,
+   keep the table grid and menu separators independent of their icons. */
+.mdkit-milkdown-host :is(
+  .milkdown-block-handle, .milkdown-table-block .handle,
+  .milkdown-slash-menu .menu-group li, .milkdown-link-edit, .milkdown-link-preview,
+  .milkdown-image-block, .milkdown-image-inline, .milkdown-code-block .tools,
+  .milkdown-list-item-block .label-wrapper
+) {
+  --crepe-color-outline: var(--color-icon-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label.ordered,
+.mdkit-milkdown-host .milkdown .crepe-placeholder::before,
+.mdkit-milkdown-host .milkdown .milkdown-slash-menu .menu-group h6,
+.mdkit-milkdown-host .milkdown .milkdown-code-block .preview-panel .preview-label,
+.mdkit-milkdown-host .milkdown .link-importer .placeholder .text,
+.mdkit-milkdown-host .milkdown input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label:is(.checked, .unchecked) {
+  display: grid;
+  place-items: center;
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label:is(.checked, .unchecked) > svg {
+  box-sizing: border-box;
+  inline-size: var(--spacing-4);
+  block-size: var(--spacing-4);
+  border-radius: var(--radius-page);
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label.unchecked > svg {
+  border: var(--spacing-0-5) solid var(--color-icon-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label.checked > svg {
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+@media (forced-colors: active) {
+  .mdkit-milkdown-host .milkdown-list-item-block .label.checked > svg {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label:is(.checked, .unchecked):not(.readonly):hover {
+  background-color: var(--color-overlay-hover);
+  border-radius: var(--radius-inner);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror blockquote:not(.mdkit-mermaid-preview *)::before {
+  background-color: var(--color-border-control);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror hr:not(.mdkit-mermaid-preview *, .ProseMirror-selectednode) {
+  background-color: var(--color-border-emphasized);
+}
+
+.mdkit-milkdown-host .milkdown-table-block table.children :is(th, td) {
+  border-color: var(--color-border-emphasized);
+}
+
+.mdkit-milkdown-host .milkdown-table-block .selectedCell::after {
+  opacity: 1;
+  background-color: color-mix(in srgb, var(--color-info) 12%, transparent);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-text-info);
+}
+
+.mdkit-milkdown-host .milkdown .image-wrapper .operation > .operation-item {
+  opacity: 1;
+}
+
+.mdkit-milkdown-host .milkdown :is(button, input, a, [tabindex='0']):focus-visible:not([contenteditable]) {
+  outline: var(--spacing-0-5) solid var(--color-text-info);
+  outline-offset: var(--border-width);
+}
+
+/* Fit both block controls, their gap and the Crepe offset in the left inset. */
+.mdkit-preview-canvas .milkdown-block-handle .operation-item {
+  width: min(var(--spacing-8), calc((var(--mdkit-page-inset) - var(--spacing-3)) / 2));
+  padding-inline: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* The single-pane scrollport already reserves the drag-handle gutter. */
+.mdkit-yaml-preview,
+.mdkit-milkdown-host .milkdown .ProseMirror {
+  padding-inline: 0;
+}
+
+.mdkit-split-preview-inner .mdkit-yaml-preview,
+.mdkit-split-preview-inner .mdkit-milkdown-host .milkdown .ProseMirror {
+  padding-inline: calc(var(--spacing-8) * 2 + var(--spacing-1)) var(--spacing-2);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror {
+  padding-block: var(--spacing-2) var(--mdkit-writing-space);
+  font-size: var(--mdkit-editor-font-size, 15px);
+  line-height: var(--mdkit-editor-line-height, 1.75);
+  outline: none;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror:not(.virtual-cursor-enabled) {
+  caret-color: var(--color-text-primary);
+}
+
+/* Keep long tokens inside their paragraph, including headings and cells. */
+.mdkit-milkdown-host .ProseMirror code:not(:where(pre *, .mdkit-mermaid-preview *)) {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Pin the controls inside their own block, above CodeMirror's line numbers. */
+.mdkit-milkdown-host .milkdown .milkdown-code-block {
+  padding-block-start: 0;
+  border-radius: var(--radius-element);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .codemirror-host {
+  isolation: isolate;
+}
+
+/* Keep the editor, gutter and toolbar on the same surface. */
+.mdkit-milkdown-host .milkdown-code-block :is(.cm-editor, .cm-gutters) {
+  background-color: var(--crepe-color-surface);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-editor {
+  color: var(--color-text-primary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-gutters {
+  color: var(--color-text-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-focused :is(.cm-activeLine, .cm-activeLineGutter) {
+  background-color: color-mix(in srgb, var(--color-info) 9%, transparent);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-focused .cm-activeLineGutter {
+  color: var(--color-text-primary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .cm-panel {
+  --crepe-color-outline: var(--color-border-control);
+  color: var(--color-text-primary);
+  background-color: var(--color-background-surface);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .language-list-item.no-result {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools {
+  position: sticky;
+  container-type: inline-size;
+  /* Both preview scrollports have spacing-4 above the canvas. */
+  inset-block-start: calc(-1 * var(--spacing-4));
+  z-index: 1;
+  padding-block: var(--spacing-1-5);
+  gap: var(--spacing-2);
+  background-color: var(--crepe-color-surface);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+/* Keep the language menu above the next block's controls. */
+.mdkit-milkdown-host .milkdown-code-block .tools:has(.language-button[data-expanded='true']) {
+  z-index: 2;
+}
+
+.mdkit-milkdown-host .milkdown .milkdown-code-block .tools :is(.language-button, .tools-button-group > button) {
+  min-block-size: var(--size-element-sm);
+  padding: var(--spacing-1) var(--spacing-2);
+  border-radius: var(--radius-inner);
+  gap: var(--spacing-1);
+  font-size: var(--text-supporting-size);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  background: transparent;
+  opacity: 1;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+
+  &:is(:hover, :focus-visible, [data-expanded='true']) {
+    background-color: var(--color-overlay-hover);
+    color: var(--color-text-primary);
+  }
+
+  &:active {
+    background-color: var(--color-overlay-pressed);
+  }
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .language-button {
+  margin-block-end: 0;
+  margin-inline-start: calc(-1 * var(--spacing-2));
+  overflow-wrap: anywhere;
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .tools-button-group {
+  margin-inline-end: calc(-1 * var(--spacing-2));
+  white-space: nowrap;
+}
+
+/* Leave the language and copy labels intact in narrow split previews. */
+@container (width < 14rem) {
+  .mdkit-milkdown-host .milkdown-code-block .preview-toggle-button .milkdown-icon {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .language-button .expand-icon svg {
+  color: var(--color-icon-secondary);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .tools .tools-button-group .copy-button[data-copied] {
+  color: var(--color-text-success);
+}
+
+.mdkit-milkdown-host .milkdown-code-block .copy-button[data-copied] .milkdown-icon {
+  display: none;
+}
+
+/* Keep unbreakable formulas scrollable. Allow for glyphs above and below
+   KaTeX's line box without increasing the surrounding paragraph height. */
+.mdkit-milkdown-host .ProseMirror [data-type='math_inline'] {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding-block: var(--spacing-0-5);
+  margin-block: calc(-1 * var(--spacing-0-5));
+}
+
+/* Preserve the image frame and resize handle without cropping wide images. */
+.mdkit-milkdown-host .milkdown-image-block > .image-wrapper img {
+  object-fit: contain;
+}
+
+.mdkit-milkdown-host .milkdown-list-item-block .label-wrapper:has(> .ordered),
+.mdkit-milkdown-host .milkdown-list-item-block .label-wrapper > .label.ordered {
+  min-inline-size: max-content;
+  white-space: nowrap;
+}
+
+.mdkit-milkdown-host .milkdown-table-block {
+  overflow-x: auto;
+}
+
+/* Fixed layout uses first-row widths as minimums. Leave room for two
+   characters plus Crepe's cell padding and the collapsed border. */
+.mdkit-milkdown-host table.children tr:first-child:not(:has(> :nth-child(16))) > th {
+  width: calc(2em + var(--spacing-8) + var(--border-width));
+}
+
+/* Keep the intrinsic sizing path for large tables to avoid expensive reflows. */
+.mdkit-milkdown-host .milkdown-table-block:has(tr:first-child > :nth-child(16)) table.children {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror ::selection {
+  background-color: var(--color-info-muted);
+}
+
+/* Keep Crepe's focus-dependent variable off the document's inheritance
+   path. Only the virtual cursor needs to change color on focus. */
+.mdkit-milkdown-host .milkdown .ProseMirror {
+  --prosemirror-virtual-cursor-color: initial;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror-focused .prosemirror-virtual-cursor {
+  --prosemirror-virtual-cursor-color: var(--color-text-primary);
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror .prosemirror-virtual-cursor {
+  border-left-width: var(--mdkit-caret-width);
+  border-radius: var(--border-width);
+  animation-timing-function: step-end;
+}
+
+.mdkit-milkdown-host .milkdown .ProseMirror-gapcursor:after {
+  border-top: var(--mdkit-caret-width) solid var(--color-text-primary);
+}
+
+/* Crepe fades the drop line twice and animates its position between blocks. */
+.mdkit-milkdown-host .milkdown .crepe-drop-cursor {
+  background-color: var(--color-accent);
+  opacity: 1;
+  transition: none;
+}
+
+.mdkit-milkdown-host .cm-content {
+  caret-color: var(--color-text-primary);
+}
+
+/* CodeMirror keeps its last active line when focus returns to the document. */
+.mdkit-milkdown-host .cm-editor:not(.cm-focused) :is(.cm-activeLine, .cm-activeLineGutter) {
+  background-color: transparent;
+}
+
+.mdkit-milkdown-host .cm-editor .cm-cursor,
+.mdkit-milkdown-host .cm-editor .cm-dropCursor {
+  border-left-width: var(--mdkit-caret-width);
+  border-left-color: var(--color-text-primary);
+}
+
+/* Scale document headings with the editor font, keeping diagram labels independent. */
+.mdkit-milkdown-host .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6):not(:where(.mdkit-mermaid-preview *)) {
+  font-weight: var(--font-weight-semibold);
+  padding-block: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-top: var(--spacing-6);
+  border-radius: var(--radius-inner);
+
+  &:is(h1) {
+    font-size: 2em;
+    line-height: 1.3;
+    margin-block: var(--spacing-6) var(--spacing-3);
+  }
+
+  &:is(h2) {
+    font-size: 1.6em;
+    line-height: 1.35;
+    margin-block: var(--spacing-6) var(--spacing-2);
+  }
+
+  &:is(h3) {
+    font-size: calc(4em / 3);
+    line-height: 1.4;
+    margin-block: var(--spacing-5) var(--spacing-2);
+  }
+
+  &:is(h4) {
+    font-size: 1.2em;
+    line-height: 1.4;
+    margin-block: var(--spacing-4) var(--spacing-1-5);
+  }
+
+  &:is(h5) {
+    font-size: calc(16em / 15);
+    line-height: 1.5;
+    margin-block: var(--spacing-4) var(--spacing-1);
+  }
+
+  &:is(h6) {
+    font-size: 1em;
+    line-height: 1.5;
+    margin-block: var(--spacing-3) var(--spacing-1);
+  }
+
+  /* Ignore ProseMirror widgets when finding the first block below the properties. */
+  &:is(.ProseMirror > :nth-child(1 of :not(.ProseMirror-widget))) {
+    margin-block-start: var(--spacing-2);
+  }
+}
+
+/* Mermaid diagram preview inside Milkdown code blocks */
+.mdkit-mermaid-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  overflow-x: auto;
+}
+
+.mdkit-mermaid-preview svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Mermaid measures HTML labels under body. Match that context inside the
+   editor, including labels without paragraphs (e.g. journey tasks). */
+.mdkit-mermaid-preview foreignObject {
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+/* Keep Milkdown's prose rules out of the measured label boxes. */
+.ProseMirror .mdkit-mermaid-preview foreignObject :is(
+  p, h1, h2, h3, h4, h5, h6, code, pre, blockquote, ul, ol
+) {
+  font: revert-layer;
+  display: revert-layer;
+  padding: revert-layer;
+  margin: revert-layer;
+}
+
+.ProseMirror .mdkit-mermaid-preview foreignObject hr,
+.ProseMirror .mdkit-mermaid-preview foreignObject :is(blockquote, hr)::before {
+  all: revert-layer;
+}
+
+.ProseMirror .mdkit-mermaid-preview foreignObject p {
+  color: inherit;
+  text-wrap-style: balance;
+}
+
+.mdkit-mermaid-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.mdkit-mermaid-error {
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-inner);
+  background: var(--color-error-muted);
+  color: var(--color-on-error-muted);
+  font-size: var(--text-supporting-size);
+}
+
+.mdkit-mermaid-error pre {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+}

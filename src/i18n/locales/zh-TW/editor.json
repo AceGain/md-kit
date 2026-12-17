@@ -1,4 +1,7 @@
 {
+  "loadingEditor": "正在載入編輯器…",
+  "loadFailed": "編輯器載入失敗。",
+  "retry": "重試",
   "closeTab": "關閉分頁",
   "closeOthers": "關閉其他分頁",
   "closeLeft": "關閉左側分頁",

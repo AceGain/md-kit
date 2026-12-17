@@ -1,4 +1,7 @@
 {
+  "loadingEditor": "正在加载编辑器…",
+  "loadFailed": "编辑器加载失败。",
+  "retry": "重试",
   "closeTab": "关闭标签页",
   "closeOthers": "关闭其他标签页",
   "closeLeft": "关闭左侧标签页",

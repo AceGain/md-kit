@@ -1,4 +1,7 @@
 {
+  "loadingEditor": "Loading editor…",
+  "loadFailed": "The editor could not be loaded.",
+  "retry": "Retry",
   "closeTab": "Close tab",
   "closeOthers": "Close other tabs",
   "closeLeft": "Close tabs to the left",

@@ -1,3 +1,4 @@
+import '../editors/source.css';
 import { useTranslation } from 'react-i18next';
 import { codePhrases } from '../i18n/codePhrases';
 import { characterCount } from '../lib/textCount';

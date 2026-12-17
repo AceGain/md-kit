@@ -18,12 +18,6 @@ const startupGroups: [string, RegExp][] = [
   ["primitives", /@astryxdesign\/core\/dist\/(?:Button|Icon|Stack|Text|Layout)\//],
   ["menus", /@astryxdesign\/core\/dist\/(?:ContextMenu|DropdownMenu|Tooltip|Toast|Dialog)\//],
   ["astryx", /node_modules\/@astryxdesign\/core\//],
-  ["katex", /node_modules\/katex\//],
-  ["cm-view", /node_modules\/@codemirror\/(?:view|state|commands)\//],
-  ["codemirror", /node_modules\/(?:@lezer|@codemirror)\//],
-  ["prosemirror", /node_modules\/prosemirror-[^/]+\//],
-  ["vue", /node_modules\/(?:@vue|vue)\//],
-  ["milkdown", /node_modules\/@milkdown\//],
 ];
 
 // https://vite.dev/config/
@@ -47,7 +41,7 @@ export default defineConfig(() => ({
   optimizeDeps: {
     exclude: ["elkjs/lib/elk.bundled.js"],
     include: [
-      "elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu",
+      "elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu", "@astryxdesign/core/CodeBlock",
       "@astryxdesign/core/i18n", "@astryxdesign/core/locales/zh-CN.generated.js",
       "@astryxdesign/core/locales/zh-TW.generated.js", "react-i18next", "@vue/reactivity",
     ],

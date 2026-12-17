@@ -1,0 +1,52 @@
+.mdkit-source-single-stage .cm-scroller {
+  /* The trailing inset includes CodeMirror's content and line padding. */
+  --mdkit-source-padding: calc(var(--spacing-4) + var(--spacing-0-5));
+  padding-inline-start: var(--mdkit-page-margin);
+  justify-content: flex-end;
+}
+
+/* Let the gap between line numbers and text shrink for long documents. */
+.mdkit-source-single-stage .cm-scroller > .cm-gutters {
+  order: -1;
+}
+
+.mdkit-source-single-stage .cm-scroller::before {
+  content: '';
+  flex: 0 1 var(--spacing-4);
+}
+
+.mdkit-source-single-stage .cm-lineNumbers .cm-gutterElement {
+  padding-inline-start: 0;
+}
+
+.mdkit-source-single-stage .cm-scroller > .cm-content {
+  padding-inline-start: 0;
+  flex: 0 0 calc(100% - var(--mdkit-page-inset) + var(--spacing-0-5));
+}
+
+/* Match the preview's writing space and outer padding in both scroll modes. */
+.mdkit-split-stage .mdkit-source-host .cm-content {
+  padding-block-end: calc(var(--mdkit-writing-space) + var(--spacing-4));
+}
+
+/* Standalone CodeMirror sets inline padding-bottom via scrollPastEnd(). */
+.mdkit-source-host[data-fits-page] .cm-content {
+  padding-block-end: 0 !important;
+}
+
+/* CodeMirror source mode host */
+.mdkit-source-host {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background-color: var(--color-background-surface);
+  overflow: hidden;
+}
+
+.mdkit-source-host[data-line-numbers='false'] .cm-gutters {
+  display: none;
+}
+
+.mdkit-split-source-pane .mdkit-source-host[data-line-numbers='false'] .cm-content {
+  padding-inline: var(--spacing-6);
+}

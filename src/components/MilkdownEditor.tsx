@@ -1,3 +1,7 @@
+import 'katex/dist/katex.min.css';
+import '@milkdown/crepe/theme/common/style.css';
+import '@milkdown/crepe/theme/frame.css';
+import '../editors/milkdown.css';
 import { useTranslation } from 'react-i18next';
 import { updateCrepeLanguage, toolbarLabels, blockLabels, codeLabels, imageLabels } from '../i18n/crepe';
 import { codePhrases } from '../i18n/codePhrases';
@@ -274,6 +278,7 @@ function createSession(
 ) {
   const root = document.createElement('section');
   let props = initial;
+  let darkTheme = initial.isDark;
   let language = locale();
   let attached = false;
   let ready = false;
@@ -446,7 +451,6 @@ function createSession(
   });
 
   function sync(next: MilkdownEditorProps) {
-    const themeChanged = props.isDark !== next.isDark;
     props = next;
     if (attached) diagrams?.setTheme(props.isDark);
     if (!ready) return;
@@ -455,8 +459,9 @@ function createSession(
       crepe.editor.action(updateCrepeLanguage);
       language = locale();
     }
-    if (themeChanged || languageChanged) {
+    if (darkTheme !== props.isDark || languageChanged) {
       crepe.editor.action(setCodeMirrorTheme([props.isDark ? oneDarkTheme : [], codePhrases()]));
+      darkTheme = props.isDark;
     }
     const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
     view.dom.spellcheck = props.spellCheck;
@@ -513,7 +518,8 @@ function createSession(
     requestAnimationFrame(layout);
   })();
 
-  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void, dark: boolean) {
+  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void, dark: boolean,
+                  onFailure: (error: unknown) => void) {
     attached = true;
     host.appendChild(root);
     diagrams?.setTheme(dark);
@@ -651,6 +657,8 @@ function createSession(
           return changed;
         },
       });
+    }).catch(error => {
+      if (!disposed) onFailure(error);
     });
     const scroller = host.closest<HTMLElement>('.mdkit-editor-scroll, .mdkit-split-preview-scroll');
     if (scroller) {
@@ -693,7 +701,8 @@ function createSession(
     };
   }
 
-  return { extensions, attach, sync, destroy: () => created.then(() => crepe.destroy()) };
+  // A closed tab can still be waiting on creation. Only tear down a live editor.
+  return { extensions, attach, sync, destroy: () => created.then(() => crepe.destroy(), () => {}) };
 }
 
 // Keep the ProseMirror selection, history and schema together. Inactive views
@@ -722,6 +731,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
   const host = useRef<HTMLElement | null>(null);
   const [hints, setHints] = useState<ToolHint[]>([]);
   const [hintVersion, resetHints] = useState(0);
+  const [failure, setFailure] = useState<Error>();
   const showToast = useToast();
   const extensions = useEditorStore((s) => s.settings.markdown);
   useLayoutEffect(() => {
@@ -732,10 +742,16 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       session = createSession(props, showToast, extensions);
       sessions.set(props.docKey, session);
     }
-    return session.attach(host.current!, setHints, props.isDark);
+    return session.attach(host.current!, setHints, props.isDark, error => {
+      if (sessions.get(props.docKey) !== session) return;
+      sessions.delete(props.docKey);
+      void session.destroy();
+      setFailure(error instanceof Error ? error : new Error(String(error)));
+    });
   }, [props.docKey, showToast, extensions, i18n.language]);
 
   useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props, i18n.language]);
+  if (failure) throw failure;
 
   return (
     <section

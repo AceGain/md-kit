@@ -84,11 +84,8 @@ import { subscribeAppBridge } from './store/appBridge';
 import { version } from '../package.json';
 import { getEditorActionTarget } from './lib/editorActions';
 import { DocumentProperties, YamlPreview, type PropertyRequest } from './components/DocumentProperties';
-import { MilkdownEditor } from './components/MilkdownEditor';
-import {
-  SourceEditor,
-  type SourceEditorHandle,
-} from './components/SourceEditor';
+import type { SourceEditorHandle } from './components/SourceEditor';
+import { MilkdownEditor, SourceEditor } from './editors/EditorHost';
 import { OutlinePanel } from './components/OutlinePanel';
 import { SearchDialog } from './components/SearchDialog';
 import { ConfirmDialogs } from './components/ConfirmDialogs';
