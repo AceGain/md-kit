@@ -86,6 +86,10 @@ try {
   compare({}, [...create, '--dry-run'], '内容\r\n正文');
   compare(files, create, '', 1);
   compare(files, ['write', file, '--if-match', 'stale', '--stdin'], 'content', 3);
+  const longDoc = Array.from({ length: 68 }, (_, i) => 'line ' + i + '\n').join('');
+  const preview = ['write', file, '--if-match', hash(longDoc), '--stdin', '--dry-run', '--diff'];
+  compare({ [file]: longDoc }, preview, 'X\n'.repeat(2049) + longDoc);
+  compare({ [file]: longDoc }, preview, 'X\n'.repeat(1100) + longDoc + 'Y\n'.repeat(1100));
   for (const [before, after] of [
     ['\uFEFFa\r\nb\r\nc\n', 'a\nnew\nb\nc\n'],
     ['a\rb\rc', 'a\nb\nc'],

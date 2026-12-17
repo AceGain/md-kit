@@ -1,6 +1,9 @@
 //! The disk hash covers BOM and line terminators. Edits use normalized LF text.
 use sha2::{Digest, Sha256};
-use std::fmt::Write;
+use std::{collections::HashMap, fmt::Write};
+
+const MAX_EDITS: usize = 2048;
+const CONTEXT: usize = 4;
 
 pub fn hash(raw: &str) -> String {
     format!("sha256:{:x}", Sha256::digest(raw.as_bytes()))
@@ -15,9 +18,12 @@ pub fn normalize(raw: &str) -> String {
 // Myers shortest edit path. As in the editor, prefer deletion on ties,
 // preserve repeated lines by position when possible and bound the trace.
 fn edits(a: &[&str], b: &[&str]) -> Option<Vec<char>> {
+    if a.len().abs_diff(b.len()) > MAX_EDITS {
+        return None;
+    }
     let (n, m) = (a.len() as i64, b.len() as i64);
     let mut rows: Vec<Vec<i64>> = vec![];
-    for d in 0..=(n + m).min(2048) {
+    for d in 0..=(n + m).min(MAX_EDITS as i64) {
         let mut row = Vec::with_capacity(d as usize + 1);
         for j in 0..=d as usize {
             let k = 2 * j as i64 - d;
@@ -128,6 +134,52 @@ pub fn encode(original: &str, normalized: &str) -> String {
     result
 }
 
+// Beyond the trace budget, preserve common ends and use matching context
+// windows to keep unrelated sections out of large patches. Only patch output
+// uses this fallback. Mixed line endings follow the editor's positional rule.
+fn large_patch_edits(a: &[&str], b: &[&str]) -> Vec<char> {
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[prefix..], &b[prefix..]);
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (a, b) = (&a[..a.len() - suffix], &b[..b.len() - suffix]);
+    let mut ops = vec![' '; prefix];
+    let (mut i, mut j) = (0, 0);
+    if a.len().min(b.len()) >= CONTEXT {
+        let mut windows = HashMap::new();
+        for (pos, chunk) in b.windows(CONTEXT).enumerate() {
+            windows.entry(chunk).or_insert(pos);
+        }
+        for (start, chunk) in a.windows(CONTEXT).enumerate() {
+            if start < i {
+                continue;
+            }
+            let Some(&next) = windows.get(chunk) else {
+                continue;
+            };
+            if next < j {
+                continue;
+            }
+            ops.extend(std::iter::repeat_n('-', start - i));
+            ops.extend(std::iter::repeat_n('+', next - j));
+            (i, j) = (start, next);
+            while i < a.len() && j < b.len() && a[i] == b[j] {
+                ops.push(' ');
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    ops.extend(std::iter::repeat_n('-', a.len() - i));
+    ops.extend(std::iter::repeat_n('+', b.len() - j));
+    ops.extend(std::iter::repeat_n(' ', suffix));
+    ops
+}
+
 pub fn diff(name: &str, old: &str, new: &str) -> String {
     let mut out = format!(
         "Index: {name}\n{}\n--- {name}\n+++ {name}\n",
@@ -138,18 +190,13 @@ pub fn diff(name: &str, old: &str, new: &str) -> String {
     }
     let a: Vec<_> = old.split_inclusive('\n').collect();
     let b: Vec<_> = new.split_inclusive('\n').collect();
-    // For unusually large rewrites a full replacement is still a valid patch.
-    let ops = edits(&a, &b).unwrap_or_else(|| {
-        let mut v = vec!['-'; a.len()];
-        v.resize(a.len() + b.len(), '+');
-        v
-    });
+    let ops = edits(&a, &b).unwrap_or_else(|| large_patch_edits(&a, &b));
     let mut ranges: Vec<std::ops::Range<usize>> = vec![];
     for (i, op) in ops.iter().enumerate() {
         if *op == ' ' {
             continue;
         }
-        let span = i.saturating_sub(4)..(i + 5).min(ops.len());
+        let span = i.saturating_sub(CONTEXT)..(i + CONTEXT + 1).min(ops.len());
         match ranges.last_mut() {
             Some(last) if last.end >= span.start => last.end = span.end,
             _ => ranges.push(span),
@@ -210,5 +257,36 @@ mod tests {
         );
         assert!(diff("x","a\nb","a\nc").ends_with("@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n"));
         assert!(diff("x", "", "c\n").ends_with("@@ -0,0 +1,1 @@\n+c\n"));
+    }
+
+    #[test]
+    fn long_insertions_keep_only_four_unchanged_context_lines() {
+        let old = "a\nb\nc\nd\ne\nf\n";
+        let new = "X\n".repeat(2049) + old;
+        let patch = diff("x", old, &new);
+        assert!(patch.ends_with(&format!(
+            "@@ -1,4 +1,2053 @@\n{} a\n b\n c\n d\n",
+            "+X\n".repeat(2049)
+        )));
+        assert!(diff("x", &new, old).ends_with(&format!(
+            "@@ -1,2053 +1,4 @@\n{} a\n b\n c\n d\n",
+            "-X\n".repeat(2049)
+        )));
+    }
+
+    #[test]
+    fn large_edits_do_not_replace_unchanged_sections_between_them() {
+        let middle = "a\nb\nc\nd\nuntouched\ne\nf\ng\nh\n";
+        let old = format!("start\n{middle}end\n");
+        let new = format!(
+            "start\n{}{middle}{}end\n",
+            "X\n".repeat(1100),
+            "Y\n".repeat(1100)
+        );
+        let patch = diff("x", &old, &new);
+        assert!(patch.contains("@@ -1,5 +1,1105 @@\n start\n"));
+        assert!(patch.contains("@@ -7,5 +1107,1105 @@\n e\n"));
+        assert!(!patch.contains("untouched"));
+        assert!(patch.ends_with(" end\n"));
     }
 }
