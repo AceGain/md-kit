@@ -45,6 +45,77 @@ try {
     await sidebar.waitFor({ state: expanded ? 'visible' : 'hidden' });
   };
   assert.deepEqual(await preferences(), [true, true]);
+  // Wait beyond the restore debounce, including cases where a panel must
+  // stay closed. The window has 16px of outer padding and an 8px sash.
+  const resize = async (width, left, right) => {
+    await viewport(width);
+    await page.waitForFunction(([left, right]) =>
+      document.querySelector('#mdkit-sidebar-toggle').ariaExpanded === String(left)
+        && !!document.querySelector('.mdkit-outline-dock:not([inert])') === right,
+    [left, right]);
+    await page.waitForTimeout(180);
+    await settle();
+    assert.equal(await toggle.getAttribute('aria-expanded'), String(left), 'sidebar at ' + width);
+    assert.equal(await dock.isVisible(), right, 'outline at ' + width);
+  };
+  const previewWidth = () => page.locator('.mdkit-preview-canvas').evaluate(el => el.offsetWidth);
+  await resize(1300, true, true);
+  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 216);
+  assert.equal(await previewWidth(), 708);
+  const leftSash = page.locator('.mdkit-resize-sash');
+  const handle = await leftSash.boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 90, handle.y + 60, { steps: 4 });
+  await page.mouse.up();
+  await resize(1300, true, false);
+  assert.equal(await page.evaluate(() => editor().sidebarManualWidth), 306);
+  await resize(1450, true, true);
+  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 306);
+  await leftSash.dblclick();
+  await page.waitForFunction(() => editor().sidebarManualWidth === null);
+  await resize(1264, true, true);
+  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 180);
+  await resize(1263, false, true);
+  await resize(1287, false, true);
+  await resize(1288, true, true);
+  await resize(1200, false, true);
+  assert.equal(await previewWidth(), 708);
+  await resize(1076, false, true);
+  await resize(1075, false, false);
+  await resize(1099, false, false);
+  await page.evaluate(() => {
+    const toggle = document.getElementById('mdkit-sidebar-toggle');
+    window.sidebarStates = [];
+    window.sidebarObserver = new MutationObserver(() => window.sidebarStates.push(toggle.ariaExpanded));
+    window.sidebarObserver.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'] });
+  });
+  await resize(1100, false, true);
+  assert.deepEqual(await page.evaluate(() => {
+    window.sidebarObserver.disconnect();
+    return window.sidebarStates;
+  }), []);
+  await page.locator('#mdkit-outline-trigger').click();
+  await expectSidebar(true);
+  await dock.waitFor({ state: 'hidden' });
+  await page.locator('#mdkit-outline-trigger').click();
+  await expectSidebar(false);
+  await dock.waitFor();
+  await page.evaluate(() => editor().updateSettings({ autoResizeSidebar: false }));
+  await page.evaluate(() => editor().setSidebarManualWidth(512));
+  for (const width of [1650, 1300, 1260, 1230, 1100, 1060]) {
+    await resize(width, width === 1650, width !== 1060);
+  }
+  await resize(1650, true, true);
+  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 512);
+  await page.evaluate(() => editor().updateSettings({ autoResizeSidebar: true }));
+  await resize(1200, false, true);
+  await page.keyboard.press('Control+,');
+  await expectSidebar(true);
+  await dock.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '返回编辑器' }).click();
+  await expectSidebar(false);
+  await dock.waitFor();
   await viewport(900);
   await expectSidebar(false);
   await trigger.hover();
@@ -174,6 +245,69 @@ try {
   await page.evaluate(() => editor().updateSettings({ fontSize: 18 }));
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.ProseMirror h1')).fontSize === '36px');
   assert.deepEqual(await sizes(), [36, 28.8, 24, 21.6, 19.2, 18]);
+
+  // A sudden resize can wrap a long preview twice while the sidebar slides.
+  await page.evaluate(async () => {
+    const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');
+    editor().resetSettings();
+    editor().setViewMode('wysiwyg');
+    const content = Array.from({ length: 70 }, (_, i) =>
+      '## Section ' + i + '\n\n' + 'Some long text including useful words. '.repeat(16)).join('\n\n');
+    const tab = diskTab('C:/Notes/stability.md', content);
+    useEditorStore.setState(tabSelection([tab], tab.id, []));
+  });
+  await resize(1450, true, true);
+  const preview = page.locator('.mdkit-editor-scroll .ProseMirror');
+  const mark = preview.locator('h2').nth(40);
+  await mark.waitFor();
+  await preview.focus();
+  await mark.evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(150);
+  const position = () => mark.evaluate(el =>
+    el.getBoundingClientRect().top - el.closest('.mdkit-editor-scroll').getBoundingClientRect().top);
+  const original = await position();
+  for (const width of [920, 1450, 910, 1450]) {
+    await resize(width, width === 1450, width === 1450);
+    assert.ok(Math.abs(await position() - original) < 2, 'reading position at ' + width);
+    assert.ok(await preview.evaluate(el => document.activeElement === el));
+  }
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => editor().setViewMode('source'));
+  await resize(1200, false, true);
+  await resize(900, false, false);
+  await page.locator('#mdkit-outline-trigger').hover();
+  await page.locator('#mdkit-floating-outline').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#mdkit-floating-outline').waitFor({ state: 'hidden' });
+  await page.mouse.move(0, 0);
+  for (const width of [1400, 1000, 1275, 1260, 1400]) await viewport(width);
+  await resize(1200, false, true);
+  assert.equal(await page.evaluate(() => document.getAnimations().some(a =>
+    a instanceof CSSTransition && a.transitionProperty.startsWith('--mdkit-'))), false);
+
+  // Empty workspaces and heading-free documents use the space for navigation.
+  await page.evaluate(async () => {
+    const { useEditorStore, tabSelection } = await import('/src/store/useEditorStore.ts');
+    useEditorStore.setState(tabSelection([], null, []));
+  });
+  await resize(900, true, false);
+  await page.evaluate(async () => {
+    const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');
+    const tab = diskTab('C:/Notes/text.md', 'Plain text');
+    useEditorStore.setState(tabSelection([tab], tab.id, []));
+  });
+  await resize(1200, true, false);
+  const replaceText = content => page.evaluate(text => {
+    const tab = editor().tabs[0];
+    editor().updateTabContent(tab.id, text, tab.revision);
+  }, content);
+  await replaceText('# Newly typed heading');
+  await resize(1200, true, false);
+  await page.locator('#mdkit-outline-trigger').click();
+  await resize(1200, false, true);
+  await replaceText('Plain text');
+  await resize(1200, false, true);
   assert.deepEqual(errors, []);
   console.log('Sidebar, outline, transitions, split pane controls and heading typography passed');
 } finally {
