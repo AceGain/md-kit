@@ -6,12 +6,12 @@ Var MDKitPathOwned
 ; These MUI callbacks apply only to the first page (Welcome).
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW MDKitShowPath
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE MDKitReadPath
-LangString MDKitAddPath 1033 "Add mdkit to the user PATH"
-LangString MDKitAddPath 2052 "将 mdkit 添加到用户 PATH"
-LangString MDKitAddPath 1028 "將 mdkit 加入使用者 PATH"
-LangString MDKitPathError 1033 "Could not update the user PATH. Check the mdkit entry manually."
-LangString MDKitPathError 2052 "无法更新用户 PATH，请手动检查 mdkit 路径。"
-LangString MDKitPathError 1028 "無法更新使用者 PATH，請手動檢查 mdkit 路徑。"
+LangString MDKitAddPath 1033 "Add mdkit-cli to the user PATH"
+LangString MDKitAddPath 2052 "将 mdkit-cli 添加到用户 PATH"
+LangString MDKitAddPath 1028 "將 mdkit-cli 加入使用者 PATH"
+LangString MDKitPathError 1033 "Could not update the user PATH. Check the mdkit-cli entry manually."
+LangString MDKitPathError 2052 "无法更新用户 PATH，请手动检查 mdkit-cli 路径。"
+LangString MDKitPathError 1028 "無法更新使用者 PATH，請手動檢查 mdkit-cli 路徑。"
 
 Function MDKitLoadPath
   ${If} $MDKitPathEnabled == ""

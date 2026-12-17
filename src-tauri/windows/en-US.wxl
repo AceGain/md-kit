@@ -1,4 +1,4 @@
 <WixLocalization Culture="en-us" xmlns="http://schemas.microsoft.com/wix/2006/localization">
-  <String Id="MDKitPathLabel">Add mdkit to the system PATH</String>
-  <String Id="MDKitPathHint">Run mdkit from any new terminal or AI client. You can always use the full path shown in Settings > AI integration.</String>
+  <String Id="MDKitPathLabel">Add mdkit-cli to the system PATH</String>
+  <String Id="MDKitPathHint">Run mdkit-cli from any new terminal or AI client. You can always use the full path shown in Settings > AI integration.</String>
 </WixLocalization>

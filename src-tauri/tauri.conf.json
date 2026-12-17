@@ -57,7 +57,7 @@
           "zh-TW": { "localePath": "windows/zh-TW.wxl" }
         },
         "fragmentPaths": ["./windows/open-with.wxs"],
-        "componentRefs": ["MDKitOpenWith", "MDKitCliPath"]
+        "componentRefs": ["MDKitOpenWith", "MDKitCliPath", "MDKitLegacyCommand"]
       }
     },
     "license": "GPL-3.0-only",

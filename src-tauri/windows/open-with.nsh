@@ -3,6 +3,26 @@
 ; Offer MD Kit in Explorer without changing the extension default or UserChoice.
 !define MDKIT_CLASS "Software\Classes\MDKit.Markdown"
 !define MDKIT_APP "Software\Classes\Applications\md-kit.exe"
+Var MDKitOldCommand
+
+; Preserve an existing MCP client's absolute command on upgrades only. The
+; previous updater removes the two files but keeps the PATH preference.
+!macro NSIS_HOOK_PREINSTALL
+  ReadRegStr $MDKitOldCommand HKCU "${MANUPRODUCTKEY}" "CliLayout"
+  ${If} $MDKitOldCommand == ""
+    ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "CliPathEnabled"
+    ReadRegStr $1 HKCU "${MANUPRODUCTKEY}" ""
+    ${If} $0 != ""
+    ${AndIf} $1 == "$INSTDIR"
+      ${If} ${FileExists} "$INSTDIR\cli\mdkit-fs.exe"
+      ${AndIf} ${FileExists} "$INSTDIR\cli\mdkit.exe"
+        StrCpy $MDKitOldCommand "replace"
+      ${ElseIf} $UpdateMode == 1
+        StrCpy $MDKitOldCommand "legacy"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 !macro MDKitExtension EXT
   WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "MDKit.Markdown" ""
@@ -11,6 +31,22 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; Retire the former pair only after the new payload has been copied.
+  ${If} $MDKitOldCommand == "replace"
+    Delete "$INSTDIR\cli\mdkit.exe"
+    Delete "$INSTDIR\cli\mdkit-fs.exe"
+    StrCpy $MDKitOldCommand "legacy"
+  ${EndIf}
+  ${If} $MDKitOldCommand == "legacy"
+    System::Call 'kernel32::CreateHardLinkW(w "$INSTDIR\cli\mdkit.exe", w "$INSTDIR\cli\mdkit-cli.exe", p 0)i.r0'
+    ${If} $0 == 1
+      WriteRegStr HKCU "${MANUPRODUCTKEY}" "CliLayout" "legacy"
+    ${Else}
+      DetailPrint "Could not create the legacy mdkit.exe link. Use mdkit-cli.exe."
+    ${EndIf}
+  ${Else}
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "CliLayout" "single"
+  ${EndIf}
   Call MDKitLoadPath
   ReadRegStr $MDKitPathOwned HKCU "${MANUPRODUCTKEY}" "CliPathOwned"
   WriteRegStr HKCU "${MANUPRODUCTKEY}" "CliPathEnabled" "$MDKitPathEnabled"
@@ -57,6 +93,13 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "CliLayout"
+  ${If} $0 == "legacy"
+    Delete "$INSTDIR\cli\mdkit.exe"
+  ${EndIf}
+  ${If} $UpdateMode != 1
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "CliLayout"
+  ${EndIf}
   ; The optional app-data cleanup can delete the product key before POSTUNINSTALL.
   ReadRegStr $MDKitPathOwned HKCU "${MANUPRODUCTKEY}" "CliPathOwned"
 !macroend

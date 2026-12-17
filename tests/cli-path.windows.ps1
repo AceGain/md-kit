@@ -7,7 +7,11 @@ $cli = "$env:LOCALAPPDATA\MD Kit\cli"
 $scriptPath = Join-Path $PSScriptRoot '..\src-tauri\windows\cli-path.ps1'
 
 function Test-PathChange([string]$Enabled, [string]$Owned, [int]$Code, [string]$Expected) {
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $scriptPath -Directory $cli -Enabled $Enabled -Owned "$Owned" -EnvironmentKey $subkey
+    # Windows PowerShell 5.1 drops empty arguments when starting a child
+    # process. Use the script's empty default if there is no owned entry.
+    $ownership = @()
+    if ($Owned) { $ownership = @('-Owned', $Owned) }
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $scriptPath -Directory $cli -Enabled $Enabled @ownership -EnvironmentKey $subkey
     if ($LASTEXITCODE -ne $Code) { throw "Unexpected exit status $LASTEXITCODE instead of $Code" }
     $actual = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     if ($actual -cne $Expected) { throw "Unexpected Path value $actual" }
