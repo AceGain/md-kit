@@ -71,6 +71,21 @@ try {
   await welcome.locator('.milkdown .ProseMirror').first().waitFor();
   await welcome.close();
 
+  // The early CSS request is only a preload. Vite must still observe failures
+  // and replace the failed stylesheet before an editor can mount on retry.
+  const unstyled = await browser.newPage({ locale: 'en-US' });
+  const css = /\/assets\/MilkdownEditor-.*\.css$/;
+  await unstyled.route(css, route => route.abort());
+  await unstyled.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
+  const retryStyle = unstyled.getByRole('button', { name: 'Retry', exact: true });
+  await retryStyle.waitFor({ timeout: 5000 });
+  assert.equal(await unstyled.locator('.milkdown .ProseMirror').count(), 0);
+  await unstyled.unroute(css);
+  await retryStyle.click();
+  await unstyled.locator('.milkdown .ProseMirror').first().waitFor({ timeout: 5000 });
+  assert.ok(await unstyled.evaluate(() => [...document.styleSheets].some(s => s.href?.includes('MilkdownEditor-'))));
+  await unstyled.close();
+
   // An unused pane must not pull in its styles, even on an empty mode change.
   const { page, requests } = await emptyWorkspace();
   await page.keyboard.press('Control+/');

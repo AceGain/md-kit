@@ -36,7 +36,10 @@ export default defineConfig(() => ({
         if (!preview || preview.type !== 'chunk') return html;
         const files = [preview.fileName, ...preview.imports, ...(preview.viteMetadata?.importedCss ?? [])]
           .filter(file => !html.includes('"/' + file + '"'));
-        return [{ tag: 'script', injectTo: 'head', children: `
+        // Start before the shell stylesheet. Let the dynamic import install the
+        // real stylesheet so Vite waits for it and can retry a failed request.
+        return html.replace('</title>', `</title>
+        <script>
           (() => {
             if (!window.__MDKIT_OPEN_ON_START__) {
               try {
@@ -45,13 +48,14 @@ export default defineConfig(() => ({
             }
             for (const file of ${JSON.stringify(files)}) {
               const link = document.createElement('link');
-              link.rel = file.endsWith('.css') ? 'stylesheet' : 'modulepreload';
+              link.rel = file.endsWith('.css') ? 'preload' : 'modulepreload';
+              if (link.rel === 'preload') link.as = 'style';
               link.crossOrigin = '';
               link.href = '/' + file;
               document.head.appendChild(link);
             }
           })();
-        ` }];
+        </script>`);
       },
     },
   }, {
