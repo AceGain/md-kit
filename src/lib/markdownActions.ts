@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import { parser, Strikethrough } from '@lezer/markdown';
 import type { ActionPayload, EditorAction } from './editorActions.ts';
 
@@ -60,7 +61,7 @@ function toggleMark(text: string, from: number, to: number, mark: string): Markd
         anchor: first.left + inset, head: first.left + insert.length - Math.max(0, last.right - to - last.size) };
     }
   }
-  const value = content || '文字';
+  const value = content || t($ => $.editor.text);
   const anchor = from + mark.length;
   return { from, to, insert: mark + value + mark, anchor, head: anchor + value.length };
 }
@@ -81,7 +82,7 @@ export function markdownAction(text: string, from: number, to: number, action: E
     if (before && after && before[1] === after[2] && before[2] === after[1]) {
       return { from: from - before[0].length, to: to + after[0].length, insert: selected, anchor: from - before[0].length, head: to - before[0].length };
     }
-    const content = selected || '代码';
+    const content = selected || t($ => $.editor.code);
     const fence = '`'.repeat(Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length)) + 1);
     const padding = content.startsWith('`') || content.endsWith('`') || /^ .* $/.test(content) ? ' ' : '';
     return replace(fence + padding + content + padding + fence, fence.length + padding.length, fence.length + padding.length + content.length);
@@ -90,7 +91,7 @@ export function markdownAction(text: string, from: number, to: number, action: E
   if (mark) return toggleMark(text, from, to, mark);
   if (action === 'link' || action === 'image') {
     if (!payload?.url.trim()) return null;
-    const content = label(payload.text || selected || (action === 'image' ? '图片说明' : '链接文字'));
+    const content = label(payload.text || selected || (action === 'image' ? t($ => $.editor.caption) : t($ => $.editor.linkText)));
     return replace(`${action === 'image' ? '!' : ''}[${content}](${destination(payload.url)})`);
   }
   if (action === 'paragraph' || action.startsWith('heading') || action === 'bulletList' || action === 'orderedList' || action === 'taskList' || action === 'blockquote') {
@@ -118,10 +119,10 @@ export function markdownAction(text: string, from: number, to: number, action: E
   }
   const codeFence = '`'.repeat(Math.max(3, ...(selected.match(/`+/g) ?? []).map((run) => run.length + 1)));
   const snippets: Partial<Record<EditorAction, string>> = {
-    table: '| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |',
-    codeBlock: codeFence + '\n' + (selected || '代码') + '\n' + codeFence,
+    table: t($ => $.editor.tableExample),
+    codeBlock: codeFence + '\n' + (selected || t($ => $.editor.code)) + '\n' + codeFence,
     math: '$$\n' + (selected || 'E = mc^2') + '\n$$',
-    mermaid: '```mermaid\ngraph TD\n  A[开始] --> B[结束]\n```',
+    mermaid: t($ => $.editor.mermaidExample),
     hr: '---',
   };
   const snippet = snippets[action];

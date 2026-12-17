@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { codePhrases } from '../i18n/codePhrases';
 import { characterCount } from '../lib/textCount';
 import { memo, useEffect, useLayoutEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import {
@@ -237,6 +239,8 @@ export const SourceEditor = memo(function SourceEditor({
   onCursorChange,
   onScrollElementReady,
 }: SourceEditorProps) {
+  const { i18n } = useTranslation();
+  const phrases = useRef(new Compartment());
   const codeHighlight = useEditorStore((s) => s.settings.markdown.codeHighlight);
   const hostRef = useRef<HTMLElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -376,6 +380,7 @@ export const SourceEditor = memo(function SourceEditor({
       history(),
       EditorView.lineWrapping,
       markdown({ codeLanguages: codeHighlight ? languages : [], extensions: [Strikethrough] }),
+      phrases.current.of(codePhrases()),
       themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
       baseEditorTheme,
       flashLineField,
@@ -573,6 +578,10 @@ export const SourceEditor = memo(function SourceEditor({
       view.destroy();
     };
   }, [docKey, codeHighlight, isSplit]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: phrases.current.reconfigure(codePhrases()) });
+  }, [i18n.language]);
 
   // Hot-toggle line numbers without destroying EditorView (preserves undo stack & scroll)
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import { ViewPlugin, type EditorView } from '@codemirror/view';
 import { CodeMirrorBlock } from '@milkdown/kit/component/code-block';
 import { nodeViewCtx, SchemaReady } from '@milkdown/kit/core';
@@ -59,7 +60,7 @@ export function createMermaidPreviews(layout: () => void) {
             previews.delete(view);
             if (language.toLowerCase() !== 'mermaid') return fallback(language, content, apply);
             if (!content.trim()) {
-              return '<p class="mdkit-mermaid-empty">输入 Mermaid 语法以实时预览图表</p>';
+              return '<p class="mdkit-mermaid-empty">' + t($ => $.editor.mermaidEmpty) + '</p>';
             }
             const preview = { block, apply, revision: 0 };
             previews.set(view, preview);

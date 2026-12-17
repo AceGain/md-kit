@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { parseBlocks } from './markdownBlocks.ts';
 import type { OutlineHeading } from '../types/editor';
@@ -72,17 +73,17 @@ function readDocument(rawYaml: string) {
   if (problem) {
     const line = Math.min(problem.linePos?.[0].line ?? 1, rawYaml.split('\n').length);
     const messages: Record<string, string> = {
-      DUPLICATE_KEY: '属性名称重复',
-      BAD_INDENT: '请检查缩进和括号是否匹配',
-      MISSING_CHAR: '请检查引号或括号是否闭合',
-      MULTILINE_IMPLICIT_KEY: '属性名称不能跨行，请检查冒号和缩进',
-      BLOCK_AS_IMPLICIT_KEY: '请检查属性名称和缩进',
-      UNEXPECTED_TOKEN: '请检查标点、引号和缩进',
-      TAB_AS_INDENT: '请使用空格缩进',
+      DUPLICATE_KEY: t($ => $.errors.duplicate),
+      BAD_INDENT: t($ => $.errors.indent),
+      MISSING_CHAR: t($ => $.errors.quotes),
+      MULTILINE_IMPLICIT_KEY: t($ => $.errors.multiline),
+      BLOCK_AS_IMPLICIT_KEY: t($ => $.errors.nameIndent),
+      UNEXPECTED_TOKEN: t($ => $.errors.punctuation),
+      TAB_AS_INDENT: t($ => $.errors.spaces),
     };
-    throw new Error('第 ' + line + ' 行，' + (messages[problem.code] ?? problem.message.split(' at line ')[0]));
+    throw new Error(t($ => $.errors.line, { line, message: messages[problem.code] ?? problem.message.split(' at line ')[0] }));
   }
-  if (doc.contents && !isMap(doc.contents)) throw new Error('第 1 行，文档属性需要使用键值对');
+  if (doc.contents && !isMap(doc.contents)) throw new Error(t($ => $.errors.mapping));
   return doc;
 }
 
@@ -91,7 +92,7 @@ function readProperties(rawYaml: string) {
   visit(doc, (_, node) => {
     if (isAlias(node) || (isScalar(node) && node.tag) || (isScalar(node) && typeof node.value === 'number' &&
         (!Number.isFinite(node.value) || Math.abs(node.value) > Number.MAX_SAFE_INTEGER))) {
-      throw new Error('此 YAML 包含需要在源码中编辑的值');
+      throw new Error(t($ => $.errors.complex));
     }
   });
   return doc;
@@ -101,11 +102,11 @@ function readProperties(rawYaml: string) {
 export function yamlHeader(raw: string, fenceAtEof = false): string {
   if (!raw.trim()) return '';
   const fence = raw.split(/\r?\n/).findIndex(line => /^---\s*$/.test(line));
-  if (fence >= 0) throw new Error('第 ' + (fence + 1) + ' 行，请只填写两条分隔线之间的属性');
+  if (fence >= 0) throw new Error(t($ => $.errors.fence, { line: fence + 1 }));
   const doc = readDocument(raw);
   // Reject unresolved aliases and excessive alias expansion.
   try { doc.toJS(); } catch {
-    throw new Error('无法解析 YAML 引用，请检查锚点和别名');
+    throw new Error(t($ => $.errors.alias));
   }
   return '---\n' + raw + (fenceAtEof ? '\n---' : '\n---\n');
 }
@@ -124,14 +125,14 @@ export function propertyValue(kind: PropertyKind, input: string) {
     case 'number': {
       const number = Number(input);
       if (!input.trim() || !Number.isFinite(number) || Math.abs(number) > Number.MAX_SAFE_INTEGER)
-        throw new Error('请输入有效范围内的数字');
+        throw new Error(t($ => $.errors.number));
       if (decimalKey(input.trim()) !== decimalKey(String(number))) sourceRequired();
       return number;
     }
     case 'date': {
       const date = new Date(input);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(input) || !Number.isFinite(date.getTime()) ||
-        date.toISOString().slice(0, 10) !== input) throw new Error('请按 YYYY-MM-DD 填写有效日期');
+        date.toISOString().slice(0, 10) !== input) throw new Error(t($ => $.errors.date));
       return input;
     }
     case 'boolean': return input === 'true';
@@ -153,16 +154,16 @@ function decimalKey(input: string) {
 }
 
 function sourceRequired(): never {
-  throw new Error('无法无损修改该属性，请在 YAML 源码中编辑');
+  throw new Error(t($ => $.errors.lossless));
 }
 
 // Serialize only to obtain a correctly quoted replacement. Never use the
 // printed document as the new source: parsing can already round other numbers.
 export function editProperty(parsed: ParsedFrontmatter, key: string, value?: unknown, original = key, replaceNumber = false) {
   if (parsed.parseError) throw new Error(parsed.parseError);
-  if (!key.trim()) throw new Error('请输入属性名称');
+  if (!key.trim()) throw new Error(t($ => $.errors.name));
   const doc = readProperties(parsed.rawYaml);
-  if (original !== key && doc.has(key)) throw new Error('属性名称已存在');
+  if (original !== key && doc.has(key)) throw new Error(t($ => $.properties.duplicate));
   const map = isMap(doc.contents) ? doc.contents : null;
   const pair = map?.items.find(p => isScalar(p.key) && p.key.value === original);
   const oldKey = isScalar(pair?.key) ? pair.key.range : null;

@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import ELK, { type ElkLayoutArguments, type ElkNode } from 'elkjs/lib/elk-api.js';
 import workerUrl from 'elkjs/lib/elk-worker.min.js?url';
 import { elkWorkerScript } from './elkWorkerAsset';
@@ -33,7 +34,7 @@ async function openEngine() {
     api.terminateWorker();
     // elk-api only listens for replies. A worker crash must also settle
     // outstanding requests or Mermaid's render queue stalls indefinitely.
-    for (const reject of pending) reject(new Error('ELK 布局线程异常'));
+    for (const reject of pending) reject(new Error(t($ => $.errors.layout)));
     pending.clear();
   }
   worker.addEventListener('error', close);

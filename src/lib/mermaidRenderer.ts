@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import type Mermaid from 'mermaid';
 
 let currentTheme: 'default' | 'dark' | null = null;
@@ -98,8 +99,8 @@ async function render(
     const orphan = document.getElementById(`d${id}`);
     orphan?.remove();
     const message =
-      err instanceof Error ? err.message : 'Mermaid 语法解析失败';
-    const html = `<div class="mdkit-mermaid-error"><strong>Mermaid 渲染错误</strong><pre>${escapeHtml(message)}</pre></div>`;
+      err instanceof Error ? err.message : t($ => $.editor.mermaidParse);
+    const html = `<div class="mdkit-mermaid-error"><strong>${escapeHtml(t($ => $.editor.mermaidError))}</strong><pre>${escapeHtml(message)}</pre></div>`;
     return { html };
   }
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   memo,
   useCallback,
@@ -24,6 +25,7 @@ export const OutlinePanel = memo(function OutlinePanel({
   headings,
   onSelectHeading,
 }: OutlinePanelProps) {
+  const { t } = useTranslation();
   const activeId = useEditorStore((s) => s.activeHeadingId);
   const outlineScrollRef = useRef<HTMLElement | null>(null);
   const outlineNavRef = useRef<HTMLElement | null>(null);
@@ -135,7 +137,7 @@ export const OutlinePanel = memo(function OutlinePanel({
   return (
     <VStack
       as="section"
-      aria-label="文档大纲"
+      aria-label={t($ => $.common.outline)}
       gap={2}
       className="mdkit-outline-inner">
       <Text type="supporting" weight="semibold" color="secondary" maxLines={1} style={{ flexShrink: 0 }}>
@@ -146,16 +148,15 @@ export const OutlinePanel = memo(function OutlinePanel({
         size="fill"
         isScrollable
         role="region"
-        aria-label="文档大纲列表"
+        aria-label={t($ => $.editor.outlineList)}
         className="mdkit-outline-scroll">
         {outlineItems.length === 0 ? (
           <Text type="supporting" color="secondary">
-            当前文档尚无标题，输入 # 标题 即可自动生成大纲。
-          </Text>
+            {t($ => $.editor.noHeadings)}</Text>
         ) : (
           <Outline
             ref={outlineNavRef}
-            label="文档目录大纲"
+            label={t($ => $.editor.outline)}
             items={outlineItems}
             activeId={resolvedActiveId}
             density="compact"

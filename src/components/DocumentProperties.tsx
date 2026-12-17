@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { t, formatList } from '../i18n/index.ts';
 import { memo, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
@@ -24,13 +26,13 @@ import { getEditorActionTarget } from '../lib/editorActions';
 import { flushEditors, useEditorStore } from '../store/useEditorStore';
 
 const kinds = {
-  text: { label: '文本', icon: Type },
-  number: { label: '数字', icon: Hash },
-  boolean: { label: '布尔值', icon: ToggleLeft },
-  date: { label: '日期', icon: CalendarDays },
-  list: { label: '列表', icon: List },
+  text: { get label() { return t($ => $.properties.text); }, icon: Type },
+  number: { get label() { return t($ => $.properties.number); }, icon: Hash },
+  boolean: { get label() { return t($ => $.properties.boolean); }, icon: ToggleLeft },
+  date: { get label() { return t($ => $.properties.date); }, icon: CalendarDays },
+  list: { get label() { return t($ => $.properties.list); }, icon: List },
 };
-const options = Object.entries(kinds).map(([value, { label }]) => ({ value, label }));
+
 type Field = { name: string; kind: PropertyKind; input: string; original?: string };
 type Edit = { field: Field } | { yaml: string };
 export type PropertyRequest = { tabId: string; edit?: Edit; fromPreview?: boolean };
@@ -39,14 +41,14 @@ type ListProps = { parsed: ParsedFrontmatter; open: (edit: Edit) => void };
 function propertyInfo(parsed: ParsedFrontmatter, name: string, value: unknown) {
   const kind = propertyKind(value);
   if (!kind) return {
-    kind, icon: Code, label: '在 YAML 源码中编辑「' + name + '」',
+    kind, icon: Code, label: t($ => $.properties.editSourceName, { name }),
     display: value == null ? '' : JSON.stringify(value), edit: { yaml: parsed.rawYaml },
   };
-  const display = Array.isArray(value) ? value.join('、') : parsed.numberLiterals?.get(name) ?? String(value);
+  const display = Array.isArray(value) ? formatList(value.map(String)) : parsed.numberLiterals?.get(name) ?? String(value);
   const edit: Edit = { field: {
     name, original: name, kind, input: Array.isArray(value) ? value.join('\n') : display,
   } };
-  const label = '编辑「' + name + '」';
+  const label = t($ => $.properties.editName, { name });
   let icon = kinds[kind].icon;
   if (kind === 'list' && name === 'tags') icon = Tags;
   if (kind === 'text' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(display)) icon = CalendarClock;
@@ -58,6 +60,7 @@ export const YamlPreview = memo(function YamlPreview({ parsed, tabId, setRequest
   tabId: string;
   setRequest: (request: PropertyRequest) => void;
 }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
   const id = useId();
   const entries = Object.entries(parsed.data);
@@ -68,18 +71,18 @@ export const YamlPreview = memo(function YamlPreview({ parsed, tabId, setRequest
   }
 
   return (
-    <VStack as="section" aria-label="文档属性" className="mdkit-metadata" gap={2}>
+    <VStack as="section" aria-label={t($ => $.properties.title)} className="mdkit-metadata" gap={2}>
       <HStack hAlign="between" vAlign="center" gap={1}>
-        <Button label="文档属性" size="sm" variant="ghost" aria-expanded={expanded}
+        <Button label={t($ => $.properties.title)} size="sm" variant="ghost" aria-expanded={expanded}
           icon={<Icon icon={expanded ? ChevronDown : ChevronRight} size="sm" />}
           onClick={() => setExpanded(!expanded)} />
         <HStack gap={1}>
           {!parsed.parseError && (
-            <IconButton label="添加属性" tooltip="添加属性" aria-haspopup="dialog" variant="ghost" size="sm"
+            <IconButton label={t($ => $.properties.add)} tooltip={t($ => $.properties.add)} aria-haspopup="dialog" variant="ghost" size="sm"
               icon={<Icon icon={Plus} size="sm" color="secondary" />}
               onClick={() => open({ field: { name: '', input: '', kind: 'text' } })} />
           )}
-          <IconButton label="编辑 YAML 源码" tooltip="编辑 YAML 源码" aria-haspopup="dialog"
+          <IconButton label={t($ => $.properties.editYaml)} tooltip={t($ => $.properties.editYaml)} aria-haspopup="dialog"
             variant="ghost" size="sm" icon={<Icon icon={Code} size="sm" color="secondary" />}
             onClick={() => open({ yaml: parsed.rawYaml })} />
         </HStack>
@@ -119,6 +122,7 @@ export const YamlPreview = memo(function YamlPreview({ parsed, tabId, setRequest
 });
 
 function PropertyList({ parsed, open }: ListProps) {
+  const { t } = useTranslation();
   const entries = Object.entries(parsed.data);
   const source = () => open({ yaml: parsed.rawYaml });
   if (parsed.parseError) return (
@@ -127,12 +131,12 @@ function PropertyList({ parsed, open }: ListProps) {
         <Icon icon={CircleAlert} color="error" size="sm" />
         <Text type="supporting" wordBreak="break-word">{parsed.parseError}</Text>
       </HStack>
-      <Button label="编辑 YAML 源码" size="sm" onClick={source} />
+      <Button label={t($ => $.properties.editYaml)} size="sm" onClick={source} />
     </VStack>
   );
   return (
     <VStack gap={1}>
-      {!entries.length && <VStack paddingBlock={3}><Text color="secondary">当前文档暂无属性</Text></VStack>}
+      {!entries.length && <VStack paddingBlock={3}><Text color="secondary">{t($ => $.properties.empty)}</Text></VStack>}
       {entries.map(([name, value]) => {
         const { kind, display, edit, label, icon } = propertyInfo(parsed, name, value);
         return (
@@ -140,7 +144,7 @@ function PropertyList({ parsed, open }: ListProps) {
             <Icon icon={icon} color="secondary" size="sm" />
             <VStack width="28%" style={{ minWidth: 0 }}><Text maxLines={1} color="secondary">{name}</Text></VStack>
             <StackItem size="fill" style={{ minWidth: 0 }}>
-              <Text maxLines={1} wordBreak="break-word">{kind ? display || '—' : '在源码中编辑'}</Text>
+              <Text maxLines={1} wordBreak="break-word">{kind ? display || '—' : t($ => $.properties.editSource)}</Text>
             </StackItem>
             <IconButton label={label} tooltip={label} size="sm" variant="ghost"
               icon={<Icon icon={kind ? Pencil : Code} size="sm" />} onClick={() => open(edit)} />
@@ -149,7 +153,7 @@ function PropertyList({ parsed, open }: ListProps) {
       })}
       {!!entries.length && <Divider />}
       <HStack>
-        <Button label="添加属性" icon={<Icon icon={Plus} size="sm" />} size="sm" variant="ghost"
+        <Button label={t($ => $.properties.add)} icon={<Icon icon={Plus} size="sm" />} size="sm" variant="ghost"
           onClick={() => open({ field: { name: '', input: '', kind: 'text' } })} />
       </HStack>
     </VStack>
@@ -159,6 +163,8 @@ function PropertyList({ parsed, open }: ListProps) {
 function FieldForm({ field, update, submit }: {
   field: Field; update: (field: Field) => void; submit: () => void;
 }) {
+  const { t } = useTranslation();
+  const options = Object.entries(kinds).map(([value, { label }]) => ({ value, label }));
   const { input, kind } = field;
   const change = (input: string) => update({ ...field, input });
   function submitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
@@ -171,19 +177,19 @@ function FieldForm({ field, update, submit }: {
     <VStack gap={3}>
       <HStack gap={2} vAlign="end">
         <StackItem size="fill" style={{ minWidth: 0 }}>
-          <TextInput label="属性名称" width="100%" value={field.name} hasAutoFocus={!field.original}
+          <TextInput label={t($ => $.properties.name)} width="100%" value={field.name} hasAutoFocus={!field.original}
             onChange={name => update({ ...field, name })} onKeyDown={submitOnEnter} />
         </StackItem>
-        <Selector label="类型" value={kind} options={options} isDisabled={field.original !== undefined}
+        <Selector label={t($ => $.properties.type)} value={kind} options={options} isDisabled={field.original !== undefined}
           onChange={kind => update({ ...field, kind: kind as PropertyKind, input: kind === 'boolean' ? 'false' : '' })} />
       </HStack>
       {kind === 'boolean' ? (
-        <Switch label="属性值" value={input === 'true'} onChange={checked => change(String(checked))} />
+        <Switch label={t($ => $.properties.value)} value={input === 'true'} onChange={checked => change(String(checked))} />
       ) : kind === 'list' || input.includes('\n') ? (
-        <TextArea width="100%" label="属性值" description={kind === 'list' ? '每行填写一项' : undefined}
+        <TextArea width="100%" label={t($ => $.properties.value)} description={kind === 'list' ? t($ => $.properties.onePerLine) : undefined}
           value={input} onChange={change} rows={5} />
       ) : (
-        <TextInput label="属性值" width="100%" value={input} onChange={change} onKeyDown={submitOnEnter}
+        <TextInput label={t($ => $.properties.value)} width="100%" value={input} onChange={change} onKeyDown={submitOnEnter}
           hasAutoFocus={!!field.original} placeholder={kind === 'date' ? 'YYYY-MM-DD' : undefined} />
       )}
     </VStack>
@@ -198,6 +204,7 @@ interface PanelProps {
 }
 
 export function DocumentProperties({ parsed, tabId, request, setRequest }: PanelProps) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<Edit>();
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState(false);
@@ -208,7 +215,7 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
   }, [edit, parsed.rawYaml]);
   const field = edit && 'field' in edit ? edit.field : undefined;
   const source = edit && 'yaml' in edit ? edit.yaml : undefined;
-  const title = source !== undefined ? 'YAML 源码' : field ? field.original === undefined ? '添加属性' : '编辑属性' : '文档属性';
+  const title = source !== undefined ? t($ => $.properties.yaml) : field ? field.original === undefined ? t($ => $.properties.add) : t($ => $.properties.edit) : t($ => $.properties.title);
   const dirty = draft && JSON.stringify(draft) !== JSON.stringify(request?.edit);
 
   function show(next: PropertyRequest | null) {
@@ -231,12 +238,12 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
       const tab = store.tabs.find(t => t.id === tabId);
       if (!tab || store.activeTabId !== tabId) return;
       const current = parseFrontmatter(tab.content);
-      if (current.rawYaml !== originalYaml.current) throw new Error('属性已变更，请重新打开后编辑');
+      if (current.rawYaml !== originalYaml.current) throw new Error(t($ => $.properties.changed));
       const before = tab.content.slice(0, tab.content.length - current.body.length);
       let after = before;
       if (field) {
         const key = field.name.trim();
-        if (!remove && key !== field.original && Object.prototype.hasOwnProperty.call(current.data, key)) throw new Error('属性名称已存在');
+        if (!remove && key !== field.original && Object.prototype.hasOwnProperty.call(current.data, key)) throw new Error(t($ => $.properties.duplicate));
         const keepNumber = field.kind === 'number' && field.original !== undefined &&
           current.numberLiterals?.get(field.original) === field.input;
         const next = remove ? editProperty(current, field.original!)
@@ -248,17 +255,17 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
         if (source !== current.rawYaml) after = header;
       }
       if (after !== before && !getEditorActionTarget(tabId, store.viewMode)?.editHeader(before, after))
-        throw new Error('编辑器尚未就绪，请稍后重试');
+        throw new Error(t($ => $.properties.notReady));
       finishEdit();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '无法更新文档属性');
+      setError(err instanceof Error ? err.message : t($ => $.properties.failed));
     }
   }
   const content = (
     <VStack gap={3}>
       {source !== undefined ? (
-        <TextArea label="YAML 源码" isLabelHidden width="100%" value={source} rows={10}
-          placeholder="title: 文档标题" hasAutoFocus onChange={yaml => { setDraft({ yaml }); setError(''); }}
+        <TextArea label={t($ => $.properties.yaml)} isLabelHidden width="100%" value={source} rows={10}
+          placeholder={t($ => $.properties.example)} hasAutoFocus onChange={yaml => { setDraft({ yaml }); setError(''); }}
           status={error ? { type: 'error', message: error } : undefined} />
       ) : field ? (
         <FieldForm field={field} update={field => { setDraft({ field }); setError(''); }} submit={() => apply()} />
@@ -273,11 +280,11 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
       {edit && (
         <HStack vAlign="center" gap={2}>
           <StackItem size="fill">
-            {field?.original !== undefined && <IconButton label="删除属性" tooltip="删除属性" variant="ghost"
+            {field?.original !== undefined && <IconButton label={t($ => $.properties.delete)} tooltip={t($ => $.properties.delete)} variant="ghost"
               icon={<Icon icon={Trash2} size="sm" />} onClick={() => apply(true)} />}
           </StackItem>
-          <Button label="取消" onClick={finishEdit} />
-          <Button label="应用" variant="primary" isDisabled={!!field && !field.name.trim()} onClick={() => apply()} />
+          <Button label={t($ => $.dialogs.cancel)} onClick={finishEdit} />
+          <Button label={t($ => $.properties.apply)} variant="primary" isDisabled={!!field && !field.name.trim()} onClick={() => apply()} />
         </HStack>
       )}
     </VStack>
@@ -286,13 +293,13 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
     <>
       <Dialog isOpen={!!request && !discard} onOpenChange={toggle} width="min(32rem, 90vw)">
         <DialogHeader title={title} onOpenChange={toggle} endContent={!edit && !parsed.parseError && (
-          <Button label="YAML 源码" size="sm" variant="ghost" icon={<Icon icon={Code} size="sm" />}
+          <Button label={t($ => $.properties.yaml)} size="sm" variant="ghost" icon={<Icon icon={Code} size="sm" />}
             onClick={() => show({ tabId, edit: { yaml: parsed.rawYaml } })} />
         )} />
         <VStack padding={4}>{content}</VStack>
       </Dialog>
-      <AlertDialog isOpen={discard} onOpenChange={setDiscard} title="放弃未应用的修改？"
-        description="关闭后将丢失本次对文档属性的修改。" cancelLabel="继续编辑" actionLabel="放弃修改"
+      <AlertDialog isOpen={discard} onOpenChange={setDiscard} title={t($ => $.properties.discardConfirm)}
+        description={t($ => $.properties.discardWarning)} cancelLabel={t($ => $.properties.continue)} actionLabel={t($ => $.properties.discard)}
         onAction={() => show(null)} />
     </>
   );

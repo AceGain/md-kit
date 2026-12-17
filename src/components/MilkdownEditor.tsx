@@ -1,3 +1,7 @@
+import { useTranslation } from 'react-i18next';
+import { updateCrepeLanguage, toolbarLabels, blockLabels, codeLabels, imageLabels } from '../i18n/crepe';
+import { codePhrases } from '../i18n/codePhrases';
+import { locale, t } from '../i18n/index.ts';
 import { characterCount } from '../lib/textCount';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
@@ -234,7 +238,7 @@ function observeToolHints(root: HTMLElement, publish: (hints: ToolHint[]) => voi
           item.removeAttribute('title');
         }
         const content = item.classList.contains('operation-item')
-          ? (item.classList.contains('add') ? '插入内容块' : '拖动内容块')
+          ? (item.classList.contains('add') ? t($ => $.editor.insertBlock) : t($ => $.editor.dragBlock))
           : item.dataset.mdkitHint ?? item.ariaLabel;
         if (!content) continue;
         hints.push({ anchorRef: { current: item }, content });
@@ -270,6 +274,7 @@ function createSession(
 ) {
   const root = document.createElement('section');
   let props = initial;
+  let language = locale();
   let attached = false;
   let ready = false;
   let syncing = false;
@@ -288,11 +293,11 @@ function createSession(
     const button = root.querySelector('.milkdown-code-block .copy-button:focus');
     const label = button?.lastChild;
     if (!button || !(label instanceof Text)) {
-      showToast({ body: '代码已复制', uniqueID: 'code-copied' });
+      showToast({ body: t($ => $.editor.copiedCode), uniqueID: 'code-copied' });
       return;
     }
     const original = label.data;
-    label.data = '✓ 已复制';
+    label.data = t($ => $.editor.copied);
     button.toggleAttribute('data-copied', true);
     const timeout = window.setTimeout(() => clearCopyFeedback?.(), 1500);
     clearCopyFeedback = () => {
@@ -313,7 +318,7 @@ function createSession(
     try {
       return await saveUploadedImage(props.filePath, file, useEditorStore.getState().settings.defaultAssetsDir);
     } catch (error) {
-      showToast({ type: 'error', body: '图片保存失败，' + String(error) });
+      showToast({ type: 'error', body: t($ => $.editor.imageFailed, { error: String(error) }) });
       throw error;
     }
   };
@@ -344,22 +349,16 @@ function createSession(
             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>`,
       },
-      [Crepe.Feature.Toolbar]: {
-        boldLabel: '加粗',
-        italicLabel: '斜体',
-        strikethroughLabel: '删除线',
-        codeLabel: '行内代码',
-        latexLabel: '行内公式',
-        linkLabel: '插入链接',
-      },
+      [Crepe.Feature.Toolbar]: toolbarLabels,
+      [Crepe.Feature.LinkTooltip]: { inputPlaceholder: t($ => $.editor.pasteLink) },
       [Crepe.Feature.BlockEdit]: {
-        listGroup: extensions.taskLists ? undefined : { taskList: null },
+        ...blockLabels(extensions.taskLists),
         blockHandle: {
           getOffset: () => 8,
         },
       },
       [Crepe.Feature.Placeholder]: {
-        text: '开始写作，或输入 / 查看可插入的内容',
+        text: t($ => $.editor.placeholder),
         mode: 'block',
       },
       [Crepe.Feature.Latex]: {
@@ -369,23 +368,17 @@ function createSession(
       },
       [Crepe.Feature.CodeMirror]: {
         languages: extensions.codeHighlight ? languages : [],
-        theme: props.isDark ? oneDarkTheme : [],
+        theme: [props.isDark ? oneDarkTheme : [], codePhrases()],
         extensions: diagrams ? [editorHighlight, diagrams.lifetime] : [editorHighlight],
-        copyText: '复制',
+        ...codeLabels(),
         onCopy: confirmCodeCopy,
-        searchPlaceholder: '搜索编程语言…',
-        noResultText: '未找到语言',
-        previewLabel: '图表 / 公式预览',
-        previewLoading: '正在渲染预览…',
         previewOnlyByDefault: true,
-        previewToggleText: (previewOnly) => (previewOnly ? '编辑源码' : '隐藏源码'),
+        previewToggleText: (previewOnly) => (previewOnly ? t($ => $.editor.editSource) : t($ => $.editor.hideSource)),
       },
       [Crepe.Feature.ImageBlock]: {
         proxyDomURL: (url) => resolveImageUrl(props.filePath, url),
         onUpload: upload,
-        inlineUploadPlaceholderText: '输入图片路径或拖拽上传',
-        blockUploadPlaceholderText: '或粘贴本地路径 / 网络图片链接',
-        blockCaptionPlaceholderText: '输入图片说明（可选）',
+        ...imageLabels(),
       },
     },
   });
@@ -457,8 +450,13 @@ function createSession(
     props = next;
     if (attached) diagrams?.setTheme(props.isDark);
     if (!ready) return;
-    if (themeChanged) {
-      crepe.editor.action(setCodeMirrorTheme(props.isDark ? oneDarkTheme : []));
+    const languageChanged = language !== locale();
+    if (languageChanged) {
+      crepe.editor.action(updateCrepeLanguage);
+      language = locale();
+    }
+    if (themeChanged || languageChanged) {
+      crepe.editor.action(setCodeMirrorTheme([props.isDark ? oneDarkTheme : [], codePhrases()]));
     }
     const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx));
     view.dom.spellcheck = props.spellCheck;
@@ -630,7 +628,7 @@ function createSession(
               if (!payload?.url.trim()) return false;
               const { from, to } = view.state.selection;
               const selected = view.state.doc.textBetween(from, to, '\n');
-              const text = payload.text || selected || '链接文字';
+              const text = payload.text || selected || t($ => $.editor.linkText);
               if (from !== to && text !== selected) {
                 const tr = view.state.tr.replaceSelectionWith(view.state.schema.text(text), true);
                 const end = tr.selection.from;
@@ -644,7 +642,7 @@ function createSession(
               crepe.editor.action(insert('$$\nE = mc^2\n$$')); break;
             case 'mermaid':
               if (!extensions.mermaid) return false;
-              crepe.editor.action(insert('```mermaid\ngraph TD\n  A[开始] --> B[结束]\n```')); break;
+              crepe.editor.action(insert(t($ => $.editor.mermaidExample))); break;
             default:
               changed = crepe.editor.action(callCommand(wrapInHeadingCommand.key, Number(action.slice(7))));
           }
@@ -720,6 +718,7 @@ useEditorStore.subscribe(({ tabs }, prev) => {
 });
 
 export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditorProps) {
+  const { i18n } = useTranslation();
   const host = useRef<HTMLElement | null>(null);
   const [hints, setHints] = useState<ToolHint[]>([]);
   const [hintVersion, resetHints] = useState(0);
@@ -734,9 +733,9 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       sessions.set(props.docKey, session);
     }
     return session.attach(host.current!, setHints, props.isDark);
-  }, [props.docKey, showToast, extensions]);
+  }, [props.docKey, showToast, extensions, i18n.language]);
 
-  useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props]);
+  useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props, i18n.language]);
 
   return (
     <section

@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { t } from '../i18n/index.ts';
 import { characterCount } from '../lib/textCount';
 import { workspaceForFile } from '../lib/workspaceFiles';
 import { memo, useMemo } from 'react';
@@ -33,12 +35,13 @@ function detectIndentSize(content: string): number {
 
 function detectLanguage(title: string, filePath: string | null): string {
   const name = (filePath ?? title).toLowerCase();
-  if (name.endsWith('.txt')) return '纯文本';
+  if (name.endsWith('.txt')) return t($ => $.editor.plain);
   if (name.endsWith('.mdx')) return 'MDX';
   return 'Markdown';
 }
 
 export const StatusBar = memo(function StatusBar() {
+  const { t } = useTranslation();
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const workspaces = useEditorStore((s) => s.workspaces);
@@ -62,9 +65,9 @@ export const StatusBar = memo(function StatusBar() {
       totalChars: characterCount(activeTab.content),
       indentSize: detectIndentSize(activeTab.content),
       language: detectLanguage(activeTab.title, activeTab.filePath),
-      eolLabel: activeTab.mixedEol ? '混合换行' : activeTab.eol === '\r' ? 'CR' : activeTab.eol === '\r\n' ? 'CRLF' : 'LF',
+      eolLabel: activeTab.mixedEol ? t($ => $.editor.mixed) : activeTab.eol === '\r' ? 'CR' : activeTab.eol === '\r\n' ? 'CRLF' : 'LF',
     };
-  }, [activeTab?.content, activeTab?.title, activeTab?.filePath, activeTab?.eol, activeTab?.mixedEol]);
+  }, [t, activeTab?.content, activeTab?.title, activeTab?.filePath, activeTab?.eol, activeTab?.mixedEol]);
 
   const activeWorkspace = useMemo(() => {
     if (!activeTab || workspaces.length === 0) return null;
@@ -78,7 +81,7 @@ export const StatusBar = memo(function StatusBar() {
   const isDirty = needsSave(activeTab);
 
   return (
-    <footer className="mdkit-statusbar" aria-label="底部状态栏">
+    <footer className="mdkit-statusbar" aria-label={t($ => $.editor.status)}>
       <HStack gap={3} vAlign="center" style={{ minWidth: 0 }}>
         {activeWorkspace && (
           <>
@@ -95,26 +98,26 @@ export const StatusBar = memo(function StatusBar() {
         <HStack gap={1.5} vAlign="center" style={{ minWidth: 0 }}>
           <StatusDot
             variant={isDirty ? 'accent' : 'success'}
-            label={isDirty ? '有未保存更改' : activeTab.filePath ? '已保存' : '无更改'}
+            label={isDirty ? t($ => $.editor.dirty) : activeTab.filePath ? t($ => $.editor.saved) : t($ => $.editor.noChanges)}
           />
           <Text type="supporting" color="secondary" maxLines={1}>
-            {activeTab.filePath ?? `${activeTab.title}（未关联文件）`}
+            {activeTab.filePath ?? t($ => $.editor.untitled, { title: activeTab.title })}
           </Text>
         </HStack>
       </HStack>
 
       <HStack gap={2} vAlign="center" style={{ flexShrink: 0 }}>
         <Text type="supporting" color="secondary" hasTabularNumbers>
-          行 {cursorInfo.line} · 列 {cursorInfo.column}
+          {t($ => $.editor.cursor, { line: cursorInfo.line, column: cursorInfo.column })}
         </Text>
         <Divider orientation="vertical" />
         <Text type="supporting" color="secondary" hasTabularNumbers>
-          {cursorInfo.selectedChars > 0 && `已选 ${cursorInfo.selectedChars} / `}
-          {docMeta.totalChars} 字符
+          {cursorInfo.selectedChars > 0 && t($ => $.editor.selection, { selectedChars: cursorInfo.selectedChars })}
+          {t($ => $.editor.characters, { count: docMeta.totalChars })}
         </Text>
         <Divider orientation="vertical" />
         <Text type="supporting" color="secondary" hasTabularNumbers>
-          缩进 {docMeta.indentSize}
+          {t($ => $.editor.indent)} {docMeta.indentSize}
         </Text>
         <Divider orientation="vertical" />
         <Text type="supporting" color="secondary">

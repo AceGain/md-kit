@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import {
   documentStamps, getFileNameFromPath, isTauriRuntime, listenDocumentChanges, readTextFile,
   setDocumentWatches, type DocumentChange,
@@ -33,7 +34,7 @@ export async function reloadFromDisk(snapshot: DocumentTab) {
   flushEditors(snapshot.id);
   const tab = currentTab(snapshot);
   if (!tab || tab.revision !== snapshot.revision) {
-    throw new Error('文档状态已变化，请重新确认载入。');
+    throw new Error(t($ => $.workspace.stale));
   }
   loadSnapshot(tab, disk);
 }
@@ -69,7 +70,7 @@ export function createDocumentChecker(notify: (message: string) => void) {
       const disk = diskSnapshot(raw);
       if (tab.content === tab.savedContent || tab.content === disk.content) {
         loadSnapshot(tab, disk);
-        if (tab.content !== disk.content) notify(`「${tab.title}」已同步外部修改`);
+        if (tab.content !== disk.content) notify(t($ => $.workspace.synced, { title: tab.title }));
         return;
       }
       if (disk.content === tab.savedContent) {
@@ -82,7 +83,7 @@ export function createDocumentChecker(notify: (message: string) => void) {
     if (diskChange !== tab.diskChange) {
       replaceTab(tab, { diskChange });
       if (diskChange && useEditorStore.getState().activeTabId !== id) {
-        notify(`「${tab.title}」的磁盘文件已变化，请切换到该标签查看`);
+        notify(t($ => $.workspace.external, { title: tab.title }));
       }
     }
   }
@@ -147,7 +148,7 @@ export function watchDocuments(notify: (message: string) => void) {
         const name = getFileNameFromPath(renamed);
         const directory = tab.filePath.slice(0, -getFileNameFromPath(tab.filePath).length);
         remapDocumentPaths(tab.filePath, directory + name);
-        notify(`「${tab.title}」已在外部重命名为「${name}」`);
+        notify(t($ => $.workspace.renamed, { title: tab.title, name }));
       }
       const target = byId(id);
       if (!target) return;
@@ -155,7 +156,7 @@ export function watchDocuments(notify: (message: string) => void) {
       retryRead = byId(id)?.diskChange === 'unreadable';
       if (isWriting(id) && !pending.has(id) && target.filePath) pending.set(id, { path: target.filePath });
     } catch {
-      if (!attempt && !signal.aborted) notify('无法检查文档的外部修改，将自动重试。');
+      if (!attempt && !signal.aborted) notify(t($ => $.workspace.checkFailed));
       retryRead = true;
     } finally {
       running.delete(id);
@@ -200,7 +201,7 @@ export function watchDocuments(notify: (message: string) => void) {
       await setDocumentWatches(paths);
     } catch {
       if (signal.aborted || retry) return;
-      if (!attempt) notify('文件监听暂时不可用，将自动重试。');
+      if (!attempt) notify(t($ => $.workspace.watchFailed));
       void checker({ forceActive: true, signal }).catch(() => {});
       retry = setTimeout(() => {
         retry = undefined;
