@@ -96,6 +96,20 @@
 - **扩展渲染**：[KaTeX](https://katex.org/)（数学公式）+ [Mermaid](https://mermaid.js.org/)（图表）+ [yaml](https://github.com/eemeli/yaml)（Frontmatter 解析）
 - **状态管理**：[Zustand](https://zustand.docs.pmnd.rs/)
 
+## 命令行与 AI 集成
+
+使用 [MD Kit CLI](./cli/README.md) 可以在不开窗口的情况下读取大纲、按章节编辑正文、维护 YAML 属性、搜索工作区和检查本地链接。通过 `mdkit app` 可操作正在运行的桌面端，包括未保存内容和选区。AI 客户端可以直接运行命令、使用 [MD Kit Skill](./skills/md-kit/SKILL.md) 或连接内置的 MCP 标准输入输出服务。
+
+```bash
+# 仓库内运行，需先安装依赖。首次使用或修改 Rust 文件核心后编译辅助程序
+pnpm cli:native
+pnpm mdkit outline README.md --json
+pnpm mdkit section get README.md --heading "核心特性" --json
+pnpm mdkit props set README.md status draft --dry-run --diff
+```
+
+使用 `pnpm build:cli` 生成独立命令行工具，或用 `pnpm build:desktop-cli` 构建同时包含桌面端和 CLI 的安装包。这两个命令额外需要 Bun。原有桌面端开发和构建流程不依赖 Bun。
+
 ## 快速开始
 
 ### 环境要求
