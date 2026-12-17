@@ -75,6 +75,7 @@ import {
   SIDEBAR_FIXED_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH,
 } from './lib/outlineLayout';
 import { useWorkspaceLayout } from './lib/useWorkspaceLayout';
+import { trackPreviewPosition } from './lib/previewPosition';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
@@ -692,14 +693,20 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => {
     if (viewMode !== 'wysiwyg' || !scrollContainerEl || !hasOpenDocument) return;
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
+    const position = trackPreviewPosition(scrollContainerEl);
+    const ro = new ResizeObserver(entries => {
+      const viewport = entries.find(entry => entry.target === scrollContainerEl);
+      if (viewport && coordinatorModeRef.current !== 'jumping') position.resize(viewport.contentRect.width);
       schedulePreviewHeadingOffsetsRebuild();
     });
     ro.observe(scrollContainerEl);
     const firstChild = scrollContainerEl.firstElementChild;
     if (firstChild) ro.observe(firstChild);
-    return () => ro.disconnect();
-  }, [viewMode, scrollContainerEl, hasOpenDocument, schedulePreviewHeadingOffsetsRebuild]);
+    return () => {
+      ro.disconnect();
+      position.dispose();
+    };
+  }, [viewMode, scrollContainerEl, activeTabId, hasOpenDocument, schedulePreviewHeadingOffsetsRebuild]);
 
   // Editor sessions own their scroll positions across tab switches.
   useEffect(() => {
