@@ -16,6 +16,9 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.ts tests/*.test.mjs",
+    "mdkit": "node cli/index.ts",
+    "cli:native": "cargo build --locked --manifest-path cli/native/Cargo.toml",
+    "test:cli": "pnpm cli:native && cargo test --locked --manifest-path cli/native/Cargo.toml && tsc -p cli && node --test cli/tests/*.test.mjs",
     "test:contrast": "node tests/contrast.browser.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
@@ -62,6 +65,7 @@
   },
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.22",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tauri-apps/cli": "^2",
     "@types/katex": "^0.16.8",
     "@types/node": "^26.6.12",
@@ -73,6 +77,7 @@
     "playwright-core": "1.66.0",
     "pngjs": "^7.0.0",
     "typescript": "~6.0.3",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "zod": "4.6.7"
   }
 }
