@@ -16,10 +16,8 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { ShortcutSettings } from './ShortcutSettings';
 import { UpdateSettings } from './UpdateSettings';
 import { useToast } from '@astryxdesign/core/Toast';
-import {
-  SIDEBAR_FIXED_DEFAULT_WIDTH,
-  useEditorStore,
-} from '../store/useEditorStore';
+import { SIDEBAR_FIXED_DEFAULT_WIDTH } from '../lib/outlineLayout';
+import { useEditorStore } from '../store/useEditorStore';
 import type { ColorMode, ContentWidthPreset, MarkdownExtensions } from '../types/editor';
 
 const rowPadding: CSSProperties = {

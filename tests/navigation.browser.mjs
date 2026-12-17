@@ -12,6 +12,9 @@ export async function checkNavigation(browser, url, check) {
   await page.evaluate(async () => {
     const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');
     window.editor = useEditorStore.getState;
+    // This fixture works in the file tree at a width where a document
+    // normally keeps its outline and collapses the sidebar.
+    window.editor().updateSettings({ autoCollapseSidebar: false });
     const tabs = ['C:/Notes/docs/a.md', 'D:/b.md', 'C:/Notes/c.md'].map(path => diskTab(path, '# Document'));
     const recentFiles = tabs.map(tab => ({ path: tab.filePath, name: tab.title, openedAt: Date.now() }));
     const files = [

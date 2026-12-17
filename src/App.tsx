@@ -35,13 +35,6 @@ import {
 } from '@heroicons/react/24/outline';
 import { neutralTheme } from './themes/neutral/neutral.js';
 import {
-  MAIN_PANEL_MIN_WIDTH,
-  SIDEBAR_AUTO_MAX_WIDTH,
-  SIDEBAR_AUTO_RATIO_PERCENT,
-  SIDEBAR_FIXED_DEFAULT_WIDTH,
-  SIDEBAR_MAX_WIDTH,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_NARROW_MAX_PERCENT,
   SPLIT_RATIO_MAX,
   SPLIT_RATIO_MIN,
   useEditorStore,
@@ -78,8 +71,10 @@ import { EditorToolbar } from './components/EditorToolbar';
 import { DocumentChangeBanner } from './components/DocumentChangeBanner';
 import { watchDocuments } from './store/documentSync';
 import {
-  canvasLayoutRem, FULL_MIN_REM, OUTLINE_MIN_REM, outlineDockLayout, sidebarFits, splitLayout, SPLIT_MIN_REM,
+  canvasLayoutRem, FULL_MIN_REM, splitLayout, SPLIT_MIN_REM,
+  SIDEBAR_FIXED_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH,
 } from './lib/outlineLayout';
+import { useWorkspaceLayout } from './lib/useWorkspaceLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
@@ -137,28 +132,6 @@ function useScrollCallback<Args extends unknown[], Result>(fn: (...args: Args) =
   return useCallback((...args: Args) => latest.current(...args), []);
 }
 
-// Delay automatic recovery during a resize only. A different layout or an
-// explicit request can open the panel immediately, even with a timer pending.
-function usePanelRecovery(fits: boolean, available: number, layout: string, dragging = false) {
-  const [blockedAt, setBlockedAt] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    if (available <= 0) return;
-    if (!fits) {
-      setBlockedAt(layout);
-      return;
-    }
-    if (blockedAt === null) return;
-    if (blockedAt !== layout) {
-      setBlockedAt(null);
-      return;
-    }
-    if (dragging) return;
-    const timer = window.setTimeout(() => setBlockedAt(null), 120);
-    return () => window.clearTimeout(timer);
-  }, [fits, available, layout, dragging, blockedAt]);
-  return { ready: fits && blockedAt !== layout, reveal: () => setBlockedAt(null) };
-}
-
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const { t } = useTranslation();
   const showToast = useToast();
@@ -178,7 +151,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const sourceEditorRef = useRef<SourceEditorHandle | null>(null);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
-  const sidebarDockRef = useRef<HTMLElement | null>(null);
+  const sidebarSashRef = useRef<HTMLDivElement | null>(null);
   const mainPanelRef = useRef<HTMLElement | null>(null);
   useScrollbarHover();
   const sidebarAsideRef = useRef<HTMLElement | null>(null);
@@ -211,8 +184,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const dragStartRef = useRef<{
     startX: number;
     startWidth: number;
-    contentWidth: number;
-    pinnedLimit: number;
   } | null>(null);
   const splitDragRef = useRef<{
     stageLeft: number;
@@ -230,43 +201,13 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
   const activeView = useEditorStore((s) => s.activeView);
   const searchTarget = useEditorStore((s) => s.searchTarget);
-  const [widths, setWidths] = useState({ main: 0, workspace: 0, sidebar: 0 });
+  const [widths, setWidths] = useState({ main: 0, workspace: 0, rem: 16, sash: 0 });
   const mainWidthRem = widths.main;
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const settings = useEditorStore((s) => s.settings);
   const sidebarHidden = useEditorStore((s) => s.isSidebarCollapsed);
   const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
   const [keepSidebarOpen, setKeepSidebarOpen] = useState(false);
-  const pinnedOutline = activeView === 'editor' && activeTabId !== null
-    && !settings.autoCollapseOutline && settings.showOutline;
-  const expandedMain = widths.workspace - widths.sidebar;
-  const fitsSidebar = !settings.autoCollapseSidebar || !widths.workspace
-    || sidebarFits(widths.workspace, widths.sidebar, pinnedOutline);
-  const sidebarRecovery = usePanelRecovery(fitsSidebar, expandedMain,
-    `${settings.autoCollapseSidebar}:${pinnedOutline}`, isResizingSidebar);
-  // A deliberate expansion on a narrow window lasts until there is room again.
-  useLayoutEffect(() => {
-    if (sidebarRecovery.ready || sidebarHidden) setKeepSidebarOpen(false);
-  }, [sidebarRecovery.ready, sidebarHidden]);
-  const isSidebarCollapsed = sidebarHidden || (!keepSidebarOpen && !isResizingSidebar && !sidebarRecovery.ready);
-  const toggleSidebar = () => {
-    if (isSidebarCollapsed) {
-      setKeepSidebarOpen(!fitsSidebar);
-      sidebarRecovery.reveal();
-    }
-    setSidebarCollapsed(!isSidebarCollapsed);
-  };
-  const outlineLayout = outlineDockLayout(widths, isSidebarCollapsed, viewMode === 'split',
-    settings.contentWidth, settings.autoCollapseOutline);
-  const outlineRecovery = usePanelRecovery(outlineLayout.docked,
-    isSidebarCollapsed ? widths.workspace : expandedMain,
-    `${isSidebarCollapsed}:${viewMode}:${settings.contentWidth}:${settings.autoCollapseOutline}:${settings.showOutline}`,
-    isResizingSidebar);
-  const outlineDocked = outlineRecovery.ready;
-  const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef, 'mdkit-sidebar-trigger');
-  const closeSidebarMenu = floatingSidebar.close;
-  const settingsSection = useEditorStore((s) => s.activeSettingsSection);
-  useEffect(() => { closeSidebarMenu(); }, [activeTabId, activeView, settingsSection, closeSidebarMenu]);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const splitRatio = useEditorStore((s) => s.splitRatio);
 
@@ -331,19 +272,54 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   splitScrollSyncRef.current = settings.splitScrollSync;
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
   const inEditor = activeView === 'editor' && hasOpenDocument;
+  // Sample headings on tab activation. Typing or deleting a heading should
+  // never move the editor; an explicit request can still show the outline.
+  const [outlineTab, setOutlineTab] = useState({ id: activeTabId, enabled: !!effectiveHeadings.length });
+  const outlineEnabled = outlineTab.id === activeTabId ? outlineTab.enabled : !!effectiveHeadings.length;
+  if (outlineTab.id !== activeTabId) setOutlineTab({ id: activeTabId, enabled: outlineEnabled });
+
+  const pinnedOutline = inEditor && !settings.autoCollapseOutline && settings.showOutline;
+  const layout = useWorkspaceLayout({
+    workspace: widths.workspace, rem: widths.rem, sash: widths.sash,
+    preset: inEditor ? settings.contentWidth : null,
+    split: viewMode === 'split',
+    sidebar: sidebarHidden ? 'hidden'
+      : keepSidebarOpen || isResizingSidebar || !settings.autoCollapseSidebar ? 'fixed' : 'auto',
+    outline: pinnedOutline ? 'fixed'
+      : settings.showOutline && outlineEnabled ? 'auto' : 'hidden',
+    autoResize: settings.autoResizeSidebar,
+    manualWidth: sidebarManualWidth,
+  }, isResizingSidebar);
+  const isSidebarCollapsed = !layout.sidebar;
+  const outlineDocked = layout.outline;
+  const canDockOutline = !settings.autoCollapseOutline || layout.canDock;
+  useLayoutEffect(() => {
+    if (sidebarHidden || (layout.fitsSidebar && !isResizingSidebar)) setKeepSidebarOpen(false);
+  }, [layout.fitsSidebar, sidebarHidden, isResizingSidebar]);
+  const toggleSidebar = () => {
+    if (isSidebarCollapsed) {
+      setKeepSidebarOpen(true);
+      layout.reveal();
+    }
+    setSidebarCollapsed(!isSidebarCollapsed);
+  };
+  const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef, 'mdkit-sidebar-trigger');
+  const closeSidebarMenu = floatingSidebar.close;
+  const settingsSection = useEditorStore((s) => s.activeSettingsSection);
+  useEffect(() => { closeSidebarMenu(); }, [activeTabId, activeView, settingsSection, closeSidebarMenu]);
   const floatingOutline = useFloatingSidebar(
-    inEditor && !outlineLayout.docked, outlineAsideRef, 'mdkit-outline-trigger',
+    inEditor && !canDockOutline, outlineAsideRef, 'mdkit-outline-trigger',
     { openOnHover: true, focusSelector: 'a[aria-current="location"]', focusOptions: { preventScroll: true } },
   );
   const closeFloatingOutline = floatingOutline.close;
-  const outlineOpen = inEditor && (outlineDocked ? settings.showOutline : floatingOutline.isOpen);
+  const outlineOpen = inEditor && (outlineDocked || floatingOutline.isOpen);
 
   // Keep the heading list through its exit, then release it until the next open.
   const [outlinePresent, setOutlinePresent] = useState<'docked' | 'floating' | null>(null);
   const lastOutlineWidth = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (outlineOpen && outlineDocked) lastOutlineWidth.current = outlineLayout.width;
-  }, [outlineOpen, outlineDocked, outlineLayout.width]);
+    if (outlineOpen && outlineDocked) lastOutlineWidth.current = layout.outlineWidth;
+  }, [outlineOpen, outlineDocked, layout.outlineWidth]);
   useLayoutEffect(() => {
     if (outlineOpen) {
       setOutlinePresent(outlineDocked ? 'docked' : 'floating');
@@ -369,15 +345,14 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useLayoutEffect(() => {
     const panel = mainPanelRef.current!;
     const row = workspaceRowRef.current!;
-    const dock = sidebarDockRef.current!;
+    const sash = sidebarSashRef.current!;
     const measure = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const style = getComputedStyle(row);
       const workspace = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       setWidths({
         main: panel.getBoundingClientRect().width / rem,
-        workspace: workspace / rem,
-        sidebar: dock.getBoundingClientRect().width / rem,
+        workspace, rem, sash: sash.getBoundingClientRect().width,
       });
     };
     measure();
@@ -390,7 +365,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     });
     observer.observe(panel);
     observer.observe(row);
-    observer.observe(dock);
+    observer.observe(sash);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -401,10 +376,11 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     closeFloatingOutline();
   }, [activeTabId, viewMode, closeFloatingOutline]);
 
-  const outlineTrigger = !outlineLayout.docked
+  const outlineTrigger = !canDockOutline
     ? { ...floatingOutline.triggerProps, 'aria-controls': 'mdkit-floating-outline' }
-    : { 'aria-expanded': outlineOpen, onClick: () => {
-      outlineRecovery.reveal();
+    : { id: 'mdkit-outline-trigger', 'aria-expanded': outlineOpen, onClick: () => {
+      layout.reveal();
+      if (!outlineOpen) setOutlineTab({ id: activeTabId, enabled: true });
       updateSettings({ showOutline: !outlineOpen });
     } };
 
@@ -1299,28 +1275,16 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   // Drag handlers for the gap between Left Sidebar and Main Content
   const handleSashPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (isSidebarCollapsed || e.button !== 0) return;
-    const rowEl = workspaceRowRef.current;
     const asideEl = sidebarAsideRef.current;
-    if (!rowEl || !asideEl) return;
+    if (!asideEl) return;
 
     updateSashHighlight(e);
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    const rowStyle = window.getComputedStyle(rowEl);
-    const padX =
-      parseFloat(rowStyle.paddingLeft || '0') +
-      parseFloat(rowStyle.paddingRight || '0');
-    const contentWidth = Math.max(1, rowEl.clientWidth - padX);
-
     dragStartRef.current = {
       startX: e.clientX,
       startWidth: asideEl.getBoundingClientRect().width,
-      contentWidth,
-      pinnedLimit: pinnedOutline
-        ? contentWidth - MAIN_PANEL_MIN_WIDTH - e.currentTarget.getBoundingClientRect().width
-          - OUTLINE_MIN_REM * parseFloat(getComputedStyle(document.documentElement).fontSize)
-        : SIDEBAR_MAX_WIDTH,
     };
     setIsResizingSidebar(true);
   };
@@ -1328,24 +1292,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const handleSashPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     updateSashHighlight(e);
     if (!dragStartRef.current) return;
-    const { startX, startWidth, contentWidth, pinnedLimit } = dragStartRef.current;
-    const maxAllowed = settings.autoResizeSidebar
-      ? Math.max(
-          SIDEBAR_MIN_WIDTH,
-          Math.min(
-            SIDEBAR_MAX_WIDTH,
-            contentWidth * (SIDEBAR_NARROW_MAX_PERCENT / 100),
-            contentWidth - MAIN_PANEL_MIN_WIDTH,
-          ),
-        )
-      : Math.max(
-          SIDEBAR_MIN_WIDTH,
-          Math.min(SIDEBAR_MAX_WIDTH, contentWidth - 240),
-        );
-    const nextWidth = Math.max(
-      SIDEBAR_MIN_WIDTH,
-      Math.min(maxAllowed, pinnedLimit, startWidth + (e.clientX - startX)),
-    );
+    const { startX, startWidth } = dragStartRef.current;
+    const nextWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(layout.maxSidebar, startWidth + e.clientX - startX));
+    setKeepSidebarOpen(true);
     setSidebarManualWidth(nextWidth);
   };
 
@@ -1408,26 +1357,14 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     [settings.fontSize, settings.lineHeight],
   );
 
-  const narrowYieldCeiling = `max(${SIDEBAR_MIN_WIDTH}px, min(${SIDEBAR_NARROW_MAX_PERCENT}%, calc(100% - ${MAIN_PANEL_MIN_WIDTH}px)))`;
-  const fixedSidebarWidth = sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH;
-  const autoWidth = settings.autoResizeSidebar && sidebarManualWidth === null;
-  const preferredWidth = autoWidth ? `${SIDEBAR_AUTO_RATIO_PERCENT}%` : `${fixedSidebarWidth}px`;
-  const maxWidth = settings.autoResizeSidebar
-    ? `min(${autoWidth ? SIDEBAR_AUTO_MAX_WIDTH : SIDEBAR_MAX_WIDTH}px, ${narrowYieldCeiling})`
-    : `${SIDEBAR_MAX_WIDTH}px`;
-  // When both panels are pinned, cap only the rendered sidebar. Retain the
-  // preferred width so enlarging the window restores it automatically.
-  const sidebarLimit = pinnedOutline
-    ? `min(${maxWidth}, 100% - ${MAIN_PANEL_MIN_WIDTH}px - ${OUTLINE_MIN_REM}rem - var(--spacing-2))`
-    : maxWidth;
-  const sidebarWidth = `clamp(${SIDEBAR_MIN_WIDTH}px, ${preferredWidth}, ${sidebarLimit})`;
+  const sidebarWidth = `${layout.sidebarWidth / widths.rem}rem`;
 
   const isFixedScrollStage =
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
   const canvas = inEditor && viewMode !== 'split'
     ? canvasLayoutRem(mainWidthRem, settings.contentWidth)
     : null;
-  const dockWidth = outlineDocked ? outlineLayout.width
+  const dockWidth = outlineDocked ? layout.outlineWidth
     : !outlineOpen && outlinePresent === 'docked' ? lastOutlineWidth.current : null;
   const dockedOutlineWidth = inEditor && dockWidth !== null ? `${dockWidth}rem` : undefined;
 
@@ -1535,7 +1472,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         gap={0}
         paddingInline={2}
         paddingBlockEnd={2}>
-        <HStack ref={sidebarDockRef} className="mdkit-sidebar-dock" gap={0}>
+        <HStack className="mdkit-sidebar-dock" gap={0}>
           <aside
             id="mdkit-sidebar"
             ref={sidebarAsideRef}
@@ -1548,21 +1485,18 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
           </aside>
 
           <StackItem
+            ref={sidebarSashRef}
             aria-hidden={isSidebarCollapsed || undefined}
             role="separator"
             aria-orientation="vertical"
             aria-label={t($ => $.common.resizeSidebar)}
-            aria-valuenow={
-              settings.autoResizeSidebar
-                ? (sidebarManualWidth ?? undefined)
-                : fixedSidebarWidth
-            }
+            aria-valuenow={Math.round(layout.sidebarWidth)}
             aria-valuemin={SIDEBAR_MIN_WIDTH}
-            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuemax={Math.round(layout.maxSidebar)}
             aria-valuetext={
               settings.autoResizeSidebar && sidebarManualWidth === null
                 ? t($ => $.common.auto)
-                : `${fixedSidebarWidth}px`
+                : `${Math.round(layout.sidebarWidth)}px`
             }
             className="mdkit-sash mdkit-resize-sash"
             data-dragging={isResizingSidebar ? 'true' : undefined}
@@ -1579,7 +1513,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel"
           data-centered={canvas ? true : undefined}
           data-manual-outline={!settings.autoCollapseOutline || undefined}
-          data-outline-collapsed={!settings.showOutline || (mainWidthRem > 0 && !outlineDocked)}
+          data-outline-collapsed={!outlineDocked}
           style={{
             '--mdkit-panel-width': canvas ? undefined : `${mainWidthRem}rem`,
             '--mdkit-canvas-width': canvas ? `${canvas.width}rem` : undefined,

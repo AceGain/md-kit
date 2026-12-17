@@ -94,22 +94,28 @@ try {
   await page.waitForFunction(() => document.querySelector('#mdkit-sidebar').offsetWidth === 180);
   await page.getByRole('button', { name: '隐藏右侧大纲' }).click();
   await dock.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '显示右侧大纲' }).click();
+  await dock.waitFor();
+  await expectSidebar(true);
   await viewport(1550);
   await page.evaluate(() => {
     editor().resetSettings();
     editor().setSidebarManualWidth(288);
-    editor().updateSettings({ contentWidth: 'full' });
+    // Pin the sidebar to exercise outline-only collapse at its exact threshold.
+    editor().updateSettings({ contentWidth: 'full', autoCollapseSidebar: false });
   });
   await dock.waitFor();
   await settle();
-  assert.deepEqual(await preferences(), [true, true]);
+  assert.deepEqual(await preferences(), [false, true]);
   const offset = await page.evaluate(() => innerWidth - document.querySelector('main').getBoundingClientRect().width);
   const resizeMain = async width => {
     await viewport(width + offset);
     await page.waitForFunction(w => document.querySelector('main').getBoundingClientRect().width === w, width);
   };
   for (const [mode, threshold] of [['wysiwyg', 1160], ['split', 1168]]) {
+    await resizeMain(threshold + 40);
     await page.evaluate(mode => editor().setViewMode(mode), mode);
+    await dock.waitFor();
     await resizeMain(threshold);
     await page.waitForFunction(() => document.querySelector('.mdkit-outline-dock')?.offsetWidth === 200);
     await settle();

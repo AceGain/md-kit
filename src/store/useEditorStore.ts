@@ -1,3 +1,4 @@
+import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../lib/outlineLayout.ts';
 import { languagePreference } from '../i18n/languages.ts';
 import { applyLanguage, t } from '../i18n/index.ts';
 import { normalizeFsPath, isSameOrInsidePath } from '../lib/workspaceFiles.ts';
@@ -45,13 +46,6 @@ const STORAGE_WORKSPACE_SORT_KEY = 'mdkit.workspaceSort.v1';
 const STORAGE_SIDEBAR_MANUAL_WIDTH_KEY = 'mdkit.sidebarManualWidth.v1';
 const STORAGE_SPLIT_RATIO_KEY = 'mdkit.splitRatio.v1';
 
-export const SIDEBAR_MIN_WIDTH = 180;
-export const SIDEBAR_FIXED_DEFAULT_WIDTH = 260;
-export const SIDEBAR_AUTO_MAX_WIDTH = 384;
-export const SIDEBAR_MAX_WIDTH = 512;
-export const SIDEBAR_AUTO_RATIO_PERCENT = 20;
-export const SIDEBAR_NARROW_MAX_PERCENT = 32;
-export const MAIN_PANEL_MIN_WIDTH = 520;
 export const SPLIT_RATIO_MIN = 0.25;
 export const SPLIT_RATIO_MAX = 0.75;
 export const SPLIT_RATIO_DEFAULT = 0.5;

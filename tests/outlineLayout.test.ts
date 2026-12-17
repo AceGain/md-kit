@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canvasLayoutRem, outlineDockLayout, outlineWidthRem, sidebarFits, splitLayout } from '../src/lib/outlineLayout.ts';
+import { canvasLayoutRem, outlineWidthRem, splitLayout, workspaceLayout, type WorkspaceInput, type PanelVisibility } from '../src/lib/outlineLayout.ts';
 
 test('fixed canvases keep the same text width with or without space for a docked outline', () => {
   for (const [preset, width, left, body, right] of [
@@ -49,29 +49,81 @@ test('outline width tracks 20% of the panel within the available space and size 
   assert.equal(outlineWidthRem(1520 / 16, false, 'standard'), 280 / 16);
 });
 
-test('the slide target determines docking without assigning the wider endpoint to an exiting outline', () => {
-  for (const main of [65, 66.25, 70, 73, 79, 83, 90]) {
-    const sizes = { main, workspace: 90, sidebar: 25 };
+const defaults: WorkspaceInput = {
+  workspace: 1284, rem: 16, sash: 8, preset: 'standard', split: false,
+  sidebar: 'auto', outline: 'auto', manualWidth: null, autoResize: true,
+};
+
+function layout(workspace: number, changes: Partial<WorkspaceInput> = {}, previous?: PanelVisibility) {
+  return workspaceLayout({ ...defaults, workspace, ...changes }, previous);
+}
+
+test('the sidebar yields its spare width before the outline or canvas is sacrificed', () => {
+  const room = layout(1284);
+  assert.equal(room.sidebarWidth, 216);
+  assert.equal(room.outlineWidth, 12.5);
+  assert.equal(layout(1248).sidebarWidth, 180);
+  assert.equal(layout(1248).sidebar, true);
+  assert.equal(layout(1247.99).sidebar, false);
+  assert.equal(layout(1247.99).outline, true);
+  assert.equal(layout(1060).outline, true);
+  assert.equal(layout(1059.99).outline, false);
+  assert.equal(layout(1060, { outline: 'hidden' }).sidebar, true);
+  assert.equal(layout(884, { preset: null }).sidebar, true);
+  assert.equal(layout(1600, { preset: null }).outline, false);
+});
+
+test('automatic recovery needs extra space, initial layout and explicit choices do not', () => {
+  const all = layout(1248);
+  const right = layout(1247, {}, all);
+  assert.equal(layout(1271, {}, right).sidebar, false);
+  assert.equal(layout(1272, {}, right).sidebar, true);
+  const none = layout(1059, {}, right);
+  assert.equal(layout(1083, {}, none).outline, false);
+  assert.equal(layout(1084, {}, none).outline, true);
+  const jump = layout(1272, {}, none);
+  assert.ok(jump.sidebar && jump.outline);
+  assert.ok(layout(900, { sidebar: 'fixed' }, none).sidebar);
+  assert.ok(layout(900, { outline: 'fixed' }, none).outline);
+  assert.equal(layout(2000, { sidebar: 'hidden' }).sidebar, false);
+});
+
+test('fixed panels keep their preference and manual widths are only capped for safety', () => {
+  const pinned = { sidebar: 'fixed', outline: 'fixed', manualWidth: 512, autoResize: false } as const;
+  const narrow = layout(884, pinned);
+  assert.ok(narrow.sidebar && narrow.outline);
+  assert.equal(narrow.sidebarWidth, 180);
+  assert.equal(narrow.outlineWidth, 12.5);
+  assert.equal(layout(1534, pinned).sidebarWidth, 512);
+  assert.equal(layout(1184, { sidebar: 'fixed' }).outline, false);
+  assert.equal(layout(1184, { outline: 'fixed' }).sidebar, false);
+  assert.equal(layout(1184, { manualWidth: 512, autoResize: false }).outline, true);
+  assert.equal(layout(1580, { manualWidth: 512, autoResize: false }).sidebarWidth, 512);
+});
+
+test('all presets shrink monotonically and never reopen a panel as space decreases', () => {
+  for (const preset of ['compact', 'standard', 'wide', 'full'] as const) {
     for (const split of [false, true]) {
-      assert.deepEqual(outlineDockLayout(sizes, true, split, 'standard'), { docked: true, width: 17.5 });
-      assert.deepEqual(outlineDockLayout(sizes, false, split, 'standard'), { docked: false, width: null });
+      for (const rem of [16, 18]) {
+        for (const manualWidth of [null, 288, 512]) {
+          for (const autoResize of [true, false]) {
+            let last: PanelVisibility = { sidebar: true, outline: true };
+            for (let width = 2200; width >= 870; width--) {
+              const next = layout(width, { preset, split, rem, manualWidth, autoResize }, last);
+              if (next.sidebar) assert.ok(last.sidebar && next.outline);
+              if (next.outline) {
+                assert.ok(last.outline);
+                const reserved = split ? 60.5 : canvasLayoutRem(200, preset)?.width ?? 60;
+                const main = width - (next.sidebar ? next.sidebarWidth + 8 : 0);
+                assert.ok(main + 1e-6 >= (reserved + next.outlineWidth!) * rem);
+              }
+              last = next;
+            }
+            assert.ok(!last.sidebar && !last.outline);
+          }
+        }
+      }
     }
-  }
-});
-
-test('sidebar fit reserves a compact workspace and accounts for a manually pinned outline', () => {
-  const sidebar = 296 / 16;
-  assert.equal(sidebarFits(1015 / 16, sidebar, false), false);
-  assert.equal(sidebarFits(1016 / 16, sidebar, false), true);
-  assert.equal(sidebarFits(1215 / 16, sidebar, true), false);
-  assert.equal(sidebarFits(1216 / 16, sidebar, true), true);
-});
-
-test('manual outlines stay docked at minimum width in a narrow workspace', () => {
-  for (const split of [false, true]) {
-    const widths = { main: 45, workspace: 60, sidebar: 15 };
-    assert.deepEqual(outlineDockLayout(widths, false, split, 'standard', false), { docked: true, width: 12.5 });
-    assert.deepEqual(outlineDockLayout(widths, false, split, 'standard', true), { docked: false, width: null });
   }
 });
 
@@ -84,15 +136,6 @@ test('the split divider protects both panes and restores the preferred ratio on 
     assert.equal(Math.round((1 - current.ratio) * 968 - 4), right);
     assert.equal(splitLayout(500 / 16, ratio, 0.25, 0.75).ratio, 0.5);
     assert.equal(splitLayout(1300 / 16, ratio, 0.25, 0.75).ratio, ratio);
-  }
-});
-
-test('docking keeps the existing width rules when both sidebar positions fit or neither fits', () => {
-  for (const collapsed of [false, true]) {
-    const narrow = { main: 60, workspace: 72, sidebar: 12 };
-    assert.deepEqual(outlineDockLayout(narrow, collapsed, false, 'full'), { docked: false, width: null });
-    const roomy = { main: 82, workspace: 96, sidebar: 16 };
-    assert.deepEqual(outlineDockLayout(roomy, collapsed, false, 'wide'), { docked: true, width: 14.5 });
   }
 });
 
