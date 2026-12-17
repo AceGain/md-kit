@@ -2271,6 +2271,7 @@ dependencies = [
  "mdkit-protocol",
  "rmcp",
  "serde_json",
+ "static_vcruntime",
  "sys-locale",
  "tokio",
  "uuid",

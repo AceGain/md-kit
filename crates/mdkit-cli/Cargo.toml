@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 license = "GPL-3.0-only"
 
+[build-dependencies]
+static_vcruntime = "3"
+
 [dependencies]
 mdkit-core = { path = "../mdkit-core" }
 mdkit-protocol = { path = "../mdkit-protocol" }
