@@ -18,7 +18,7 @@ const IGNORED_DIRS: &[&str] = &[
     "__pycache__",
 ];
 
-pub(super) fn is_markdown_file(path: &Path) -> bool {
+pub fn is_markdown_file(path: &Path) -> bool {
     match path.extension().and_then(|e| e.to_str()) {
         Some(ext) => matches!(
             ext.to_lowercase().as_str(),
@@ -30,7 +30,7 @@ pub(super) fn is_markdown_file(path: &Path) -> bool {
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum EntryKind {
+pub enum EntryKind {
     Folder,
     Document,
     Image,
@@ -39,7 +39,7 @@ pub(super) enum EntryKind {
     Other,
 }
 
-pub(super) fn file_kind(path: &Path) -> EntryKind {
+pub fn file_kind(path: &Path) -> EntryKind {
     if is_markdown_file(path) {
         return EntryKind::Document;
     }
@@ -57,25 +57,21 @@ pub(super) fn file_kind(path: &Path) -> EntryKind {
 }
 
 #[derive(Serialize)]
-struct FileNode {
-    path: String,
-    name: String,
-    kind: EntryKind,
+pub(crate) struct FileNode {
+    pub(crate) path: String,
+    pub(crate) name: String,
+    pub(crate) kind: EntryKind,
     #[serde(skip_serializing_if = "Option::is_none")]
-    children: Option<DirectoryListing>,
+    pub(crate) children: Option<DirectoryListing>,
 }
 
 #[derive(Default, Serialize)]
-pub(super) struct DirectoryListing {
-    truncated: bool,
-    tree: Vec<FileNode>,
+pub struct DirectoryListing {
+    pub(crate) truncated: bool,
+    pub(crate) tree: Vec<FileNode>,
 }
 
-pub(super) fn scan_dir(
-    dir: &Path,
-    depth: usize,
-    show_other_files: bool,
-) -> io::Result<DirectoryListing> {
+pub fn scan_dir(dir: &Path, depth: usize, show_other_files: bool) -> io::Result<DirectoryListing> {
     let mut listing = DirectoryListing::default();
     if depth > MAX_DEPTH {
         listing.truncated = true;
@@ -138,7 +134,7 @@ pub struct SearchHit {
 }
 
 #[derive(Default, Serialize)]
-pub(super) struct SearchResults {
+pub struct SearchResults {
     pub hits: Vec<SearchHit>,
     pub truncated: bool,
 }
@@ -152,7 +148,7 @@ fn search_key(path: &Path) -> String {
     }
 }
 
-pub(super) fn search(root: &Path, query: &str, exclude: &[String]) -> io::Result<SearchResults> {
+pub fn search(root: &Path, query: &str, exclude: &[String]) -> io::Result<SearchResults> {
     let mut result = SearchResults::default();
     let query = query.trim().to_lowercase();
     if !query.is_empty() {
@@ -235,7 +231,7 @@ fn search_dir(
     Ok(())
 }
 
-pub(super) fn store_image(
+pub fn store_image(
     base: &Path,
     assets_dir: &str,
     filename: &str,

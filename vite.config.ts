@@ -39,6 +39,7 @@ export default defineConfig(() => ({
   },
   // Let Vite resolve the adapter's worker URL outside dependency prebundling.
   optimizeDeps: {
+    entries: ["index.html"],
     exclude: ["elkjs/lib/elk.bundled.js"],
     include: [
       "elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu", "@astryxdesign/core/CodeBlock",
@@ -86,7 +87,7 @@ export default defineConfig(() => ({
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/src-tauri/**", "**/target/**"],
     },
   },
 }));

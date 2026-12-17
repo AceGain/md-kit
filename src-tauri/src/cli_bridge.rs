@@ -1,5 +1,6 @@
 //! One authenticated, newline-delimited request per local connection. The webview
 //! owns the editor state, so publish discovery only after its listener is ready.
+use mdkit_protocol::{FRAME_LIMIT, Method, Request, SessionDescriptor};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -16,7 +17,6 @@ use tokio::{
 };
 use uuid::Uuid;
 
-const FRAME_LIMIT: usize = 8 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const EDITOR_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -102,23 +102,20 @@ fn error(code: &str, message: &str) -> Value {
 
 impl Server {
     async fn dispatch(&self, bytes: &[u8]) -> Value {
-        let Ok(mut request) = serde_json::from_slice::<Value>(bytes) else {
+        let Ok(request) = serde_json::from_slice::<Value>(bytes) else {
             return error("INVALID_REQUEST", "Expected JSON");
         };
         if request["token"].as_str() != Some(&self.token) {
             return error("UNAUTHORIZED", "Invalid desktop session");
         }
-        let method = request["method"].as_str().unwrap_or_default();
-        if !matches!(
-            method,
-            "tabs" | "active" | "selection" | "replace-selection" | "save" | "open" | "view"
-        ) || !request["params"].is_object()
-            || !request["id"].is_string()
-        {
+        let Ok(request) = serde_json::from_value::<Request>(request) else {
+            return error("INVALID_REQUEST", "Invalid desktop request");
+        };
+        if !request.params.is_object() {
             return error("INVALID_REQUEST", "Invalid desktop request");
         }
-        if method == "open" {
-            let path = Path::new(request["params"]["path"].as_str().unwrap_or_default());
+        if request.method == Method::Open {
+            let path = Path::new(request.params["path"].as_str().unwrap_or_default());
             if !path.is_absolute() || !crate::is_markdown_file(path) || !path.is_file() {
                 return error(
                     "INVALID_PATH",
@@ -134,9 +131,10 @@ impl Server {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        let mut event = json!({ "id": id, "expiresAt": expires_at });
-        event["method"] = request["method"].take();
-        event["params"] = request["params"].take();
+        let event = json!({
+            "id": id, "expiresAt": expires_at,
+            "method": request.method, "params": request.params
+        });
         if (self.emit)(event)
             && let Ok(Ok(response)) = timeout(EDITOR_TIMEOUT, receiver).await
         {
@@ -191,7 +189,10 @@ fn start(
         replies,
         emit: Box::new(emit),
     });
-    let descriptor = serde_json::to_vec(&json!({ "endpoint": endpoint, "token": server.token }))?;
+    let descriptor = serde_json::to_vec(&SessionDescriptor {
+        endpoint: endpoint.clone(),
+        token: server.token.clone(),
+    })?;
     let path = dir.join("desktop.json");
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     #[cfg(windows)]

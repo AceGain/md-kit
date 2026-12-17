@@ -128,7 +128,10 @@ fn replace_checked(
             Err(e) => {
                 return Err(io::Error::new(
                     io::ErrorKind::ResourceBusy,
-                    format!("{CONFLICT}. Recovery failed: {e}. Check {}", recovery.display()),
+                    format!(
+                        "{CONFLICT}. Recovery failed: {e}. Check {}",
+                        recovery.display()
+                    ),
                 ));
             }
         }
@@ -141,7 +144,7 @@ fn replace_checked(
 
 // Unlike Save As, creation must never take a snapshot of an existing destination
 // and replace it. Publish only once the complete file has been flushed.
-pub(crate) fn create_file(path: &Path, content: &[u8]) -> io::Result<()> {
+pub fn create_file(path: &Path, content: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut temp = tempfile::Builder::new()
@@ -157,7 +160,7 @@ pub(crate) fn create_file(path: &Path, content: &[u8]) -> io::Result<()> {
 
 // Keep the original file in place until the complete replacement is durable.
 // The temporary file is on the same volume and is removed on early returns.
-pub(crate) fn save_document(
+pub fn save_document(
     target: &Path,
     expected: Option<&str>,
     content: &[u8],

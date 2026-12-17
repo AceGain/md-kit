@@ -1,0 +1,24 @@
+[package]
+name = "mdkit-core"
+version = "1.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-only"
+
+[dependencies]
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
+oneyaml = "1.2"
+dunce = "1"
+percent-encoding = "2"
+tempfile = "3"
+file-id = "0.2.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }

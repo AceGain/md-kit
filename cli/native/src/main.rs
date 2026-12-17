@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-#[path = "../../../src-tauri/src/document_save.rs"]
+#[path = "../../../crates/mdkit-core/src/document_save.rs"]
 mod document_save;
-#[path = "../../../src-tauri/src/workspace_files.rs"]
+#[path = "../../../crates/mdkit-core/src/workspace_files.rs"]
 mod workspace_files;
 use workspace_files::{EntryKind, file_kind, is_markdown_file};
 

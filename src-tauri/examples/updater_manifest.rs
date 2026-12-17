@@ -21,7 +21,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         .ok_or("Missing updater key")?;
     let key = PublicKey::decode(&decode(key)?)?;
     let mut platforms = Map::new();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/release/bundle");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("target/release/bundle");
     let mut assets = std::collections::HashSet::new();
     for arg in env::args().skip(1) {
         let (target, path) = arg.split_once('=').ok_or("Expected platform=installer")?;
@@ -77,6 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     // Check compatibility with the same parser used by the desktop client.
     serde_json::from_value::<tauri_plugin_updater::RemoteRelease>(manifest.clone())?;
+    fs::create_dir_all(&dir)?;
     let output = dir.join("latest.json");
     fs::write(&output, serde_json::to_string_pretty(&manifest)?)?;
     println!("Verified update manifest: {}", output.display());

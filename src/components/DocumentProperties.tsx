@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { t, formatList } from '../i18n/index.ts';
+import { t, formatList, locale } from '../i18n/index.ts';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { memo, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
@@ -210,6 +211,9 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
   const [discard, setDiscard] = useState(false);
   const edit = draft ?? request?.edit;
   const originalYaml = useRef(parsed.rawYaml);
+  const attempt = useRef(0);
+  // A late reply must never mutate a different draft, tab, or closed dialog.
+  useLayoutEffect(() => () => { attempt.current++; }, [request, edit, tabId, discard]);
   useLayoutEffect(() => {
     if (!edit) originalYaml.current = parsed.rawYaml;
   }, [edit, parsed.rawYaml]);
@@ -230,7 +234,8 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
     else show(open ? { tabId } : null);
   }
   const finishEdit = () => show(request?.fromPreview ? null : { tabId });
-  function apply(remove = false) {
+  async function apply(remove = false) {
+    const ticket = ++attempt.current;
     if (!remove && !dirty && field?.original !== undefined) return finishEdit();
     try {
       flushEditors(tabId);
@@ -246,19 +251,35 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
         if (!remove && key !== field.original && Object.prototype.hasOwnProperty.call(current.data, key)) throw new Error(t($ => $.properties.duplicate));
         const keepNumber = field.kind === 'number' && field.original !== undefined &&
           current.numberLiterals?.get(field.original) === field.input;
-        const next = remove ? editProperty(current, field.original!)
-          : editProperty(current, key, keepNumber ? current.data[field.original!] :
-            propertyValue(field.kind, field.input), field.original, field.kind === 'number' && !keepNumber);
-        after = next.slice(0, next.length - current.body.length);
+        const name = remove ? field.original! : key;
+        const value = remove ? undefined : keepNumber ? current.data[field.original!] : propertyValue(field.kind, field.input);
+        const replaceNumber = field.kind === 'number' && !keepNumber;
+        if (isTauri()) {
+          after = await invoke<string>('edit_document_header', {
+            edit: { kind: 'field', header: before, key: name, value, original: field.original ?? name, replaceNumber },
+            lang: locale(),
+          });
+        } else {
+          const next = editProperty(current, name, value, field.original, replaceNumber);
+          after = next.slice(0, next.length - current.body.length);
+        }
       } else if (source !== undefined) {
-        const header = yamlHeader(source, current.fenceAtEof);
+        const header = isTauri() ? await invoke<string>('edit_document_header', {
+          edit: { kind: 'yaml', source, fenceAtEof: !!current.fenceAtEof }, lang: locale(),
+        }) : yamlHeader(source, current.fenceAtEof);
         if (source !== current.rawYaml) after = header;
       }
+      if (ticket !== attempt.current) return;
+      const latest = useEditorStore.getState();
+      if (latest.activeTabId !== tabId || latest.viewMode !== store.viewMode ||
+          latest.tabs.find(item => item.id === tabId)?.revision !== tab.revision)
+        throw new Error(t($ => $.properties.changed));
       if (after !== before && !getEditorActionTarget(tabId, store.viewMode)?.editHeader(before, after))
         throw new Error(t($ => $.properties.notReady));
       finishEdit();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t($ => $.properties.failed));
+      if (ticket === attempt.current)
+        setError(err instanceof Error ? err.message : typeof err === 'string' ? err : t($ => $.properties.failed));
     }
   }
   const content = (

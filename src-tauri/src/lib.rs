@@ -8,7 +8,8 @@ use tauri::Manager;
 mod ai_integration;
 #[cfg(desktop)]
 mod cli_bridge;
-mod document_save;
+use mdkit_core::document_save;
+mod document_edits;
 mod document_watcher;
 mod file_error;
 mod language;
@@ -16,7 +17,7 @@ mod open_files;
 #[cfg(windows)]
 mod startup;
 mod workspace;
-mod workspace_files;
+use mdkit_core::workspace_files;
 
 use document_watcher::DocumentWatcher;
 pub use workspace_files::SearchHit;
@@ -657,6 +658,8 @@ pub fn run() {
             document_stamps,
             document_watcher::set_document_watches,
             write_text_file,
+            document_edits::encode_mixed_text,
+            document_edits::edit_document_header,
             create_markdown_file,
             create_directory,
             delete_entry,

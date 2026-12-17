@@ -40,8 +40,8 @@ test('app version agrees across frontend, Tauri, Cargo and lockfile', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   const { version } = JSON.parse(read('package.json'));
   assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, version);
-  for (const file of ['Cargo.toml', 'Cargo.lock']) {
-    assert.equal(read('src-tauri/' + file).match(/name = "md-kit"\s+version = "([^"]+)"/)?.[1], version);
+  for (const file of ['src-tauri/Cargo.toml', 'Cargo.lock']) {
+    assert.equal(read(file).match(/name = "md-kit"\s+version = "([^"]+)"/)?.[1], version);
   }
 });
 

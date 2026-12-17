@@ -1,4 +1,5 @@
 import type { DocumentTab } from '../types/editor.ts';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 
 type Eol = DocumentTab['eol'];
 type DiskState = Pick<DocumentTab, 'savedDisk' | 'savedContent' | 'eol' | 'mixedEol'>;
@@ -61,6 +62,11 @@ async function mixedText(tab: DiskState, text: string) {
 // file can go straight back to disk without rebuilding any line endings.
 export function diskText(tab: DiskState, text: string): string | Promise<string> {
   if (tab.savedDisk !== undefined && text === tab.savedContent) return tab.savedDisk;
+  // The native adapters share mixed-EOL alignment. Keep the synchronous
+  // uniform-EOL fast path and a local fallback for Web-only consumers.
+  if (tab.mixedEol && typeof document !== 'undefined' && isTauri()) {
+    return invoke<string>('encode_mixed_text', { original: tab.savedDisk, text });
+  }
   const bom = tab.savedDisk?.startsWith('\uFEFF') ? '\uFEFF' : '';
   if (tab.mixedEol) return mixedText(tab, text).then(body => bom + body);
   return bom + (tab.eol === '\n' ? text : text.replace(/\n/g, tab.eol));
