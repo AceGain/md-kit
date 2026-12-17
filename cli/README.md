@@ -10,7 +10,7 @@ CLI 和 MCP 服务共用一个 Rust 可执行文件 `mdkit-cli`（Windows 为 `m
 
 Windows 安装后，可执行文件位于安装目录下的 `cli` 文件夹。NSIS 默认添加到用户 PATH，MSI 默认添加到系统 PATH，安装时可取消勾选。更新沿用安装选项，卸载时清理安装程序添加的路径。安装后重新打开终端和 AI 客户端，再运行 `mdkit-cli capabilities --json`。如果命令不可用，请在「设置 → AI 集成」中复制完整路径。该页检测的是 MD Kit 启动时继承的 PATH，修改 PATH 后请重启 MD Kit。
 
-从旧版原地升级时，安装程序会尝试为原有 `mdkit.exe` 路径建立硬链接，让旧的 MCP 配置继续使用同一个程序。新安装只提供 `mdkit-cli.exe`。如果安装目录所在的文件系统不支持硬链接，或曾卸载旧版，请把客户端配置中的 `command` 改为新路径。`mcp serve` 和 `mcp` 均可启动服务。
+Windows 全新安装和升级后都只提供 `mdkit-cli.exe`。升级会清理 `mdkit.exe` 和 `mdkit-fs.exe`。请将旧脚本及 MCP 客户端配置中的 `command` 改为 `mdkit-cli.exe` 或其完整路径。`mcp serve` 和 `mcp` 均可启动服务。
 
 在「设置 → AI 集成」下选择要开放的文件夹，复制 MCP 配置并合并到 AI 客户端的配置文件中。默认只读，不开放桌面端会话。也可在此安装 Codex Skill，已有的同名目录不会被覆盖。用户自行安装的 Skill 在卸载桌面应用时保留。
 
