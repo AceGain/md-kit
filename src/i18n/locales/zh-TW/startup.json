@@ -1,0 +1,22 @@
+{
+  "loading": "正在啟動 MD Kit…",
+  "retry": "重新載入",
+  "log": "檢視記錄",
+  "close": "關閉視窗",
+  "closeHint": "請使用系統關閉按鈕關閉視窗",
+  "logFailed": "無法開啟啟動記錄",
+  "slow": "MD Kit 啟動時間較長，正在載入…",
+  "entryError": "MD Kit 介面載入失敗",
+  "timeout": "MD Kit 啟動逾時，可繼續等待或重新載入",
+  "recover": "還原編輯器",
+  "renderError": "編輯介面發生錯誤，請嘗試還原編輯器",
+  "nativeTimeout": "啟動逾時，編輯器沒有回應。",
+  "rendererExited": "編輯器處理程序已結束。",
+  "browserExited": "WebView2 已結束，請關閉並重新啟動 MD Kit。",
+  "unresponsive": "編輯器暫時沒有回應，建議先等待。",
+  "quit": "關閉應用程式",
+  "warning": "繼續操作可能會遺失尚未儲存的變更。",
+  "cancel": "取消",
+  "wait": "繼續等待",
+  "copy": "副本"
+}

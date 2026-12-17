@@ -1,0 +1,22 @@
+{
+  "loading": "正在启动 MD Kit…",
+  "retry": "重新加载",
+  "log": "查看日志",
+  "close": "关闭窗口",
+  "closeHint": "请使用系统关闭按钮关闭窗口",
+  "logFailed": "无法打开启动日志",
+  "slow": "MD Kit 启动时间较长，正在加载…",
+  "entryError": "MD Kit 界面加载失败",
+  "timeout": "MD Kit 启动超时，可以继续等待或重新加载",
+  "recover": "恢复编辑器",
+  "renderError": "编辑界面遇到错误，请尝试恢复编辑器",
+  "nativeTimeout": "启动超时，编辑界面没有响应。",
+  "rendererExited": "编辑界面进程已退出。",
+  "browserExited": "WebView2 已退出，请关闭并重启 MD Kit。",
+  "unresponsive": "编辑界面暂时没有响应，建议先等待。",
+  "quit": "关闭应用",
+  "warning": "继续操作可能丢失未保存的更改。",
+  "cancel": "取消",
+  "wait": "继续等待",
+  "copy": "副本"
+}

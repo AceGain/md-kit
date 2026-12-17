@@ -1,0 +1,11 @@
+export { default as codemirror } from './codemirror.json' with { type: 'json' };
+export { default as commands } from './commands.json' with { type: 'json' };
+export { default as common } from './common.json' with { type: 'json' };
+export { default as dialogs } from './dialogs.json' with { type: 'json' };
+export { default as editor } from './editor.json' with { type: 'json' };
+export { default as errors } from './errors.json' with { type: 'json' };
+export { default as native } from './native.json' with { type: 'json' };
+export { default as properties } from './properties.json' with { type: 'json' };
+export { default as settings } from './settings.json' with { type: 'json' };
+export { default as updates } from './updates.json' with { type: 'json' };
+export { default as workspace } from './workspace.json' with { type: 'json' };

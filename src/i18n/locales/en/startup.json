@@ -1,0 +1,22 @@
+{
+  "loading": "Starting MD Kit…",
+  "retry": "Reload",
+  "log": "View log",
+  "close": "Close window",
+  "closeHint": "Use the system close button to close the window.",
+  "logFailed": "Could not open the startup log.",
+  "slow": "MD Kit is taking longer than usual to start…",
+  "entryError": "MD Kit could not load.",
+  "timeout": "Startup timed out. Keep waiting or reload MD Kit.",
+  "recover": "Restore editor",
+  "renderError": "The editor encountered an error. Try restoring it.",
+  "nativeTimeout": "Startup timed out. The editor is not responding.",
+  "rendererExited": "The editor process exited.",
+  "browserExited": "WebView2 exited. Close and restart MD Kit.",
+  "unresponsive": "The editor is busy. Try waiting a moment.",
+  "quit": "Close app",
+  "warning": "You may lose unsaved changes if you continue.",
+  "cancel": "Cancel",
+  "wait": "Keep waiting",
+  "copy": "Copy"
+}
