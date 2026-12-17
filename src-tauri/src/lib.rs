@@ -1,5 +1,3 @@
-use serde::Serialize;
-use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -9,18 +7,11 @@ mod document_save;
 mod document_watcher;
 mod open_files;
 mod workspace;
+mod workspace_files;
 
 use document_watcher::DocumentWatcher;
-use workspace::{IGNORED_DIRS, MAX_DEPTH, is_markdown_file};
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchHit {
-    pub path: String,
-    pub name: String,
-    pub line: usize,
-    pub snippet: String,
-}
+pub use workspace_files::SearchHit;
+use workspace_files::{is_markdown_file, store_image};
 
 #[tauri::command]
 async fn read_text_file(path: String) -> Result<String, String> {
@@ -59,8 +50,16 @@ fn write_text_file(
     expected: Option<String>,
     watcher: tauri::State<'_, DocumentWatcher>,
 ) -> Result<(), String> {
+    // The desktop editor can open a symlink explicitly. Keep this policy out
+    // of the shared writer, where a CLI request must never follow a new link.
+    let target = Path::new(&path);
+    let resolved = target
+        .is_symlink()
+        .then(|| target.canonicalize())
+        .transpose()
+        .map_err(|e| format!("保存文件失败 {path}: {e}"))?;
     let id = document_save::save_document(
-        Path::new(&path),
+        resolved.as_deref().unwrap_or(target),
         expected.as_deref(),
         content.as_bytes(),
         Write::write_all,
@@ -358,67 +357,6 @@ fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, S
     Ok(trimmed.to_string())
 }
 
-fn store_image(
-    base: &Path,
-    assets_dir: &str,
-    filename: &str,
-    bytes: &[u8],
-    draft: bool,
-) -> Result<String, String> {
-    let relative = assets_dir.trim().replace('\\', "/");
-    let mut folder = PathBuf::new();
-    for component in Path::new(&relative).components() {
-        match component {
-            Component::CurDir => continue,
-            Component::Normal(name) if !name.to_string_lossy().contains([':', '?', '#', '%']) => {
-                folder.push(name);
-            }
-            _ => return Err("图片目录必须是文档所在目录的子目录".into()),
-        }
-    }
-    if folder.as_os_str().is_empty() {
-        return Err("请指定图片子目录，例如 ./images".into());
-    }
-    if filename.is_empty()
-        || filename.starts_with('.')
-        || !filename
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
-    {
-        return Err("图片文件名无效".into());
-    }
-    fs::create_dir_all(base).map_err(|e| e.to_string())?;
-    let root = base.canonicalize().map_err(|e| e.to_string())?;
-    let mut dir = base.to_path_buf();
-    for name in folder.iter() {
-        dir.push(name);
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        if !dir
-            .canonicalize()
-            .map_err(|e| e.to_string())?
-            .starts_with(&root)
-        {
-            return Err("图片目录指向文档目录之外".into());
-        }
-    }
-
-    use std::io::Write;
-    let target = dir.join(filename);
-    fs::File::create_new(&target)
-        .and_then(|mut file| file.write_all(bytes))
-        .map_err(|e| format!("图片写入失败，{e}"))?;
-    // A draft's application-data path must still resolve after its first Save As.
-    let link = if draft {
-        target
-    } else {
-        Path::new(".").join(folder).join(filename)
-    };
-    Ok(link
-        .to_string_lossy()
-        .replace('\\', "/")
-        .replace(' ', "%20"))
-}
-
 #[tauri::command]
 fn save_image_asset(
     app: tauri::AppHandle,
@@ -429,10 +367,11 @@ fn save_image_asset(
 ) -> Result<String, String> {
     if let Some(doc) = doc_path {
         let parent = Path::new(&doc).parent().ok_or("文档路径无效")?;
-        return store_image(parent, &assets_dir, &filename, &bytes, false);
+        return store_image(parent, &assets_dir, &filename, &bytes, false)
+            .map_err(|e| e.to_string());
     }
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    store_image(&base, &assets_dir, &filename, &bytes, true)
+    store_image(&base, &assets_dir, &filename, &bytes, true).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -571,99 +510,19 @@ mod tests {
     }
 }
 
-fn search_key(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    if cfg!(windows) {
-        path.replace('\\', "/").to_lowercase()
-    } else {
-        path.into_owned()
-    }
-}
-
-fn search_dir_recursive(dir: &Path, query_lower: &str, hits: &mut Vec<SearchHit>, depth: usize) {
-    search_dir_excluding(dir, query_lower, hits, depth, &HashSet::new());
-}
-
-fn search_dir_excluding(
-    dir: &Path,
-    query_lower: &str,
-    hits: &mut Vec<SearchHit>,
-    depth: usize,
-    excluded: &HashSet<String>,
-) {
-    if depth > MAX_DEPTH || hits.len() >= 100 {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if hits.len() >= 100 {
-            return;
-        }
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
-            continue;
-        }
-        let Ok(ty) = entry.file_type() else { continue };
-        if ty.is_dir() {
-            if IGNORED_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            search_dir_excluding(&path, query_lower, hits, depth + 1, excluded);
-        } else if ty.is_file() && is_markdown_file(&path) {
-            if !excluded.is_empty() && excluded.contains(&search_key(&path)) {
-                continue;
-            }
-            let Ok(content) = fs::read_to_string(&path) else {
-                continue;
-            };
-            let text = content.strip_prefix('\u{feff}').unwrap_or(&content);
-            let normalized;
-            let text = if text.contains('\r') {
-                normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-                &normalized
-            } else {
-                text
-            };
-            for (idx, line) in text.lines().enumerate() {
-                if line.to_lowercase().contains(query_lower) {
-                    let snippet: String = line.trim().chars().take(120).collect();
-                    hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
-                        name: name.clone(),
-                        line: idx + 1,
-                        snippet,
-                    });
-                    if hits.len() >= 100 {
-                        return;
-                    }
-                }
-            }
-        }
-    }
-}
-
 #[tauri::command]
 fn search_workspace(
     root: String,
     query: String,
     exclude: Option<Vec<String>>,
 ) -> Result<Vec<SearchHit>, String> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut hits = Vec::new();
-    let root = Path::new(&root);
-    if let Some(paths) = exclude.filter(|paths| !paths.is_empty()) {
-        let excluded = paths.iter().map(|p| search_key(Path::new(p))).collect();
-        search_dir_excluding(root, &q, &mut hits, 0, &excluded);
-    } else {
-        search_dir_recursive(root, &q, &mut hits, 0);
-    }
-    Ok(hits)
+    workspace_files::search(
+        Path::new(&root),
+        &query,
+        exclude.as_deref().unwrap_or_default(),
+    )
+    .map(|result| result.hits)
+    .map_err(|e| e.to_string())
 }
 
 // DWM tracks wallpaper and window position. Report success so the webview

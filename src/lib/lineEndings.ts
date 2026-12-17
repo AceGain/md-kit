@@ -1,6 +1,12 @@
 import type { DocumentTab } from '../types/editor.ts';
 
 type Eol = DocumentTab['eol'];
+type DiskState = Pick<DocumentTab, 'savedDisk' | 'savedContent' | 'eol' | 'mixedEol'>;
+
+export function diskSnapshot(raw: string) {
+  const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  return { content, savedContent: content, ...diskFormat(raw) };
+}
 
 export function diskFormat(savedDisk: string, fallback: Eol = '\n') {
   const eol = (savedDisk.match(/\r\n?|\n/)?.[0] as Eol | undefined) ?? fallback;
@@ -11,7 +17,7 @@ export function diskFormat(savedDisk: string, fallback: Eol = '\n') {
 
 // Match unchanged lines across insertions and deletions. Within a replacement
 // keep the old separators in order, and use the document default for new lines.
-async function mixedText(tab: DocumentTab, text: string) {
+async function mixedText(tab: DiskState, text: string) {
   const endings = tab.savedDisk!.match(/\r\n?|\n/g)!;
   const lines = text.split('\n');
   // A line diff can match a repeated line to the wrong occurrence. When no
@@ -53,7 +59,7 @@ async function mixedText(tab: DocumentTab, text: string) {
 
 // Compare with the last completed write, including for a queued save. A clean
 // file can go straight back to disk without rebuilding any line endings.
-export function diskText(tab: DocumentTab, text: string): string | Promise<string> {
+export function diskText(tab: DiskState, text: string): string | Promise<string> {
   if (tab.savedDisk !== undefined && text === tab.savedContent) return tab.savedDisk;
   const bom = tab.savedDisk?.startsWith('\uFEFF') ? '\uFEFF' : '';
   if (tab.mixedEol) return mixedText(tab, text).then(body => bom + body);

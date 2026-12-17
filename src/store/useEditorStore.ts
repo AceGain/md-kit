@@ -1,6 +1,6 @@
 import { normalizeFsPath, isSameOrInsidePath } from '../lib/workspaceFiles.ts';
 import { create } from 'zustand';
-import { diskFormat, diskText } from '../lib/lineEndings.ts';
+import { diskFormat, diskSnapshot, diskText } from '../lib/lineEndings.ts';
 import { WELCOME_MARKDOWN } from '../lib/sampleDoc.ts';
 import { DEFAULT_SHORTCUTS, loadShortcuts } from '../lib/shortcuts.ts';
 import {
@@ -282,10 +282,7 @@ function createWelcomeTab(): DocumentTab {
 
 let tabCounter = 1;
 
-export function diskSnapshot(raw: string) {
-  const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  return { content, savedContent: content, ...diskFormat(raw) };
-}
+export { diskSnapshot };
 
 export function diskTab(filePath: string, raw: string): DocumentTab {
   return {

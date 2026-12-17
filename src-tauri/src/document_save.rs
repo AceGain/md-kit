@@ -105,7 +105,7 @@ fn replace_checked(
 ) -> io::Result<()> {
     let original = open_original(target)?;
     if original.metadata()?.len() != previous.len() as u64 || !same_bytes(&original, previous)? {
-        return Err(io::Error::other(CONFLICT));
+        return Err(io::Error::new(io::ErrorKind::ResourceBusy, CONFLICT));
     }
     let temp_path = temp.into_temp_path().keep().map_err(|e| e.error)?;
     let backup = exchange(target, &temp_path).inspect_err(|_| {
@@ -122,37 +122,47 @@ fn replace_checked(
         match exchange(target, &recovery) {
             Ok(displaced) if matches(&displaced, content) => {
                 fs::remove_file(displaced)?;
-                return Err(io::Error::other(CONFLICT));
+                return Err(io::Error::new(io::ErrorKind::ResourceBusy, CONFLICT));
             }
             Ok(displaced) => recovery = displaced,
             Err(e) => {
-                return Err(io::Error::other(format!(
-                    "{CONFLICT}，恢复失败 {e}，请检查 {}",
-                    recovery.display()
-                )));
+                return Err(io::Error::new(
+                    io::ErrorKind::ResourceBusy,
+                    format!("{CONFLICT}，恢复失败 {e}，请检查 {}", recovery.display()),
+                ));
             }
         }
     }
-    Err(io::Error::other(format!(
-        "{CONFLICT}，请检查冲突副本 {}",
-        recovery.display()
-    )))
+    Err(io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        format!("{CONFLICT}，请检查冲突副本 {}", recovery.display()),
+    ))
+}
+
+// Unlike Save As, creation must never take a snapshot of an existing destination
+// and replace it. Publish only once the complete file has been flushed.
+pub(crate) fn create_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut temp = tempfile::Builder::new()
+        .prefix(".mdkit-")
+        .tempfile_in(dir)?;
+    temp.write_all(content)?;
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(path).map_err(|err| err.error)?;
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 // Keep the original file in place until the complete replacement is durable.
 // The temporary file is on the same volume and is removed on early returns.
 pub(crate) fn save_document(
-    path: &Path,
+    target: &Path,
     expected: Option<&str>,
     content: &[u8],
     write: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
 ) -> io::Result<Option<file_id::FileId>> {
-    let target = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_symlink() => fs::canonicalize(path)?,
-        Ok(_) => path.to_owned(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound && expected.is_none() => path.to_owned(),
-        Err(e) => return Err(e),
-    };
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -160,7 +170,7 @@ pub(crate) fn save_document(
     if expected.is_none() {
         fs::create_dir_all(dir)?;
     }
-    let original = match fs::metadata(&target) {
+    let original = match fs::symlink_metadata(target) {
         Ok(meta) if !meta.is_file() || meta.permissions().readonly() => {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -173,7 +183,7 @@ pub(crate) fn save_document(
     };
     // Save As can overwrite an existing file without a prior editor snapshot.
     let snapshot = if original.is_some() && expected.is_none() {
-        Some(fs::read(&target)?)
+        Some(fs::read(target)?)
     } else {
         None
     };
@@ -191,9 +201,9 @@ pub(crate) fn save_document(
     // File identity is optional on filesystems that don't expose it.
     let written_id = file_id::get_file_id(temp.path()).ok();
     let result = if let Some(previous) = expected.map(str::as_bytes).or(snapshot.as_deref()) {
-        replace_checked(&target, temp, previous, content)
+        replace_checked(target, temp, previous, content)
     } else {
-        temp.persist_noclobber(&target).map_err(|err| err.error)?;
+        temp.persist_noclobber(target).map_err(|err| err.error)?;
         Ok(())
     };
     #[cfg(unix)]
