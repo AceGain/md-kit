@@ -1,8 +1,54 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
+    <!-- The MSI is per-machine. Use MSI's Environment table for rollback and removal. -->
+    <Property Id="MDKIT_PATH" Secure="yes" />
+    <Property Id="MDKIT_PREVIOUS_CHOICE" Secure="yes">
+      <RegistrySearch Id="PreviousPathChoice" Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathChoice" Type="raw" />
+    </Property>
+    <Property Id="MDKIT_PREVIOUS_ENTRY" Secure="yes">
+      <RegistrySearch Id="PreviousPathEntry" Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathOwned" Type="raw" />
+    </Property>
+    <Property Id="MDKIT_SYSTEM_PATH">
+      <RegistrySearch Id="CurrentSystemPath" Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\Session Manager\Environment" Name="Path" Type="raw" />
+    </Property>
+    <SetProperty Id="MDKIT_PATH" Value="1" After="AppSearch" Sequence="first">
+      NOT MDKIT_PATH AND NOT MDKIT_PREVIOUS_CHOICE = "choice"
+    </SetProperty>
+    <SetProperty Id="MDKIT_PATH_LIST" Value=";[MDKIT_SYSTEM_PATH];" After="CostInitialize" />
+    <?if $(sys.BUILDARCH)="x86"?>
+      <?define ProgramFiles = "ProgramFilesFolder" ?>
+    <?else?>
+      <?define ProgramFiles = "ProgramFiles64Folder" ?>
+    <?endif?>
+    <SetProperty Id="MDKIT_ENTRY" Value=";[$(var.ProgramFiles)]MD Kit\cli;" After="CostInitialize">NOT INSTALLDIR</SetProperty>
+    <SetProperty Id="MDKIT_ENTRY" Action="CustomCliDirectory" Value=";[INSTALLDIR]cli;" After="CostInitialize">INSTALLDIR</SetProperty>
+    <UI>
+      <Dialog Id="MDKitPathDlg" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Title" Type="Text" X="24" Y="24" Width="322" Height="20" Text="{\WixUI_Font_Title}MD Kit CLI" />
+        <Control Id="PathCheck" Type="CheckBox" X="24" Y="72" Width="322" Height="20" Property="MDKIT_PATH" CheckBoxValue="1" Text="!(loc.MDKitPathLabel)" />
+        <Control Id="Hint" Type="Text" X="36" Y="100" Width="300" Height="60" Text="!(loc.MDKitPathHint)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg">1</Publish>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="MDKitPathDlg" Order="99">WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID = "1"</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MDKitPathDlg" Order="99">NOT Installed</Publish>
+    </UI>
     <DirectoryRef Id="INSTALLDIR">
+      <Component Id="MDKitCliPath" Guid="*">
+        <Condition>MDKIT_PATH = "1" AND (MDKIT_PREVIOUS_ENTRY OR NOT MDKIT_PATH_LIST ~&gt;&lt; MDKIT_ENTRY)</Condition>
+        <RegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathOwned" Type="string" Value="[INSTALLDIR]cli" KeyPath="yes" />
+        <Environment Id="MDKitCliEnvironment" Name="PATH" Value="[INSTALLDIR]cli" Action="set" Part="last" System="yes" Permanent="no" />
+      </Component>
       <Component Id="MDKitOpenWith" Guid="*">
+        <RegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathChoice" Type="string" Value="choice[MDKIT_PATH]" />
         <RegistryKey Root="HKLM" Key="Software\Classes\MDKit.Markdown">
           <RegistryValue Type="string" Value="Markdown Document" KeyPath="yes" />
           <RegistryValue Key="Application" Name="ApplicationName" Type="string" Value="MD Kit" />

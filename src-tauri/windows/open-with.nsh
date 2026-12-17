@@ -1,3 +1,5 @@
+!include "${TAURIDIR}\windows\cli-path.nsh"
+
 ; Offer MD Kit in Explorer without changing the extension default or UserChoice.
 !define MDKIT_CLASS "Software\Classes\MDKit.Markdown"
 !define MDKIT_APP "Software\Classes\Applications\md-kit.exe"
@@ -9,6 +11,10 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  Call MDKitLoadPath
+  ReadRegStr $MDKitPathOwned HKCU "${MANUPRODUCTKEY}" "CliPathOwned"
+  WriteRegStr HKCU "${MANUPRODUCTKEY}" "CliPathEnabled" "$MDKitPathEnabled"
+  !insertmacro MDKitApplyPath
   WriteRegStr SHCTX "${MDKIT_CLASS}" "" "Markdown Document"
   WriteRegStr SHCTX "${MDKIT_CLASS}\Application" "ApplicationName" "${PRODUCTNAME}"
   WriteRegStr SHCTX "${MDKIT_CLASS}\DefaultIcon" "" '"$INSTDIR\${MAINBINARYNAME}.exe",0'
@@ -50,7 +56,19 @@
   ${EndIf}
 !macroend
 
+!macro NSIS_HOOK_PREUNINSTALL
+  ; The optional app-data cleanup can delete the product key before POSTUNINSTALL.
+  ReadRegStr $MDKitPathOwned HKCU "${MANUPRODUCTKEY}" "CliPathOwned"
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode != 1
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "CliPathEnabled"
+    ${If} $MDKitPathOwned == "$INSTDIR\cli"
+      StrCpy $MDKitPathEnabled "0"
+      !insertmacro MDKitApplyPath
+    ${EndIf}
+  ${EndIf}
   ReadRegStr $0 SHCTX "${MDKIT_CLASS}\shell\open\command" ""
   ${If} $0 == '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
     DeleteRegValue SHCTX "Software\Classes\.md\OpenWithProgids" "MDKit.Markdown"

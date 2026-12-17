@@ -5,6 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use tauri::Manager;
 
 #[cfg(desktop)]
+mod ai_integration;
+#[cfg(desktop)]
 mod cli_bridge;
 mod document_save;
 mod document_watcher;
@@ -638,6 +640,10 @@ pub fn run() {
             startup::startup_event,
             #[cfg(windows)]
             startup::open_startup_log,
+            #[cfg(desktop)]
+            ai_integration::ai_integration,
+            #[cfg(desktop)]
+            ai_integration::install_mdkit_skill,
             #[cfg(desktop)]
             cli_bridge::mdkit_ready,
             #[cfg(desktop)]

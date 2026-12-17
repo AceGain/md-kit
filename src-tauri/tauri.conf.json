@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm build && pnpm build:cli",
     "frontendDist": "../dist"
   },
   "app": {
@@ -44,15 +44,20 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": { "../cli/dist/": "cli/" },
     "windows": {
       "nsis": {
         "installerHooks": "./windows/open-with.nsh",
         "languages": ["English", "SimpChinese", "TradChinese"]
       },
       "wix": {
-        "language": ["en-US", "zh-CN", "zh-TW"],
+        "language": {
+          "en-US": { "localePath": "windows/en-US.wxl" },
+          "zh-CN": { "localePath": "windows/zh-CN.wxl" },
+          "zh-TW": { "localePath": "windows/zh-TW.wxl" }
+        },
         "fragmentPaths": ["./windows/open-with.wxs"],
-        "componentRefs": ["MDKitOpenWith"]
+        "componentRefs": ["MDKitOpenWith", "MDKitCliPath"]
       }
     },
     "license": "GPL-3.0-only",

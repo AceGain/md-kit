@@ -6,9 +6,15 @@
 
 ## 运行
 
-独立版将 `mdkit` 和 `mdkit-fs` 放在同一目录（Windows 文件名带 `.exe`），运行时无需 Node、Bun、Rust 或 Tauri。Windows 联合安装包将两个文件放在安装目录下的 `cli` 文件夹。可直接使用完整路径，安装程序不改动 PATH。
+独立版将 `mdkit` 和 `mdkit-fs` 放在同一目录（Windows 文件名带 `.exe`），运行时无需 Node、Bun、Rust 或 Tauri。桌面安装包和自动更新包默认包含 CLI 与 Skill。
+
+Windows 安装后，两个可执行文件都位于安装目录下的 `cli` 文件夹。NSIS 默认添加到用户 PATH，MSI 默认添加到系统 PATH，安装时可取消勾选。更新沿用安装选项，卸载时清理安装程序添加的路径。安装后重新打开终端和 AI 客户端，再运行 `mdkit capabilities --json`。如果命令不可用，请在「设置 → AI 集成」中复制完整路径。该页检测的是 MD Kit 启动时继承的 PATH，修改 PATH 后请重启 MD Kit。
+
+在「设置 → AI 集成」下选择要开放的文件夹，复制 MCP 配置并合并到 AI 客户端的配置文件中。默认只读，不开放桌面端会话。也可在此安装 Codex Skill，已有的同名目录不会被覆盖。用户自行安装的 Skill 在卸载桌面应用时保留。
 
 在仓库中开发时使用 Node 24、pnpm 和 Rust 2024 工具链。先运行 `pnpm install` 和 `pnpm cli:native`，然后用 `pnpm mdkit` 或 `node cli/index.ts` 代替下文的 `mdkit`。修改原生代码后重新运行 `pnpm cli:native`。
+
+打包前请确保 Bun 可用。使用 mise 时可以运行 `mise exec bun@1.4.2 -- pnpm tauri build`，无需更改全局工具版本。开发模式不要求安装 Bun，若要在开发版设置中查看完整的 CLI 状态，请先运行 `pnpm build:cli` 再启动 `pnpm tauri dev`。
 
 | 目的 | 命令 |
 | --- | --- |
@@ -16,7 +22,7 @@
 | 机器可读的完整命令定义 | `mdkit capabilities --json` |
 | 查看指定命令的 JSON Schema | `mdkit schema section.replace --json` |
 | 生成独立版到 `cli/dist` | `pnpm build:cli`，另需 Bun，已用 1.4.2 验证 |
-| 同时打包桌面端与 CLI | `pnpm build:desktop-cli`，另需 Bun 和 Tauri 构建环境 |
+| 打包桌面端与 CLI | `pnpm tauri build`（兼容 `pnpm build:desktop-cli`）或 `pnpm build:updater`，均需 Bun 和 Tauri 构建环境 |
 | 文件核心、CLI、MCP 测试 | `pnpm test:cli` |
 | 编辑器与桥接测试 | `pnpm test`，另用 `node tests/appBridge.browser.mjs` 测试真实编辑器撤销（需要 Chrome 或设置 CHROMIUM_PATH） |
 

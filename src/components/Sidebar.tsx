@@ -40,6 +40,7 @@ import {
   SwatchIcon,
   PencilSquareIcon,
   CommandLineIcon,
+  SparklesIcon,
   ArrowsUpDownIcon,
   TrashIcon,
   CheckIcon,
@@ -101,6 +102,12 @@ function SettingsNavigation() {
       label: t($ => $.settings.shortcuts),
       icon: CommandLineIcon,
       keywords: t($ => $.settings.shortcutKeywords),
+    },
+    {
+      key: 'ai',
+      label: t($ => $.settings.ai),
+      icon: SparklesIcon,
+      keywords: t($ => $.settings.aiKeywords),
     },
     {
       key: 'updates',

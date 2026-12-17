@@ -1,0 +1,4 @@
+<WixLocalization Culture="zh-cn" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="MDKitPathLabel">将 mdkit 添加到系统 PATH</String>
+  <String Id="MDKitPathHint">在新打开的终端或 AI 客户端中直接运行 mdkit。也可以在「设置 → AI 集成」中复制完整路径。</String>
+</WixLocalization>
