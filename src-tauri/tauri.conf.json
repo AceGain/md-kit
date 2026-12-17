@@ -16,7 +16,7 @@
         "title": "MD Kit",
         "width": 1320,
         "height": 860,
-        "minWidth": 900,
+        "minWidth": 936,
         "minHeight": 600,
         "decorations": false,
         "dragDropEnabled": false,
