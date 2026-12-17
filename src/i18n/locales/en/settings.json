@@ -35,7 +35,7 @@
   "manualWidth": "Set to {{sidebarManualWidth}} px. Shrinks on narrow screens. Double-click the divider to reset.",
   "fixedWidth": "Set to {{value}} px. Space is reserved for editing when the outline is pinned.",
   "autoSidebar": "Auto-collapse sidebar",
-  "autoSidebarHint": "Collapse when space is limited and reopen when space returns. Manually hidden sidebars stay hidden.",
+  "autoSidebarHint": "Collapse the sidebar before the outline when space is limited. Reopen it when space returns unless you hid it manually.",
   "guides": "Show file tree guides",
   "guidesHint": "Connect folders to their contents with vertical lines.",
   "outline": "Show outline",

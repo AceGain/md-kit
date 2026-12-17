@@ -35,7 +35,7 @@
   "manualWidth": "目前已手動設為 {{sidebarManualWidth}}px（窄螢幕自動讓位，按兩下分割條可恢復完全自動）",
   "fixedWidth": "已設為 {{value}}px，固定大綱時會為編輯區保留空間",
   "autoSidebar": "自動收起和展開左側選單列",
-  "autoSidebarHint": "編輯空間不足時收起，空間恢復後展開。手動隱藏後保持隱藏。",
+  "autoSidebarHint": "編輯空間不足時先收起左欄，優先保留大綱。空間恢復後自動展開，手動隱藏的左欄保持隱藏。",
   "guides": "顯示檔案樹層級引導線",
   "guidesHint": "在左側工作區目錄樹中顯示父子層級連線豎線",
   "outline": "顯示右側大綱（TOC）",

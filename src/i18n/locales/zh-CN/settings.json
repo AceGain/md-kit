@@ -35,7 +35,7 @@
   "manualWidth": "当前已手动设为 {{sidebarManualWidth}}px（窄屏自动让位，双击分割条可恢复完全自动）",
   "fixedWidth": "已设为 {{value}}px，固定大纲时会为编辑区保留空间",
   "autoSidebar": "自动收起和展开左侧菜单栏",
-  "autoSidebarHint": "编辑空间不足时收起，空间恢复后展开。手动隐藏后保持隐藏。",
+  "autoSidebarHint": "编辑空间不足时先收起左栏，优先保留大纲。空间恢复后自动展开，手动隐藏的左栏保持隐藏。",
   "guides": "显示文件树层级引导线",
   "guidesHint": "在左侧工作空间目录树中显示父子层级连接竖线",
   "outline": "显示右侧大纲（TOC）",
