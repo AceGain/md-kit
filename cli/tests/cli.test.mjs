@@ -34,6 +34,23 @@ function fixture(t) {
   return { path, read, write, cli, mcp, root };
 }
 
+test('localized help and errors keep JSON usage and command IDs stable', () => {
+  const run = (lang, ...args) => spawnSync(command, [...prefix, ...args], {
+    env: { ...process.env, LC_ALL: lang }, timeout: 10000, encoding: 'utf8',
+  });
+  for (const [lang, expected] of [['zh_CN.UTF-8', '读取'], ['zh-HK', '讀取'], ['en', 'Read saved']]) {
+    const help = run(lang, 'read', '--help');
+    assert.equal(help.status, 0, help.stderr);
+    assert.ok(help.stdout.includes(expected));
+    const schema = JSON.parse(run(lang, 'schema', 'read', '--json').stdout);
+    assert.equal(schema.name, 'read');
+    assert.match(schema.description, /Read saved/);
+  }
+  const error = run('zh-TW', 'unknown');
+  assert.equal(error.status, 2);
+  assert.match(error.stderr, /INVALID_ARGUMENT: 未知命令，請執行/);
+});
+
 test('discovery and JSON usage errors', t => {
   const { cli } = fixture(t);
   const caps = cli(['capabilities']);

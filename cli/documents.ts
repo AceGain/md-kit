@@ -1,3 +1,4 @@
+import { cliText } from './i18n.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -21,7 +22,7 @@ type Change = { dryRun?: boolean; diff?: boolean; ifMatch?: string };
 
 export function checkVersion(doc: Snapshot, change: Change) {
   if (change.ifMatch !== undefined && change.ifMatch !== doc.hash) {
-    throw new CommandError('DOCUMENT_CONFLICT', 'File changed. Read the latest version before editing.');
+    throw new CommandError('DOCUMENT_CONFLICT', cliText($ => $.conflict));
   }
 }
 
@@ -43,7 +44,7 @@ export async function publish(doc: Snapshot, next: string, change: Change, creat
 
 export function create(root: string, change: Change & { path: string; title?: string; text?: string }) {
   const path = documentPath(root, change.path, true);
-  if (change.title && /[\r\n]/.test(change.title)) invalid('Title must be one line');
+  if (change.title && /[\r\n]/.test(change.title)) invalid(cliText($ => $.title));
   const content = (change.title ? '# ' + change.title + '\n\n' : '') + normalize(change.text ?? '');
   return publish({ path, hash: '', ...diskSnapshot('') }, content, change, true);
 }
@@ -51,7 +52,7 @@ export function create(root: string, change: Change & { path: string; title?: st
 function properties(text: string) {
   const parsed = parseFrontmatter(text);
   if (!parsed.hasFrontmatter && /^---[ \t]*\n[^\n]+:/.test(text)) {
-    throw new CommandError('INVALID_FRONTMATTER', 'Possible unterminated YAML header. Check the closing --- line.');
+    throw new CommandError('INVALID_FRONTMATTER', cliText($ => $.yaml));
   }
   if (parsed.parseError) throw new CommandError('INVALID_FRONTMATTER', parsed.parseError);
   return parsed;
@@ -69,18 +70,18 @@ export function getProperties(text: string, key?: string) {
 export function changeProperty(text: string, key: string, input?: string, kind: PropertyKind = 'text') {
   const parsed = properties(text);
   if (input === undefined && !Object.hasOwn(parsed.data, key)) throw new CommandError('PROPERTY_NOT_FOUND', key);
-  if (kind === 'boolean' && input !== 'true' && input !== 'false') invalid('Expected true or false');
+  if (kind === 'boolean' && input !== 'true' && input !== 'false') invalid(cliText($ => $.boolean));
   try {
     let value;
     if (kind === 'list' && input !== undefined) {
       value = JSON.parse(input);
       if (!Array.isArray(value) || !value.every(s => typeof s === 'string' && !/[\r\n]/.test(s))) {
-        invalid('Expected a JSON array of single-line strings');
+        invalid(cliText($ => $.list));
       }
     } else if (input !== undefined) value = propertyValue(kind, input);
     return editProperty(parsed, key, value);
   } catch (e) {
-    invalid(e instanceof Error ? e.message : 'Invalid property');
+    invalid(e instanceof Error ? e.message : cliText($ => $.property));
   }
 }
 
@@ -92,13 +93,13 @@ export function blocks(text: string) {
 
 // Include nested sections, but never consume the next peer/ancestor or the heading itself.
 export function section(text: string, selector: Selector) {
-  if (!selector.heading && !selector.line) invalid('Specify --heading or --line');
+  if (!selector.heading && !selector.line) invalid(cliText($ => $.selector));
   const parsed = blocks(text);
   const matches = parsed.headings.filter(h =>
     (selector.heading === undefined || h.label === selector.heading) &&
     (selector.line === undefined || h.line === selector.line));
-  if (!matches.length) throw new CommandError('SECTION_NOT_FOUND', 'No matching heading');
-  if (matches.length > 1) throw new CommandError('AMBIGUOUS_HEADING', 'Specify --line from outline');
+  if (!matches.length) throw new CommandError('SECTION_NOT_FOUND', cliText($ => $.heading));
+  if (matches.length > 1) throw new CommandError('AMBIGUOUS_HEADING', cliText($ => $.ambiguous));
   const heading = matches[0];
   const index = parsed.headings.indexOf(heading);
   const block = parsed.blocks.find(b => b.headingIndex === index)!;
@@ -115,7 +116,7 @@ export function section(text: string, selector: Selector) {
       const result = text.slice(0, start) + (body || sibling || text[start] === '\n' ? '\n' : '') + body + text.slice(end);
       // An unclosed fence in the replacement must not hide a following section.
       if (sibling && !blocks(result).headings.some(h => h.label === sibling.label &&
-        h.line === block.endLine + body.split('\n').length)) invalid('Replacement hides the next heading');
+        h.line === block.endLine + body.split('\n').length)) invalid(cliText($ => $.replacement));
       return result;
     },
   };

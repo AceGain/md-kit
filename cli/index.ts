@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { cliText, commandHelp, setCliLanguage } from './i18n.ts';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import pkg from '../package.json' with { type: 'json' };
 import { commands, describe } from './commands.ts';
@@ -31,7 +32,7 @@ function usage(command: typeof commands[number]) {
     return field.isOptional() ? '[' + label + ']' : label;
   });
   return 'mdkit ' + command.name.replace('.', ' ') + ' ' + args.join(' ') +
-    (command.stdin ? '  (--stdin supplies ' + command.stdin + ')' : '');
+    (command.stdin ? cliText($ => $.stdin, { field: command.stdin }) : '');
 }
 
 function print(result: unknown, json: boolean) {
@@ -44,7 +45,7 @@ function argumentsOf(args: string[]) {
     const parsed = parseArgs({ args, options: flags, allowPositionals: true, tokens: true });
     const seen = new Set<string>();
     for (const token of parsed.tokens) if (token.kind === 'option') {
-      if (seen.has(token.name)) invalid('Duplicate flag --' + token.name);
+      if (seen.has(token.name)) invalid(cliText($ => $.duplicate, { field: '--' + token.name }));
       seen.add(token.name);
     }
     return parsed;
@@ -66,19 +67,19 @@ async function main(args: string[]) {
       ...commands.map(c => '  ' + usage(c)),
       '  mdkit capabilities | schema [command] | --version',
       '  mdkit mcp serve [--root DIR] [--allow-write] [--allow-app]',
-      'File edits accept --dry-run --diff. Use --if-match with the hash from read.',
-      'Run mdkit <command> --help for details.\n',
+      cliText($ => $.edits),
+      cliText($ => $.help) + '\n',
     ].join('\n'), false);
   }
   if (first === 'mcp' && second === 'serve') {
     if (positionals.length !== 2 || Object.keys(values).some(k => !['root', 'allow-write', 'allow-app', 'help'].includes(k))) {
-      invalid('mcp serve accepts --root, --allow-write and --allow-app');
+      invalid(cliText($ => $.flags));
     }
     if (values.help) return print('mdkit mcp serve [--root DIR] [--allow-write] [--allow-app]\n', false);
     const { serve } = await import('./mcp.ts');
     return serve(rootDirectory(String(values.root ?? '.')), version, !!values['allow-write'], !!values['allow-app']);
   }
-  if (values['allow-write'] || values['allow-app']) invalid('Permissions only apply to mcp serve');
+  if (values['allow-write'] || values['allow-app']) invalid(cliText($ => $.permissions));
   if (meta) positionals.shift();
   const head = positionals.shift()!;
   const command = commands.find(c => c.name === head) ??
@@ -87,27 +88,27 @@ async function main(args: string[]) {
   if (!command) {
     const group = commands.filter(c => c.name.startsWith(head + '.'));
     if (group.length && values.help) return print(group.map(usage).join('\n') + '\n', json);
-    invalid('Unknown command. Run mdkit --help');
+    invalid(cliText($ => $.unknown));
   }
   if (meta || values.help) {
     return print(meta || json ? { ok: true, ...describe(command), usage: usage(command) }
-      : usage(command) + '\n' + command.description + '\n', json);
+      : usage(command) + '\n' + commandHelp(command.name) + '\n', json);
   }
   const input: Record<string, unknown> = {};
   for (const [index, value] of positionals.entries()) {
     const key = command.positionals?.[index];
-    if (!key) invalid('Unexpected positional argument');
+    if (!key) invalid(cliText($ => $.argument));
     input[key] = value;
   }
   for (const [name, value] of Object.entries(values)) {
     const option = parameters.get(name);
     if (!option) continue;
-    if (Object.hasOwn(input, option.key)) invalid('Duplicate ' + option.key);
+    if (Object.hasOwn(input, option.key)) invalid(cliText($ => $.duplicate, { field: option.key }));
     input[option.key] = option.type === 'number' ? Number(value) : value;
   }
   if (values.stdin) {
     const key = command.stdin;
-    if (!key || Object.hasOwn(input, key) || process.stdin.isTTY) invalid('Expected piped input for --stdin');
+    if (!key || Object.hasOwn(input, key) || process.stdin.isTTY) invalid(cliText($ => $.pipe));
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk);
     input[key] = utf8(Buffer.concat(chunks)).replace(/^\uFEFF/, '');
@@ -120,6 +121,8 @@ async function main(args: string[]) {
 }
 
 const args = process.argv.slice(2);
+// Machine-readable descriptions and usage keep the English protocol vocabulary.
+setCliLanguage(args.includes('--json') || ['schema', 'capabilities', 'mcp'].includes(args[0]));
 main(args).catch(e => {
   const result = failure(e);
   if (args.includes('--json')) print(result, true);
