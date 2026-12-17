@@ -1794,7 +1794,9 @@ export function App() {
   useEffect(() => {
     let current = true;
     void setWallpaperBackdrop(isDark).then((enabled) => {
-      if (current) document.documentElement.toggleAttribute('data-mdkit-mica', enabled);
+      if (!current) return;
+      document.documentElement.toggleAttribute('data-mdkit-mica', enabled);
+      window.dispatchEvent(new Event('mdkit:ready'));
     });
     return () => { current = false; };
   }, [isDark]);

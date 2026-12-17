@@ -35,7 +35,9 @@ pub fn forward(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
         app.state::<PendingFiles>().0.lock().unwrap().extend(paths);
         let _ = app.emit_to("main", "open-files", ());
     }
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window("main")
+        && window.is_visible().unwrap_or(false)
+    {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();

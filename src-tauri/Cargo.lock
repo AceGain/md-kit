@@ -2157,6 +2157,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "webview2-com",
  "window-vibrancy",
  "windows-sys 0.61.2",
 ]

@@ -8,6 +8,8 @@ mod cli_bridge;
 mod document_save;
 mod document_watcher;
 mod open_files;
+#[cfg(windows)]
+mod startup;
 mod workspace;
 mod workspace_files;
 
@@ -530,12 +532,16 @@ fn search_workspace(
 // DWM tracks wallpaper and window position. Report success so the webview
 // stays opaque when neither Mica variant is supported.
 #[tauri::command]
-fn set_wallpaper_backdrop(window: tauri::Window, dark: bool) -> bool {
+fn set_wallpaper_backdrop(window: tauri::WebviewWindow, dark: bool) -> bool {
     #[cfg(windows)]
     {
         window_vibrancy::apply_tabbed(&window, Some(dark))
             .or_else(|_| window_vibrancy::apply_mica(&window, Some(dark)))
             .is_ok()
+            && window
+                .as_ref()
+                .set_background_color(Some(tauri::webview::Color(0, 0, 0, 0)))
+                .is_ok()
     }
     #[cfg(not(windows))]
     {
@@ -557,10 +563,20 @@ pub fn run() {
             .find(|w| w.label == "main")
     {
         main.transparent = true;
+        main.visible = false;
     }
     let builder = tauri::Builder::default().manage(open_files::PendingFiles::startup());
     #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(open_files::forward));
+    let builder = builder
+        .manage(startup::Startup::default())
+        .plugin(tauri_plugin_single_instance::init(open_files::forward))
+        .on_page_load(|webview, page| {
+            if webview.label() == "main"
+                && matches!(page.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                startup::begin(webview.app_handle(), false);
+            }
+        });
     builder
         .setup(|app| {
             app.manage(DocumentWatcher::new(app.handle().clone())?);
@@ -577,12 +593,28 @@ pub fn run() {
                 app.handle().plugin(tauri_plugin_process::init())?;
             }
             if let Some(window) = app.get_webview_window("main") {
+                // Paint an opaque WebView2 surface before exposing the frameless
+                // window. React requests the wallpaper only after mounting.
+                #[cfg(windows)]
+                {
+                    let shade = if window.theme().ok() == Some(tauri::Theme::Dark) {
+                        32
+                    } else {
+                        255
+                    };
+                    let background = tauri::webview::Color(shade, shade, shade, 255);
+                    let _ = window.as_ref().set_background_color(Some(background));
+                    startup::monitor(&window);
+                }
                 if let Some(icon) = app.default_window_icon().cloned() {
                     let _ = window.set_icon(icon);
                 }
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+                #[cfg(not(windows))]
+                {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
             }
             Ok(())
         })
@@ -591,6 +623,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            startup::startup_event,
+            #[cfg(windows)]
+            startup::open_startup_log,
             #[cfg(desktop)]
             cli_bridge::mdkit_ready,
             #[cfg(desktop)]

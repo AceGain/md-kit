@@ -5,10 +5,118 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MD Kit</title>
+    <style>
+      /* This surface must work even if the application bundle fails to load. */
+      #startup, #startup [hidden] { display: none; }
+      #startup nav { display: flex; align-items: center; gap: 1rem; }
+      #startup a, #startup button {
+        color: LinkText;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+      #root:empty + #startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1rem;
+        color-scheme: light dark;
+        background: Canvas;
+        color: CanvasText;
+        font: menu;
+      }
+    </style>
   </head>
 
   <body>
     <div id="root"></div>
+    <section id="startup" role="status">
+      <img src="/icon.svg" alt="MD Kit" width="40" height="40" />
+      <strong id="startup-message">正在启动 MD Kit…</strong>
+      <nav hidden>
+        <a href="">重新加载</a>
+        <button hidden id="startup-log">查看日志</button>
+        <button hidden id="startup-close">关闭窗口</button>
+      </nav>
+    </section>
+    <script>
+      // Keep recovery independent of React, the theme, and native IPC.
+      (() => {
+        const root = document.getElementById('root');
+        const message = document.getElementById('startup-message');
+        const actions = document.querySelector('#startup nav');
+        const retry = actions.querySelector('a');
+        const log = document.getElementById('startup-log');
+        const close = document.getElementById('startup-close');
+        const native = window.__TAURI_INTERNALS__;
+        const report = (event) => native?.invoke('startup_event', { event }).catch(() => {});
+        let ready = false;
+        let recover;
+        if (native) {
+          close.hidden = false;
+          close.onclick = () => native.invoke('plugin:window|close', { label: 'main' })
+            .catch(() => { message.textContent = '请使用系统关闭按钮关闭窗口'; });
+          log.onclick = () => native.invoke('open_startup_log')
+            .catch(() => { message.textContent = '无法打开启动日志'; });
+          native.invoke('startup_event', { event: 'html' }).then(() => {
+            log.hidden = false;
+          }).catch(() => {});
+        }
+        const slow = () => {
+          if (!ready && actions.hidden) message.textContent = 'MD Kit 启动时间较长，正在加载…';
+        };
+        const failure = (event, text) => {
+          message.textContent = text;
+          actions.hidden = false;
+          report(event);
+        };
+        const entryError = () => {
+          if (!ready && actions.hidden && !root.hasChildNodes()) {
+            failure('entry-error', 'MD Kit 界面加载失败');
+          }
+        };
+        const timeout = () => {
+          if (ready || !actions.hidden) return;
+          if (root.hasChildNodes()) report('ready-fallback');
+          else failure('timeout-visible', 'MD Kit 启动超时，可以继续等待或重新加载');
+        };
+        const slowTimer = setTimeout(slow, 5000);
+        const timeoutTimer = setTimeout(timeout, 10000);
+        window.addEventListener('mdkit:slow', slow);
+        window.addEventListener('mdkit:timeout', timeout);
+        window.addEventListener('mdkit:probe', () => {
+          if (ready || !actions.hidden) report('responsive');
+          else timeout();
+        });
+        window.addEventListener('error', (e) => {
+          if (e.target instanceof HTMLScriptElement || e instanceof ErrorEvent) entryError();
+        }, true);
+        window.addEventListener('unhandledrejection', entryError);
+        window.addEventListener('mdkit:ready', () => {
+          if (ready) return;
+          ready = true;
+          clearTimeout(slowTimer);
+          clearTimeout(timeoutTimer);
+          actions.hidden = true;
+          recover = undefined;
+          report(document.documentElement.hasAttribute('data-mdkit-mica') ? 'ready-mica' : 'ready-fallback');
+        });
+        window.addEventListener('mdkit:render-error', (e) => {
+          ready = false;
+          recover = e.detail;
+          retry.textContent = '恢复编辑器';
+          failure('render-error', '编辑界面遇到错误，请尝试恢复编辑器');
+        });
+        retry.onclick = (e) => {
+          report('retry');
+          if (recover) {
+            e.preventDefault();
+            recover();
+          }
+        };
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
