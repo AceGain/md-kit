@@ -7,6 +7,7 @@ import startupEN from './src/i18n/locales/en/startup.json' with { type: 'json' }
 import startupCN from './src/i18n/locales/zh-CN/startup.json' with { type: 'json' };
 import startupTW from './src/i18n/locales/zh-TW/startup.json' with { type: 'json' };
 import { resolveLocale } from './src/i18n/languages.ts';
+import { launchKeys } from './src/lib/launch.ts';
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -33,10 +34,15 @@ export default defineConfig(() => ({
         const preview = Object.values(ctx.bundle ?? {}).find(chunk => chunk.type === 'chunk'
           && chunk.facadeModuleId?.endsWith('/components/MilkdownEditor.tsx'));
         if (!preview || preview.type !== 'chunk') return html;
-        const files = [preview.fileName, ...preview.imports, ...preview.viteMetadata?.importedCss ?? []]
+        const files = [preview.fileName, ...preview.imports, ...(preview.viteMetadata?.importedCss ?? [])]
           .filter(file => !html.includes('"/' + file + '"'));
         return [{ tag: 'script', injectTo: 'head', children: `
-          if (window.__MDKIT_OPEN_ON_START__) {
+          (() => {
+            if (!window.__MDKIT_OPEN_ON_START__) {
+              try {
+                if (${JSON.stringify(launchKeys)}.some(key => localStorage.getItem(key) !== null)) return;
+              } catch { return; }
+            }
             for (const file of ${JSON.stringify(files)}) {
               const link = document.createElement('link');
               link.rel = file.endsWith('.css') ? 'stylesheet' : 'modulepreload';
@@ -44,7 +50,7 @@ export default defineConfig(() => ({
               link.href = '/' + file;
               document.head.appendChild(link);
             }
-          }
+          })();
         ` }];
       },
     },

@@ -1,4 +1,8 @@
 import { preloadEditors } from '../editors/editorLoader.ts';
+import {
+  firstLaunch, STORAGE_SETTINGS_KEY, STORAGE_LAUNCHED_KEY,
+  STORAGE_RECENT_KEY, STORAGE_WORKSPACE_KEY, STORAGE_WORKSPACES_KEY,
+} from '../lib/launch.ts';
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../lib/outlineLayout.ts';
 import { languagePreference } from '../i18n/languages.ts';
 import { applyLanguage, t } from '../i18n/index.ts';
@@ -37,12 +41,7 @@ import type {
   WorkspaceSortOrder,
 } from '../types/editor';
 
-const STORAGE_SETTINGS_KEY = 'mdkit.settings.v1';
-const STORAGE_LAUNCHED_KEY = 'mdkit.launched.v1';
-const STORAGE_RECENT_KEY = 'mdkit.recent.v1';
 const STORAGE_RECENT_SORT_KEY = 'mdkit.recentSort.v1';
-const STORAGE_WORKSPACE_KEY = 'mdkit.workspace.v1';
-const STORAGE_WORKSPACES_KEY = 'mdkit.workspaces.v1';
 const STORAGE_WORKSPACE_SORT_KEY = 'mdkit.workspaceSort.v1';
 const STORAGE_SIDEBAR_MANUAL_WIDTH_KEY = 'mdkit.sidebarManualWidth.v1';
 const STORAGE_SPLIT_RATIO_KEY = 'mdkit.splitRatio.v1';
@@ -500,17 +499,6 @@ interface EditorStore {
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => void;
   resetSettings: () => void;
-}
-
-function firstLaunch(): boolean {
-  try {
-    if (localStorage.getItem(STORAGE_LAUNCHED_KEY) !== null) return false;
-    // Existing installations may have preferences or files from before this flag.
-    return [STORAGE_SETTINGS_KEY, STORAGE_RECENT_KEY, STORAGE_WORKSPACES_KEY, STORAGE_WORKSPACE_KEY]
-      .every(key => localStorage.getItem(key) === null);
-  } catch {
-    return false;
-  }
 }
 
 export function preloadStartupEditor() {
