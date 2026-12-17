@@ -151,8 +151,25 @@ try {
   await sash.click({ button: 'right' });
   await page.getByRole('menuitem', { name: '恢复均分' }).click();
   assert.equal(await sash.getAttribute('aria-valuenow'), '50');
+
+  // A leading ProseMirror widget must not push the first heading away from the metadata.
+  await page.evaluate(async () => {
+    const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');
+    const headings = Array.from({ length: 6 }, (_, i) => '#'.repeat(i + 1) + ' 标题 Heading');
+    const tab = diskTab('C:/Notes/headings.md', '---\ntitle: Example\n---\n\n' + headings.join('\n\n'));
+    useEditorStore.setState(tabSelection([tab], tab.id, []));
+  });
+  const prose = page.locator('.mdkit-split-preview-inner .ProseMirror');
+  await prose.locator('h6').waitFor();
+  const sizes = () => prose.evaluate(el => Array.from(el.querySelectorAll(':scope > :is(h1,h2,h3,h4,h5,h6)'),
+    h => parseFloat(getComputedStyle(h).fontSize)));
+  assert.deepEqual(await sizes(), [30, 24, 20, 18, 16, 15]);
+  assert.equal(await prose.locator('h1').evaluate(h => getComputedStyle(h).marginTop), '8px');
+  await page.evaluate(() => editor().updateSettings({ fontSize: 18 }));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ProseMirror h1')).fontSize === '36px');
+  assert.deepEqual(await sizes(), [36, 28.8, 24, 21.6, 19.2, 18]);
   assert.deepEqual(errors, []);
-  console.log('Sidebar, outline, transitions and split pane controls passed');
+  console.log('Sidebar, outline, transitions, split pane controls and heading typography passed');
 } finally {
   await browser?.close();
   await server.close();
