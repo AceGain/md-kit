@@ -19,6 +19,8 @@
     "mdkit": "node cli/index.ts",
     "cli:native": "cargo build --locked --manifest-path cli/native/Cargo.toml",
     "test:cli": "pnpm cli:native && cargo test --locked --manifest-path cli/native/Cargo.toml && tsc -p cli && node --test cli/tests/*.test.mjs",
+    "build:cli": "tsc -p cli && cargo build --locked --release --manifest-path cli/native/Cargo.toml && bun build cli/index.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile cli/dist/mdkit && node cli/build.mjs",
+    "build:desktop-cli": "tauri build --config src-tauri/tauri.cli.conf.json",
     "test:contrast": "node tests/contrast.browser.mjs",
     "dev": "vite",
     "build": "tsc && vite build",

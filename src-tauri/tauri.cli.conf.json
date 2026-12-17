@@ -1,0 +1,4 @@
+{
+  "build": { "beforeBuildCommand": "pnpm build && pnpm build:cli" },
+  "bundle": { "resources": { "../cli/dist/": "cli/" } }
+}
