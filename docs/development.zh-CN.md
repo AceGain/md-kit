@@ -6,6 +6,8 @@
 
 ### 环境要求
 
+单独构建 CLI 和 MCP 服务只需支持 2024 Edition 的 Rust 工具链。桌面端还需要前端工具和平台依赖。
+
 - [Node.js](https://nodejs.org/)（建议 LTS 版本）
 - [pnpm](https://pnpm.io/)
 - [Rust 工具链](https://www.rust-lang.org/tools/install)（支持 Rust 2024 Edition）
@@ -25,16 +27,28 @@ pnpm install
 pnpm tauri dev
 ```
 
-如果仅需调试前端界面（无原生文件系统能力），可运行：
+仅调试前端界面时可运行 `pnpm dev`。浏览器模式不提供原生文件系统能力。
+
+### CLI 与 MCP
+
+在仓库根目录构建和测试。CLI 和 MCP 服务共用一个可执行文件，Windows 默认输出为 `target/release/mdkit-cli.exe`。
 
 ```bash
-pnpm dev
+# 仅使用 Rust 构建
+cargo build --locked --release -p mdkit-cli
+
+# 通过仓库脚本运行、构建和测试
+pnpm mdkit capabilities --json
+pnpm build:cli
+pnpm test:cli
 ```
+
+在桌面开发版中检查「设置 → AI 集成」前，请先构建 CLI。使用 `mdkit-cli mcp` 启动 MCP 服务，工作区和权限配置见 [CLI 与 MCP 指南](../cli/README.md)。
 
 ### 生产构建
 
 ```bash
-# 构建当前平台的桌面端安装包与可执行文件
+# 构建当前平台的桌面端安装包，包含 CLI 和 Skill
 pnpm tauri build
 
 # 仅执行 TypeScript 类型检查与前端构建
@@ -43,6 +57,7 @@ pnpm build
 
 ## 技术栈
 
+- **共享核心** 由 Rust 实现文档和工作区操作，供 Tauri 桌面端、CLI 和 MCP 服务复用。
 - **桌面容器与后端**：[Tauri 2](https://tauri.app/) + Rust (Edition 2024)
 - **前端框架**：[React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Vite](https://vite.dev/)
 - **界面与主题**：[Meta Astryx](https://github.com/meta/astryx) (`Neutral` 主题) + [Heroicons](https://heroicons.com/) / [Lucide](https://lucide.dev/)
@@ -55,6 +70,8 @@ pnpm build
 ### 检查启动与恢复
 
 运行 `node tests/startup.browser.mjs` 检查入口加载失败、超时后继续启动和渲染异常后的草稿恢复。测试会主动触发一次渲染异常。
+
+先运行 `pnpm build`，再运行 `node tests/lazyEditors.browser.mjs`。测试使用生产构建验证空工作区不会加载编辑器，检查分屏并行加载、关闭标签时的清理，以及加载失败后重试能否恢复草稿。
 
 ### 检查面板布局
 
@@ -103,10 +120,10 @@ pnpm exec astryx doctor --built dist
 if ($LASTEXITCODE -ne 0) { throw '前端构建检查失败' }
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $env:MD_KIT_UPDATE_NOTES = "MD Kit $version 正式版"
-pnpm updater:manifest "windows-x86_64=src-tauri/target/release/bundle/nsis/MD Kit_${version}_x64-setup.exe" "windows-x86_64-msi=src-tauri/target/release/bundle/msi/MD Kit_${version}_x64_en-US.msi"
+pnpm updater:manifest "windows-x86_64=target/release/bundle/nsis/MD Kit_${version}_x64-setup.exe" "windows-x86_64-msi=target/release/bundle/msi/MD Kit_${version}_x64_en-US.msi"
 ```
 
-`pnpm updater:manifest` 使用应用内置公钥校验安装包及签名中的版本号，在 `src-tauri/target/release/bundle/` 下生成 `latest.json`，并把安装包和签名复制到同一目录，文件名中的空格替换为连字符。请上传这些副本。多个平台请在同一条命令中传入所有 `平台=文件路径` 参数。可通过 `MD_KIT_UPDATE_NOTES` 设置本次更新说明。
+`pnpm updater:manifest` 使用应用内置公钥校验安装包及签名中的版本号，在 `target/release/bundle/` 下生成 `latest.json`，并把安装包和签名复制到同一目录，文件名中的空格替换为连字符。请上传这些副本。多个平台请在同一条命令中传入所有 `平台=文件路径` 参数。可通过 `MD_KIT_UPDATE_NOTES` 设置本次更新说明。
 
 将安装包、对应的 `.sig` 和 `latest.json` 一起上传到标签为 `v<版本号>` 的 GitHub 正式 Release，保留文件名并设为最新版本。客户端从 [最新版本清单](https://github.com/AceGain/md-kit/releases/latest/download/latest.json) 获取更新，仅安装版本更高且签名有效的包。
 
@@ -116,9 +133,17 @@ pnpm updater:manifest "windows-x86_64=src-tauri/target/release/bundle/nsis/MD Ki
 
 ```text
 md-kit/
+├── Cargo.toml                  # Rust 工作区配置
+├── crates/
+│   ├── mdkit-core/             # 文档和工作区共享逻辑
+│   ├── mdkit-protocol/         # 桌面端与 CLI 的通信协议
+│   └── mdkit-cli/              # Rust CLI 和 MCP 服务
+├── cli/                        # CLI 使用指南和兼容性测试
+├── skills/md-kit/              # 配套 Skill
 ├── public/                     # 静态资源
 ├── src/
 │   ├── components/             # 界面组件（标题栏、侧边栏、标签页、编辑器、大纲、搜索、设置、状态栏等）
+│   ├── editors/                # 编辑器及样式按需加载、失败重试
 │   ├── lib/                    # 工具库（Frontmatter 解析、Mermaid 渲染、Tauri 命令封装等）
 │   ├── store/                  # Zustand 状态管理与偏好持久化
 │   ├── themes/                 # Meta Astryx Neutral 主题配置
@@ -126,7 +151,7 @@ md-kit/
 │   ├── App.tsx                 # 应用主布局与快捷键注册
 │   └── main.tsx                # 前端入口
 ├── src-tauri/
-│   ├── src/lib.rs              # Rust 端 Tauri 命令（目录树扫描、文件读写、图片资源保存、全文搜索）
+│   ├── src/lib.rs              # Tauri 命令与桌面端集成
 │   ├── Cargo.toml              # Rust 依赖与构建配置
 │   └── tauri.conf.json         # Tauri 窗口、权限与打包配置
 ├── LICENSE                     # GNU GPL-3.0 开源协议

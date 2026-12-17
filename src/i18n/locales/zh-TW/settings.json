@@ -1,6 +1,6 @@
 {
   "ai": "AI 整合",
-  "aiKeywords": "AI 命令列 終端機 CLI mdkit PATH MCP 設定 Codex Skill 技能",
+  "aiKeywords": "AI 命令列 終端機 CLI mdkit-cli PATH MCP 設定 Codex Skill 技能",
   "aiRefresh": "重新偵測",
   "aiDesktop": "請在 MD Kit 桌面版設定 AI 整合。",
   "aiChecking": "正在偵測 CLI 和 Skill…",
@@ -10,8 +10,8 @@
   "cliReady": "已安裝 · PATH 可用",
   "cliFullPath": "已安裝 · 請使用完整路徑",
   "cliMissing": "未偵測到完整的 CLI",
-  "cliRepair": "請重新安裝包含 mdkit 和 mdkit-fs 的桌面版。",
-  "cliHint": "在新終端機中執行 mdkit capabilities --json 查看可用命令。",
+  "cliRepair": "請重新安裝包含 mdkit-cli 的桌面版。",
+  "cliHint": "在新終端機中執行 mdkit-cli capabilities --json 查看可用命令。",
   "cliPathHint": "目前程序的 PATH 未指向此 CLI。剛安裝後請重新啟動 MD Kit、終端機和 AI 用戶端，或直接使用完整路徑。",
   "cliCopy": "複製 CLI 路徑",
   "mcpTitle": "MCP 設定",

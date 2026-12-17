@@ -37,9 +37,9 @@
 
 ## 命令列與 AI 整合
 
-無須啟動桌面版，CLI 就能依章節編輯文件、更新 YAML 屬性和檢查本機連結。透過 `mdkit app` 還能連線至執行中的編輯器，處理尚未儲存的內容或目前的選取範圍。
+`mdkit-cli` 可直接依章節編輯文件、更新 YAML 屬性和檢查本機連結。透過 `mdkit-cli app` 還能連線至執行中的編輯器，處理尚未儲存的內容或目前的選取範圍。
 
-AI 助理可透過內建的 MCP 伺服器或 MD Kit Skill 串接。設定範例請參閱 [CLI 與 MCP 指南](./cli/README.md)和 [MD Kit Skill](./skills/md-kit/SKILL.md)（簡體中文）。
+執行 `mdkit-cli mcp` 即可用同一個執行檔啟動 MCP 伺服器。設定範例請參閱 [CLI 與 MCP 指南](./cli/README.md)和 [MD Kit Skill](./skills/md-kit/SKILL.md)（簡體中文）。
 
 ## 本機開發
 
@@ -51,6 +51,8 @@ cd md-kit
 pnpm install
 pnpm tauri dev
 ```
+
+單獨建置 CLI 和 MCP 伺服器只需 Rust。在專案根目錄執行 `cargo build --locked --release -p mdkit-cli`，執行檔位於 `target/release/`。
 
 執行 `pnpm test` 測試應用程式，執行 `pnpm test:cli` 測試 CLI 和 MCP。
 

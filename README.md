@@ -37,9 +37,9 @@ No installers are available on [GitHub Releases](https://github.com/AceGain/md-k
 
 ## CLI and AI integration
 
-The CLI can edit individual sections, update YAML properties and check local links without launching the desktop app. Use `mdkit app` to work with unsaved text or a selection in the running editor.
+`mdkit-cli` edits sections, updates YAML properties and checks local links without launching the desktop app. Use `mdkit-cli app` to work with unsaved text or a selection in the running editor.
 
-AI assistants can connect through the built-in MCP server or use the MD Kit Skill. See the [CLI and MCP guide](./cli/README.md) and [MD Kit Skill](./skills/md-kit/SKILL.md) (Simplified Chinese).
+The same executable runs an MCP server with `mdkit-cli mcp`. See the [CLI and MCP guide](./cli/README.md) and [MD Kit Skill](./skills/md-kit/SKILL.md) (Simplified Chinese).
 
 ## Local development
 
@@ -51,6 +51,8 @@ cd md-kit
 pnpm install
 pnpm tauri dev
 ```
+
+Building just the CLI and MCP server requires only Rust. Run `cargo build --locked --release -p mdkit-cli` from the repository root. The binary is in `target/release/`.
 
 Run `pnpm test` for the app tests and `pnpm test:cli` for the CLI and MCP tests.
 

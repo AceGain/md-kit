@@ -1,11 +1,13 @@
 ---
 name: md-kit
-description: 使用 MD Kit CLI 或 MCP 检索工作区、按章节编辑 Markdown、管理 YAML 属性，或操作桌面端的未保存文档和选区。在用户指定 MD Kit、mdkit 命令或 MD Kit 中打开的标签页时使用。
+description: 使用 MD Kit CLI 或 MCP 检索工作区、按章节编辑 Markdown、管理 YAML 属性，或操作桌面端的未保存文档和选区。在用户指定 MD Kit、mdkit-cli 命令或 MD Kit 中打开的标签页时使用。
 ---
 
 # MD Kit
 
-选择已授权的 `mdkit_*` MCP 工具或本地 CLI。CLI 可用命令 `mdkit`、本 Skill 目录下的 `bin/mdkit.exe`、发行包中的 `mdkit.exe`，或在 MD Kit 源码根目录运行 `node cli/index.ts`。用 `mdkit capabilities --json` 查看能力，用 `mdkit schema section.replace --json` 查看参数。CLI 用 `--if-match` 等短横线参数，MCP 对应 `ifMatch` 等驼峰参数。仅使用客户端已开放的权限。
+选择已授权的 `mdkit_*` MCP 工具或本地命令 `mdkit-cli`。Windows 可直接使用发行包中的 `mdkit-cli.exe` 或本 Skill 目录下的 `bin/mdkit-cli.exe`。在 MD Kit 源码根目录中可用 `pnpm mdkit` 代替 `mdkit-cli`。
+
+用 `mdkit-cli capabilities --json` 查看能力，用 `mdkit-cli schema section.replace --json` 查看参数。MCP 客户端通过 `mdkit-cli mcp` 启动同一程序。CLI 使用 `--if-match` 等短横线参数，MCP 对应 `ifMatch` 等驼峰参数。仅使用客户端已开放的权限。
 
 ## 磁盘上的文档
 
@@ -21,7 +23,7 @@ description: 使用 MD Kit CLI 或 MCP 检索工作区、按章节编辑 Markdow
 
 ## Windows 输入
 
-在 PowerShell 7 中，用 [Invoke-MdKit.ps1](scripts/Invoke-MdKit.ps1) 传递中文、多行文本或需保留的空行。脚本自动添加 `--json`，传入 `-Text` 时以无 BOM 的 UTF-8 写入 `--stdin`，不追加换行。空字符串会清空目标内容。下例中 `$skillDir` 为本文件所在目录，`$exe` 为可信的 `mdkit.exe` 完整路径。
+在 PowerShell 7 中，用 [Invoke-MdKit.ps1](scripts/Invoke-MdKit.ps1) 传递中文、多行文本或需保留的空行。脚本自动添加 `--json`，传入 `-Text` 时以无 BOM 的 UTF-8 写入 `--stdin`，不追加换行。空字符串会清空目标内容。下例中 `$skillDir` 为本文件所在目录，`$exe` 为可信的 `mdkit-cli.exe` 完整路径。
 
 ```powershell
 $invoke = Join-Path $skillDir 'scripts/Invoke-MdKit.ps1'

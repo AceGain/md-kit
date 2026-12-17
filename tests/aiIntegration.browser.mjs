@@ -20,7 +20,7 @@ try {
   await page.keyboard.press('Control+,');
   await page.getByPlaceholder('搜索设置…').fill('mcp');
   await page.getByText('请在 MD Kit 桌面端配置 AI 集成。').waitFor();
-  const executable = 'C:\\Program Files\\MD Kit\\cli\\mdkit.exe';
+  const executable = 'C:\\Program Files\\MD Kit\\cli\\mdkit-cli.exe';
   const root = 'D:\\文档\\My Notes';
   await page.evaluate(async ({ executable, root }) => {
     const { mockIPC, mockWindows } = await import('/node_modules/@tauri-apps/api/mocks.js');

@@ -1,6 +1,6 @@
 {
   "ai": "AI integration",
-  "aiKeywords": "AI command line terminal CLI mdkit PATH MCP config Codex Skill",
+  "aiKeywords": "AI command line terminal CLI mdkit-cli PATH MCP config Codex Skill",
   "aiRefresh": "Check again",
   "aiDesktop": "Open the MD Kit desktop app to configure AI integration.",
   "aiChecking": "Checking the CLI and Skill…",
@@ -10,8 +10,8 @@
   "cliReady": "Installed · On PATH",
   "cliFullPath": "Installed · Use full path",
   "cliMissing": "CLI missing or incomplete",
-  "cliRepair": "Reinstall the desktop app with both mdkit and mdkit-fs.",
-  "cliHint": "Run mdkit capabilities --json in a new terminal to list commands.",
+  "cliRepair": "Reinstall the desktop app with mdkit-cli.",
+  "cliHint": "Run mdkit-cli capabilities --json in a new terminal to list commands.",
   "cliPathHint": "This app’s PATH does not resolve to this CLI. Restart MD Kit, your terminal and your AI client after installation, or use the full path.",
   "cliCopy": "Copy CLI path",
   "mcpTitle": "MCP configuration",

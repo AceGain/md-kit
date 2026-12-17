@@ -25,11 +25,8 @@ fn skill_dir() -> Option<PathBuf> {
 }
 
 fn status(cli: &Path, skill_dir: PathBuf, paths: impl Iterator<Item = PathBuf>) -> Integration {
-    let executable = cli.join(format!("mdkit{}", env::consts::EXE_SUFFIX));
-    let installed = executable.is_file()
-        && cli
-            .join(format!("mdkit-fs{}", env::consts::EXE_SUFFIX))
-            .is_file();
+    let executable = cli.join(format!("mdkit-cli{}", env::consts::EXE_SUFFIX));
+    let installed = executable.is_file();
     let on_path = installed
         && paths
             .filter(|dir| dir.is_absolute())
@@ -121,16 +118,15 @@ mod tests {
     }
 
     #[test]
-    fn status_requires_both_files_and_detects_a_shadowed_cli() {
+    fn status_detects_the_standalone_binary_and_a_shadowed_cli() {
         let dir = tempfile::tempdir().unwrap();
         let cli = dir.path().join("MD Kit/cli");
         let skill = dir.path().join("skills/md-kit");
         fs::create_dir_all(&cli).unwrap();
         let probe = |paths: Vec<PathBuf>| status(&cli, skill.clone(), paths.into_iter());
         let exe = probe(vec![]).executable;
-        fs::write(&exe, "").unwrap();
         assert!(!probe(vec![cli.clone()]).installed);
-        fs::write(cli.join(format!("mdkit-fs{}", env::consts::EXE_SUFFIX)), "").unwrap();
+        fs::write(&exe, "").unwrap();
         assert!(probe(vec![cli.clone()]).on_path);
         fs::write(dir.path().join(exe.file_name().unwrap()), "").unwrap();
         assert!(!probe(vec![dir.path().into(), cli.clone()]).on_path);

@@ -1,25 +1,32 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const command = process.env.MDKIT_TEST_BIN ? resolve(process.env.MDKIT_TEST_BIN) : process.execPath;
-const prefix = process.env.MDKIT_TEST_BIN ? [] : [resolve('cli/index.ts')];
+const command = resolve(process.env.MDKIT_TEST_BIN ??
+  join('target', 'debug', process.platform === 'win32' ? 'mdkit-cli.exe' : 'mdkit-cli'));
 function fixture(t) {
-  const temp = mkdtempSync(join(tmpdir(), 'mdkit-cli-'));
+  // Keep Unix domain socket names below the OS length limit on macOS.
+  const temp = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'mdkit-cli-'));
   const root = join(temp, '文档 dir');
   mkdirSync(root);
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const path = name => join(root, name);
   const write = (name, data) => writeFileSync(path(name), data);
   const read = name => readFileSync(path(name), 'utf8');
+  const env = { ...process.env, HOME: temp, USERPROFILE: temp };
   function cli(args, input = '', expected = 0) {
-    const child = spawnSync(command, [...prefix, ...args, '--json', '--root', root],
-      { cwd: temp, env: { ...process.env, HOME: temp, USERPROFILE: temp }, timeout: 10000, input, encoding: 'utf8' });
+    const child = spawnSync(command, [...args, '--json', '--root', root],
+      { cwd: temp, env, timeout: 10000, input, encoding: 'utf8' });
     assert.equal(child.status, expected, JSON.stringify({ args, stderr: child.stderr, stdout: child.stdout }));
     const result = JSON.parse(child.stdout);
     assert.equal(result.ok, !expected);
@@ -27,15 +34,17 @@ function fixture(t) {
   }
   async function mcp(...flags) {
     const client = new Client({ name: 'mdkit-test', version: '1' });
-    await client.connect(new StdioClientTransport({ command, args: [...prefix, 'mcp', 'serve', '--root', root, ...flags] }));
+    await client.connect(new StdioClientTransport({
+      command, args: ['mcp', ...flags, '--root', root], env: { HOME: temp, USERPROFILE: temp },
+    }));
     t.after(() => client.close());
     return client;
   }
-  return { path, read, write, cli, mcp, root };
+  return { path, read, write, cli, mcp, root, temp, env };
 }
 
 test('localized help and errors keep JSON usage and command IDs stable', () => {
-  const run = (lang, ...args) => spawnSync(command, [...prefix, ...args], {
+  const run = (lang, ...args) => spawnSync(command, args, {
     env: { ...process.env, LC_ALL: lang }, timeout: 10000, encoding: 'utf8',
   });
   for (const [lang, expected] of [['zh_CN.UTF-8', '读取'], ['zh-HK', '讀取'], ['en', 'Read saved']]) {
@@ -54,14 +63,28 @@ test('localized help and errors keep JSON usage and command IDs stable', () => {
 test('discovery and JSON usage errors', t => {
   const { cli } = fixture(t);
   const caps = cli(['capabilities']);
+  assert.equal(caps.commands.length, 23);
   assert.ok(caps.commands.some(c => c.name === 'app.selection'));
   const schema = cli(['schema', 'section.replace']);
   assert.equal(schema.stdin, 'text');
   assert.equal(schema.inputSchema.properties.line.type, 'integer');
   for (const args of [['wrong'], ['read'], ['create', 'new.md', '--dry-rum'], ['read', 'x.md', '--diff'],
-    ['props', 'get', 'x.md', '--stdin'], ['section', 'get', 'x.md', '--line', 'abc']]) {
+    ['props', 'get', 'x.md', '--stdin'], ['section', 'get', 'x.md', '--line', 'abc'],
+    ['read', 'x.md', '--path', 'x.md'], ['read', '--path', 'x.md', '--path', 'y.md'],
+    ['read', 'x.md', '--allow-write'], ['mcp', 'serve', '--dry-run']]) {
     assert.equal(cli(args, '', 2).error.code, 'INVALID_ARGUMENT');
   }
+});
+
+test('plain text keeps exact newlines, bare flags and invalid byte streams are rejected', t => {
+  const { cli, root } = fixture(t);
+  cli(['create', 'a.md', '--stdin'], '\uFEFF正文\r\n行尾无换行');
+  const plain = spawnSync(command, ['read', 'a.md', '--root', root], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(plain.status, 0);
+  assert.equal(plain.stdout, '正文\n行尾无换行');
+  assert.equal(plain.stderr, '');
+  assert.equal(cli(['create', 'b.md', '--stdin'], Buffer.from([0xff, 0xfe]), 1).error.code, 'INVALID_ENCODING');
+  assert.equal(cli(['create', 'b.md', '--text', '--stdin'], '', 2).error.code, 'INVALID_ARGUMENT');
 });
 
 test('UTF-8 stdin, new file, guarded write and exact character count', t => {
@@ -159,23 +182,121 @@ test('root enforces lexical and resolved paths, app does not fall back to disk',
   assert.equal(cli(['app', 'save'], '', 2).error.code, 'INVALID_ARGUMENT');
 });
 
+test('CLI and MCP authenticate to the editor and forward live state and revisions', async t => {
+  const { path, write, root, temp, env, mcp } = fixture(t);
+  write('a.md', 'disk');
+  const dir = join(temp, '.mdkit');
+  mkdirSync(dir);
+  const id = randomUUID().replaceAll('-', '');
+  const token = randomUUID();
+  const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\mdkit-' + id : join(dir, id + '.sock');
+  const calls = [];
+  const server = createServer(socket => {
+    let frame = '';
+    socket.setEncoding('utf8').on('data', chunk => {
+      frame += chunk;
+      if (!frame.includes('\n')) return;
+      const request = JSON.parse(frame);
+      calls.push(request);
+      const reply = request.method === 'active'
+        ? { ok: true, content: 'unsaved 文本' }
+        : { ok: true, accepted: true };
+      socket.end(JSON.stringify(reply) + '\n');
+    });
+  });
+  server.listen(endpoint);
+  await once(server, 'listening');
+  t.after(() => server.close());
+  writeFileSync(join(dir, 'desktop.json'), JSON.stringify({ endpoint, token }));
+  const run = async (...args) => (await promisify(execFile)(command, ['app', ...args, '--root', root],
+    { cwd: temp, env, timeout: 10000 })).stdout;
+  assert.equal(await run('active'), 'unsaved 文本');
+  await run('open', 'a.md', '--line', '7');
+  const editor = await mcp('serve', '--allow-app', '--allow-write');
+  const edit = { tabId: 'a', revision: 0, selectionId: 's', text: '新内容\n', dryRun: true };
+  const result = await editor.callTool({ name: 'mdkit_app_replace_selection', arguments: edit });
+  assert.equal(result.structuredContent.accepted, true);
+  assert.deepEqual(calls.map(c => c.method), ['active', 'open', 'replace-selection']);
+  assert.ok(calls.every(c => c.token === token));
+  assert.equal(new Set(calls.map(c => c.id)).size, calls.length);
+  assert.deepEqual(calls[1].params, { path: realpathSync(path('a.md')), line: 7 });
+  assert.deepEqual(calls[2].params, edit);
+});
+
+test('MCP 2026-07-28 inline metadata supports direct discovery and calls', { timeout: 15000 }, async t => {
+  const { write, root, env } = fixture(t);
+  write('a.md', '文档');
+  const server = spawn(command, ['mcp', '--root', root], { env, timeout: 10000, windowsHide: true });
+  t.after(() => server.kill());
+  const stdout = createInterface({ input: server.stdout });
+  const lines = stdout[Symbol.asyncIterator]();
+  const _meta = {
+    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+    'io.modelcontextprotocol/clientInfo': { name: 'mdkit-test', version: '1' },
+    'io.modelcontextprotocol/clientCapabilities': {},
+  };
+  async function request(id, method, params = {}) {
+    server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { _meta, ...params } }) + '\n');
+    const response = JSON.parse((await lines.next()).value);
+    assert.equal(response.id, id);
+    assert.equal(response.error, undefined);
+    return response.result;
+  }
+  const discovered = await request(1, 'server/discover');
+  assert.equal(discovered._meta['io.modelcontextprotocol/serverInfo'].name, 'mdkit');
+  assert.ok(discovered.supportedVersions.includes('2025-11-25'));
+  assert.equal((await request(2, 'tools/list')).tools.length, 10);
+  const read = await request(3, 'tools/call', { name: 'mdkit_read', arguments: { path: 'a.md' } });
+  assert.equal(read.structuredContent.content, '文档');
+  const done = once(server, 'close');
+  server.stdin.end();
+  const [code] = await done;
+  assert.equal(code, 0);
+});
+
 test('MCP stdio discovery, fixed workspace and opt-in writes with required hash', async t => {
   const { mcp, write, read } = fixture(t);
   write('a.md', '# Title\nbody\n');
-  const client = await mcp();
+  const client = await mcp('serve');
   const names = (await client.listTools()).tools.map(t => t.name);
+  assert.equal(names.length, 10);
   assert.ok(names.includes('mdkit_outline'));
   assert.ok(!names.includes('mdkit_app_active') && !names.includes('mdkit_write'));
+  for (const name of ['mdkit_app_active', 'mdkit_write']) {
+    assert.equal((await client.callTool({ name, arguments: {} })).isError, true);
+  }
+  const override = await client.callTool({ name: 'mdkit_read', arguments: { path: 'a.md', root: '..' } });
+  assert.equal(override.isError, true);
   const outside = await client.callTool({ name: 'mdkit_read', arguments: { path: '../out.md' } });
   assert.equal(outside.isError, true);
   const result = await client.callTool({ name: 'mdkit_read', arguments: { path: 'a.md' } });
   assert.equal(result.structuredContent.content, read('a.md'));
   const appReader = await mcp('--allow-app');
   const readTools = (await appReader.listTools()).tools.map(t => t.name);
+  assert.equal(readTools.length, 13);
   assert.ok(readTools.includes('mdkit_app_active'));
   assert.ok(!readTools.includes('mdkit_app_save') && !readTools.includes('mdkit_app_replace_selection'));
+  const diskWriter = await mcp('--allow-write');
+  const diskTools = (await diskWriter.listTools()).tools;
+  assert.equal(diskTools.length, 16);
+  assert.ok(diskTools.every(tool => !tool.name.startsWith('mdkit_app_')));
+  for (const [name, args] of [
+    ['mdkit_write', { path: 'a.md', text: 'changed' }],
+    ['mdkit_section_replace', { path: 'a.md', heading: 'Title', text: 'changed' }],
+    ['mdkit_props_set', { path: 'a.md', key: 'status', value: 'draft' }],
+    ['mdkit_props_remove', { path: 'a.md', key: 'status' }],
+  ]) {
+    const tool = diskTools.find(t => t.name === name);
+    assert.ok(tool.inputSchema.required.includes('ifMatch'));
+    assert.equal(tool.annotations.readOnlyHint, false);
+    const invalid = await diskWriter.callTool({ name, arguments: args });
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.content[0].text, /ifMatch/);
+    assert.equal(read('a.md'), '# Title\nbody\n');
+  }
   const editor = await mcp('--allow-write', '--allow-app');
   const tools = (await editor.listTools()).tools;
+  assert.equal(tools.length, 23);
   assert.ok(tools.some(t => t.name === 'mdkit_app_active'));
   assert.ok(tools.find(t => t.name === 'mdkit_section_replace').inputSchema.required.includes('ifMatch'));
   const edit = { path: 'a.md', heading: 'Title', text: 'edited', ifMatch: result.structuredContent.hash };
