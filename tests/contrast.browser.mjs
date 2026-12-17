@@ -86,12 +86,43 @@ async function audit(page, label) {
   if (shots) await page.screenshot({ path: join(shots, label + '.png') });
 }
 
+// Browser previews normally use the gradient. Simulate the native handshake
+// to check the actual paint applied over Mica without needing a Windows host.
+async function checkBackdrop(page, mode) {
+  const shell = page.locator('.mdkit-shell');
+  const sample = () => shell.evaluate(el => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    const style = getComputedStyle(el);
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return {
+      rgba: [...ctx.getImageData(0, 0, 1, 1).data],
+      gradient: style.backgroundImage !== 'none',
+      panels: [...el.querySelectorAll('.mdkit-sidebar-panel, .mdkit-main-panel, .mdkit-outline-panel')]
+        .map(panel => getComputedStyle(panel).backgroundColor),
+    };
+  });
+  const fallback = await sample();
+  assert.ok(fallback.gradient && fallback.rgba[3] === 255);
+  await page.evaluate(() => document.documentElement.toggleAttribute('data-mdkit-mica', true));
+  const native = await sample();
+  assert.deepEqual(native.rgba, mode === 'dark' ? [255, 255, 255, 13] : [0, 0, 0, 0]);
+  assert.equal(native.gradient, false);
+  assert.deepEqual(native.panels, fallback.panels);
+  await page.emulateMedia({ colorScheme: mode, forcedColors: 'active' });
+  assert.equal((await sample()).rgba[3], 255);
+  await page.evaluate(() => document.documentElement.removeAttribute('data-mdkit-mica'));
+  await page.emulateMedia({ colorScheme: mode, forcedColors: 'none' });
+  assert.deepEqual(await sample(), fallback);
+}
+
 async function run(browser, url, mode) {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1600, height: 960 }, colorScheme: mode });
   page.setDefaultTimeout(10000);
   page.on('pageerror', error => failures.add(error.message));
   await page.goto(url);
   await page.locator('.milkdown-list-item-block .ordered').first().waitFor();
+  await checkBackdrop(page, mode);
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/store/useEditorStore.ts');
