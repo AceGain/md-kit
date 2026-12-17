@@ -814,6 +814,16 @@ body,
   box-sizing: border-box;
 }
 
+.mdkit-split-stage > [data-menu-scope='split'] {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.mdkit-split-sash:focus-visible {
+  outline: var(--spacing-0-5) solid var(--color-border-emphasized);
+  outline-offset: calc(-1 * var(--spacing-0-5));
+}
+
 .mdkit-split-source-pane {
   overflow: hidden;
   padding: 0;

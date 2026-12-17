@@ -15,6 +15,7 @@ import { LayerProvider } from '@astryxdesign/core/Layer';
 import { Layout, LayoutContent, LayoutHeader, LayoutPanel } from '@astryxdesign/core/Layout';
 import { VStack, HStack, StackItem } from '@astryxdesign/core/Stack';
 import { Center } from '@astryxdesign/core/Center';
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -73,7 +74,7 @@ import { EditorToolbar } from './components/EditorToolbar';
 import { DocumentChangeBanner } from './components/DocumentChangeBanner';
 import { watchDocuments } from './store/documentSync';
 import {
-  canvasLayoutRem, FULL_MIN_REM, OUTLINE_MIN_REM, outlineDockLayout, sidebarFits, SPLIT_MIN_REM,
+  canvasLayoutRem, FULL_MIN_REM, OUTLINE_MIN_REM, outlineDockLayout, sidebarFits, splitLayout, SPLIT_MIN_REM,
 } from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
@@ -282,6 +283,20 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const resetSidebarWidth = useEditorStore((s) => s.resetSidebarWidth);
   const setSplitRatio = useEditorStore((s) => s.setSplitRatio);
   const resetSplitRatio = useEditorStore((s) => s.resetSplitRatio);
+  const [splitStageRem, setSplitStageRem] = useState(0);
+  useLayoutEffect(() => {
+    const stage = splitStageRef.current;
+    if (!stage) return;
+    const measure = () => setSplitStageRem(
+      stage.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [viewMode, activeView, splitPreviewScrollEl]);
+  const split = splitLayout(splitStageRem, splitRatio, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX);
+  const moveSplit = (position: number) => setSplitRatio(Math.max(split.min, Math.min(split.max, position)));
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
@@ -1650,9 +1665,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           className="mdkit-split-stage"
                           style={editorTypographyVars}>
                           <StackItem
+                            id="mdkit-split-source"
                             size="static"
                             className="mdkit-split-pane mdkit-split-source-pane"
-                            style={{ width: `min(calc(${splitRatio * 100}% - var(--spacing-1)), 100% - 19rem)` }}
+                            style={{ width: `calc(${split.ratio * 100}% - var(--spacing-1))` }}
                             onFocus={() => {
                               activeSplitPaneRef.current = 'source';
                             }}>
@@ -1670,23 +1686,46 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             />
                           </StackItem>
 
-                          <StackItem
-                            role="separator"
-                            aria-orientation="vertical"
-                            aria-label="调节分屏源码与预览比例"
-                            aria-valuenow={Math.round(splitRatio * 100)}
-                            aria-valuemin={Math.round(SPLIT_RATIO_MIN * 100)}
-                            aria-valuemax={Math.round(SPLIT_RATIO_MAX * 100)}
-                            aria-valuetext={`${Math.round(splitRatio * 100)}%`}
-                            className="mdkit-sash mdkit-split-sash"
-                            data-dragging={isResizingSplit ? 'true' : undefined}
-                            onPointerEnter={updateSashHighlight}
-                            onPointerDown={handleSplitSashPointerDown}
-                            onPointerMove={handleSplitSashPointerMove}
-                            onPointerUp={handleSplitSashPointerUp}
-                            onPointerCancel={handleSplitSashPointerUp}
-                            onLostPointerCapture={handleSplitSashPointerUp}
-                            onDoubleClick={resetSplitRatio} />
+                          <ContextMenu
+                            data-menu-scope="split"
+                            label="分屏比例"
+                            size="sm"
+                            items={[
+                              { label: '加宽源码区', isDisabled: split.ratio >= split.max, onClick: () => moveSplit(split.ratio + 0.05) },
+                              { label: '加宽预览区', isDisabled: split.ratio <= split.min, onClick: () => moveSplit(split.ratio - 0.05) },
+                              { label: '恢复均分', onClick: resetSplitRatio },
+                            ]}>
+                            <StackItem
+                              role="separator"
+                              tabIndex={0}
+                              aria-controls="mdkit-split-source"
+                              aria-orientation="vertical"
+                              aria-label="调节分屏源码与预览比例"
+                              aria-description="拖动或按左右方向键调整，右键打开菜单，双击恢复均分"
+                              aria-valuenow={Math.round(split.ratio * 100)}
+                              aria-valuemin={Math.round(split.min * 100)}
+                              aria-valuemax={Math.round(split.max * 100)}
+                              aria-valuetext={`源码区 ${Math.round(split.ratio * 100)}%`}
+                              className="mdkit-sash mdkit-split-sash"
+                              data-dragging={isResizingSplit ? 'true' : undefined}
+                              onKeyDown={e => {
+                                if (e.key === 'ArrowLeft') moveSplit(split.ratio - 0.01);
+                                else if (e.key === 'ArrowRight') moveSplit(split.ratio + 0.01);
+                                else if (e.key === 'Home') moveSplit(split.min);
+                                else if (e.key === 'End') moveSplit(split.max);
+                                else if (e.key === 'Enter') resetSplitRatio();
+                                else return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                              }}
+                              onPointerEnter={updateSashHighlight}
+                              onPointerDown={handleSplitSashPointerDown}
+                              onPointerMove={handleSplitSashPointerMove}
+                              onPointerUp={handleSplitSashPointerUp}
+                              onPointerCancel={handleSplitSashPointerUp}
+                              onLostPointerCapture={handleSplitSashPointerUp}
+                              onDoubleClick={resetSplitRatio} />
+                          </ContextMenu>
 
                           <StackItem
                             ref={setSplitPreviewScrollEl}
