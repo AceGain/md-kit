@@ -56,11 +56,20 @@ class EditorBoundary extends React.Component<React.PropsWithChildren, { failed: 
   }
 }
 
-preloadStartupEditor();
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <React.StrictMode>
-    <EditorBoundary>
-      <App />
-    </EditorBoundary>
-  </React.StrictMode>,
-);
+function mount() {
+  ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+    <React.StrictMode>
+      <EditorBoundary>
+        <App />
+      </EditorBoundary>
+    </React.StrictMode>,
+  );
+}
+
+// When a document is already known, coalesce the initial editor and shell
+// renders. A stalled download must still expose the normal loading/retry UI.
+const initialEditor = preloadStartupEditor();
+if (initialEditor) {
+  const deadline = new Promise<void>(resolve => setTimeout(resolve, 150));
+  void Promise.race([initialEditor, deadline]).then(mount);
+} else mount();

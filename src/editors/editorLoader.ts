@@ -6,17 +6,14 @@ import type { EditorViewMode } from '../types/editor.ts';
 function editorModule<P extends object>(load: () => Promise<ComponentType<P>>) {
   const listeners = new Set<() => void>();
   let state: ComponentType<P> | 'failed' | undefined;
-  let loading = false;
+  let pending: Promise<void> | undefined;
   const snapshot = () => state;
   function publish(next: typeof state) {
     state = next;
-    loading = false;
     listeners.forEach(listener => listener());
   }
   function preload() {
-    if (loading || state) return;
-    loading = true;
-    void load().then(publish, () => publish('failed'));
+    return pending ??= load().then(publish, () => publish('failed'));
   }
   function subscribe(listener: () => void) {
     listeners.add(listener);
@@ -28,6 +25,7 @@ function editorModule<P extends object>(load: () => Promise<ComponentType<P>>) {
     useEditor: () => useSyncExternalStore(subscribe, snapshot),
     retry() {
       if (state === 'failed') {
+        pending = undefined;
         publish(undefined);
         preload();
       }
@@ -40,6 +38,7 @@ export const preview = editorModule(async () => (await import('../components/Mil
 
 export function preloadEditors(mode: EditorViewMode) {
   if (typeof document === 'undefined') return;
-  if (mode !== 'wysiwyg') source.preload();
-  if (mode !== 'source') preview.preload();
+  if (mode === 'source') return source.preload();
+  if (mode === 'wysiwyg') return preview.preload();
+  return Promise.all([source.preload(), preview.preload()]);
 }

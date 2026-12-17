@@ -54,6 +54,23 @@ try {
   assert.equal(await opening.locator('.milkdown, .cm-editor').count(), 0);
   await opening.close();
 
+  // A stalled first-launch download cannot trap the user behind startup.
+  const welcome = await browser.newPage({ locale: 'en-US' });
+  const delayed = Promise.withResolvers();
+  await welcome.route(milkdown, async route => {
+    await delayed.promise;
+    await route.continue();
+  });
+  await welcome.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
+  try {
+    await welcome.locator('#startup').waitFor({ state: 'hidden', timeout: 5000 });
+    await welcome.getByText('Loading editor…').first().waitFor({ timeout: 5000 });
+  } finally {
+    delayed.resolve();
+  }
+  await welcome.locator('.milkdown .ProseMirror').first().waitFor();
+  await welcome.close();
+
   // An unused pane must not pull in its styles, even on an empty mode change.
   const { page, requests } = await emptyWorkspace();
   await page.keyboard.press('Control+/');

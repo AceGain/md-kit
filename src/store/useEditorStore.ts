@@ -516,7 +516,7 @@ function firstLaunch(): boolean {
 export function preloadStartupEditor() {
   const { settings, viewMode } = useEditorStore.getState();
   if (firstLaunch() || settings.showWelcomeOnStartup || '__MDKIT_OPEN_ON_START__' in window) {
-    preloadEditors(viewMode);
+    return preloadEditors(viewMode);
   }
 }
 
