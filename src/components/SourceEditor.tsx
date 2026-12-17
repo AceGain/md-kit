@@ -442,6 +442,20 @@ export const SourceEditor = memo(function SourceEditor({
     }));
     const unregister = registerEditor(docKey, flushEmitNow);
     const unregisterActions = registerEditorActions(docKey, 'source', {
+      selection: (content) => {
+        const { state } = view;
+        if (view.composing || state.doc.toString() !== content) return null;
+        const range = state.selection.main;
+        const replace = (text: string) => {
+          view.dispatch({
+            ...state.replaceSelection(text),
+            annotations: [Transaction.userEvent.of('input.cli'), isolateHistory.of('full')],
+          });
+          flushEmitNow();
+        };
+        return { editor: 'source', range,
+          replace: !range.empty && state.selection.ranges.length === 1 ? replace : undefined };
+      },
       selectedText: () => {
         const { from, to } = view.state.selection.main;
         return view.state.sliceDoc(from, to);

@@ -5,14 +5,21 @@ export type EditorAction =
   | 'math' | 'mermaid' | 'hr';
 
 export interface ActionPayload { url: string; text: string }
+type EditorKind = 'source' | 'preview';
+export interface EditorSelection {
+  editor: EditorKind;
+  range: { from: number; to: number };
+  replace?: (text: string) => void;
+}
+
 export interface EditorActionTarget {
   run: (action: EditorAction, payload?: ActionPayload) => boolean;
   selectedText: () => string;
+  selection: (content: string) => EditorSelection | null;
   editHeader: (before: string, after: string) => boolean;
   status: () => { canUndo: boolean; canRedo: boolean; heading?: number } & Partial<Record<EditorAction, boolean>>;
 }
 
-type EditorKind = 'source' | 'preview';
 const targets = new Map<string, Map<EditorKind, EditorActionTarget>>();
 const focused = new Map<string, EditorKind>();
 const listeners = new Set<() => void>();

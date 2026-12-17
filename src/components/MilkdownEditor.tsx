@@ -545,6 +545,27 @@ function createSession(
         scroll: scroller?.scrollTop ?? 0,
       }));
       unregisterActions = registerEditorActions(props.docKey, 'preview', {
+        selection: (content) => {
+          if (view.composing || pending || syncing || body !== parseFrontmatter(content, false).body) return null;
+          const { state } = view;
+          const range = state.selection;
+          const { from, to, $from, $to } = range;
+          // A plain string can't faithfully replace mixed marks, embedded nodes or block boundaries.
+          const run = $from.sameParent($to) && !range.empty && range instanceof TextSelection
+            ? state.doc.slice(from, to).content.firstChild : null;
+          if (!run?.isText || run.nodeSize !== to - from) return { editor: 'preview', range };
+          return {
+            editor: 'preview', range,
+            replace(text) {
+              const tr = closeHistory(state.tr);
+              if (text) tr.replaceWith(from, to, state.schema.text(text, run.marks));
+              else tr.delete(from, to);
+              view.dispatch(tr);
+              view.dispatch(closeHistory(view.state.tr));
+              flush();
+            },
+          };
+        },
         editHeader: (before, after) => {
           if (view.composing) return false;
           view.dispatch(closeHistory(view.state.tr).step(new HeaderStep(before, after)));

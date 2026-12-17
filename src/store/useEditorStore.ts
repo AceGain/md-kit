@@ -428,9 +428,9 @@ interface EditorStore {
   closeTabs: (tabIds: readonly string[]) => void;
   cancelCloseTab: () => void;
   updateTabContent: (tabId: string, content: string, revision: number) => void;
-  openFileByPath: (filePath: string) => Promise<void>;
+  openFileByPath: (filePath: string, expiresAt?: number) => Promise<void>;
   openFileViaDialog: () => Promise<string | null>;
-  saveTabById: (tabId: string, forceSaveAs?: boolean) => Promise<string | null>;
+  saveTabById: (tabId: string, forceSaveAs?: boolean, canSave?: (tab: DocumentTab) => boolean) => Promise<string | null>;
   saveActiveFile: (forceSaveAs?: boolean) => Promise<string | null>;
 
   // Workspace & search
@@ -649,7 +649,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
   },
 
-  openFileByPath: async (filePath) => {
+  openFileByPath: async (filePath, expiresAt = Infinity) => {
     const findOpen = () => get().tabs.find((t) =>
       t.filePath && normalizeFsPath(t.filePath) === normalizeFsPath(filePath),
     );
@@ -660,6 +660,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
 
     const raw = await readTextFile(filePath);
+    if (Date.now() >= expiresAt) return;
     const openedDuringRead = findOpen();
     if (openedDuringRead) {
       get().selectTab(openedDuringRead.id);
@@ -682,7 +683,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return selected;
   },
 
-  saveTabById: async (tabId, forceSaveAs = false) => {
+  saveTabById: async (tabId, forceSaveAs = false, canSave) => {
     flushEditors(tabId);
     const snapshot = get().tabs.find((tab) => tab.id === tabId);
     if (!snapshot) return null;
@@ -693,14 +694,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const write = async () => {
       if (previous) await previous.catch(() => null);
       const current = get().tabs.find((tab) => tab.id === tabId);
-      if (!current) return null;
+      // Recheck a noninteractive request after waiting for any preceding save
+      // and again after async encoding. Never fall through to a dialog for it.
+      if (!current || (canSave && (forceSaveAs || !current.filePath || current.diskChange || !canSave(current)))) return null;
       const path = (!forceSaveAs && !current.diskChange && current.filePath) ||
         await saveMarkdownFileDialog(current.title || 'Untitled.md');
       if (!path) return null;
       const encoded = diskText(current, snapshot.content);
       const text = typeof encoded === 'string' ? encoded : await encoded;
       const latest = get().tabs.find((tab) => tab.id === tabId);
-      if (!latest || latest.filePath !== current.filePath) return null;
+      if (!latest || latest.filePath !== current.filePath || (canSave && !canSave(latest))) return null;
       if (get().tabs.some((tab) => tab.id !== tabId && tab.filePath &&
           normalizeFsPath(tab.filePath) === normalizeFsPath(path))) {
         throw new Error('目标文件已在其他标签中打开');

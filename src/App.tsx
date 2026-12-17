@@ -77,6 +77,7 @@ import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
 import { restoreUpdateSession } from './store/updateSession';
+import { subscribeAppBridge } from './store/appBridge';
 import { version } from '../package.json';
 import { getEditorActionTarget } from './lib/editorActions';
 import { DocumentProperties, YamlPreview, type PropertyRequest } from './components/DocumentProperties';
@@ -357,9 +358,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     }).catch(() => {
       if (!disposed) notifyStartup({ type: 'error', body: '无法恢复更新前的工作状态。' });
     }).finally(() => {
-      if (!disposed) stop = subscribeOpenFiles(openFileByPath, error => {
+      if (disposed) return;
+      const stopBridge = subscribeAppBridge();
+      const stopOpenFiles = subscribeOpenFiles(openFileByPath, error => {
         notifyStartup({ type: 'error', body: `打开文档失败：${String(error)}` });
       }, initializeStartupTabs);
+      stop = () => { stopBridge?.(); stopOpenFiles?.(); };
     });
     return () => { disposed = true; stop?.(); };
   }, [openFileByPath]);

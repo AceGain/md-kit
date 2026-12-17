@@ -3,6 +3,8 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use tauri::Manager;
 
+#[cfg(desktop)]
+mod cli_bridge;
 mod document_save;
 mod document_watcher;
 mod open_files;
@@ -564,6 +566,7 @@ pub fn run() {
             app.manage(DocumentWatcher::new(app.handle().clone())?);
             #[cfg(desktop)]
             {
+                app.manage(cli_bridge::Bridge::default());
                 app.handle().plugin(
                     tauri_plugin_updater::Builder::new()
                         .default_version_comparator(|current, release| {
@@ -588,6 +591,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
+            cli_bridge::mdkit_ready,
+            #[cfg(desktop)]
+            cli_bridge::mdkit_reply,
             set_wallpaper_backdrop,
             open_files::take_open_files,
             workspace::read_dir_tree,
@@ -607,6 +614,12 @@ pub fn run() {
             save_image_asset,
             search_workspace,
         ])
-        .run(context)
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(desktop)]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                _app.state::<cli_bridge::Bridge>().cleanup();
+            }
+        });
 }

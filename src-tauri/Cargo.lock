@@ -2155,6 +2155,8 @@ dependencies = [
  "tauri-plugin-store",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
+ "uuid",
  "window-vibrancy",
  "windows-sys 0.61.2",
 ]
