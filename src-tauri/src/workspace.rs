@@ -1,3 +1,4 @@
+use crate::file_error::FileError;
 pub(super) use crate::workspace_files::is_markdown_file;
 use crate::workspace_files::{DirectoryListing, EntryKind, file_kind, scan_dir};
 use std::fs;
@@ -8,38 +9,38 @@ use tauri_plugin_opener::OpenerExt;
 pub(super) async fn read_dir_tree(
     root: String,
     show_other_files: bool,
-) -> Result<DirectoryListing, String> {
+) -> Result<DirectoryListing, FileError> {
     tauri::async_runtime::spawn_blocking(move || scan_dir(Path::new(&root), 0, show_other_files))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("无法读取目录：{e}"))
+        .map_err(|e| FileError::io("IO", e))?
+        .map_err(|e| FileError::io("READ_FOLDER", e))
 }
 
 // Recheck at activation time. Never hand arbitrary files or shortcuts to the OS opener.
-fn check_attachment(root: &Path, path: &Path) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+fn check_attachment(root: &Path, path: &Path) -> Result<(), FileError> {
+    let metadata = fs::symlink_metadata(path).map_err(|e| FileError::io("IO", e))?;
     if !metadata.is_file()
         || !matches!(
             file_kind(path),
             EntryKind::Image | EntryKind::Media | EntryKind::Office
         )
     {
-        return Err("请在文件管理器中查看此文件".into());
+        return Err(FileError::new("OPEN_EXTERNALLY"));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if metadata.permissions().mode() & 0o111 != 0 {
-            return Err("请在文件管理器中查看可执行文件".into());
+            return Err(FileError::new("OPEN_EXTERNALLY"));
         }
     }
-    let real_root = root.canonicalize().map_err(|e| e.to_string())?;
-    let real_path = path.canonicalize().map_err(|e| e.to_string())?;
+    let real_root = root.canonicalize().map_err(|e| FileError::io("IO", e))?;
+    let real_path = path.canonicalize().map_err(|e| FileError::io("IO", e))?;
     if !path.is_absolute()
         || !real_path.starts_with(real_root)
         || file_kind(&real_path) != file_kind(path)
     {
-        return Err("文件不在当前工作空间内".into());
+        return Err(FileError::new("OUTSIDE"));
     }
     Ok(())
 }
@@ -49,11 +50,11 @@ pub(super) fn open_workspace_attachment(
     app: tauri::AppHandle,
     root: String,
     path: String,
-) -> Result<(), String> {
+) -> Result<(), FileError> {
     check_attachment(Path::new(&root), Path::new(&path))?;
     app.opener()
         .open_path(path, None::<&str>)
-        .map_err(|e| e.to_string())
+        .map_err(|e| FileError::io("IO", e))
 }
 
 #[cfg(test)]

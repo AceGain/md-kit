@@ -1,9 +1,24 @@
-import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { t } from '../i18n/index.ts';
+import { convertFileSrc, invoke as invokeNative, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import type { DirectoryListing, SearchHit } from '../types/editor';
+import { resources } from '../i18n/resources.ts';
+
+export function fileError(error: unknown) {
+  if (!error || typeof error !== 'object' || !('code' in error)) return error;
+  const { code, params, detail } = error as { code: string; params?: { name?: string; path?: string }; detail?: string };
+  const messages = resources.en.translation.native;
+  if (!Object.prototype.hasOwnProperty.call(messages, code)) return error;
+  const message = t($ => $.native[code as keyof typeof messages], { name: params?.name, path: params?.path });
+  return Object.assign(new Error(detail ? message + ' (' + detail + ')' : message), { code, detail });
+}
+
+function invoke<T>(command: string, args?: Record<string, unknown>) {
+  return invokeNative<T>(command, args).catch(error => { throw fileError(error); });
+}
 
 export function isTauriRuntime(): boolean {
   try {
@@ -92,7 +107,7 @@ export async function readDirTree(root: string, showOtherFiles: boolean): Promis
 }
 
 export async function openWorkspaceAttachment(root: string, path: string): Promise<void> {
-  if (!isTauriRuntime()) throw new Error('请在桌面应用中打开附件');
+  if (!isTauriRuntime()) throw new Error(t($ => $.errors.attachment));
   await invoke<void>('open_workspace_attachment', { root, path });
 }
 
@@ -121,7 +136,7 @@ export async function readTextFile(path: string): Promise<string> {
 }
 
 export async function writeTextFile(path: string, content: string, expected?: string): Promise<void> {
-  if (!isTauriRuntime()) throw new Error('浏览器预览模式无法写入磁盘');
+  if (!isTauriRuntime()) throw new Error(t($ => $.errors.write));
   await invoke<void>('write_text_file', { path, content, expected });
 }
 
@@ -130,7 +145,7 @@ export async function createMarkdownFile(
   name: string,
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法在本地磁盘创建文件');
+    throw new Error(t($ => $.errors.newFile));
   }
   return invoke<string>('create_markdown_file', { parentDir, name });
 }
@@ -140,14 +155,14 @@ export async function createDirectory(
   name: string,
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法在本地磁盘创建目录');
+    throw new Error(t($ => $.errors.newDirectory));
   }
   return invoke<string>('create_directory', { parentDir, name });
 }
 
 export async function deleteEntry(path: string, isDir: boolean): Promise<void> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法删除本地文件或目录');
+    throw new Error(t($ => $.errors.delete));
   }
   await invoke<void>('delete_entry', { path, isDir });
 }
@@ -157,14 +172,14 @@ export async function renameEntry(
   newName: string,
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法重命名本地文件或目录');
+    throw new Error(t($ => $.errors.rename));
   }
   return invoke<string>('rename_entry', { path, newName });
 }
 
 export async function duplicateEntry(path: string): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法复制本地文件或目录');
+    throw new Error(t($ => $.errors.copy));
   }
   return invoke<string>('duplicate_entry', { path });
 }
@@ -174,7 +189,7 @@ export async function copyEntryTo(
   destDir: string,
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法复制本地文件或目录');
+    throw new Error(t($ => $.errors.copy));
   }
   return invoke<string>('copy_entry_to', { srcPath, destDir });
 }
@@ -184,7 +199,7 @@ export async function moveEntryTo(
   destDir: string,
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error('浏览器预览模式无法移动本地文件或目录');
+    throw new Error(t($ => $.errors.move));
   }
   return invoke<string>('move_entry_to', { srcPath, destDir });
 }

@@ -1,3 +1,4 @@
+use crate::file_error::FileError;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -7,6 +8,8 @@ use tauri::Manager;
 mod cli_bridge;
 mod document_save;
 mod document_watcher;
+mod file_error;
+mod language;
 mod open_files;
 #[cfg(windows)]
 mod startup;
@@ -18,12 +21,12 @@ pub use workspace_files::SearchHit;
 use workspace_files::{is_markdown_file, store_image};
 
 #[tauri::command]
-async fn read_text_file(path: String) -> Result<String, String> {
+async fn read_text_file(path: String) -> Result<String, FileError> {
     tauri::async_runtime::spawn_blocking(move || {
-        fs::read_to_string(&path).map_err(|e| format!("Failed to read file {path}: {e}"))
+        fs::read_to_string(&path).map_err(|e| FileError::io("READ", e).path(&path))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| FileError::io("IO", e))?
 }
 
 // Check paths rather than open file handles so atomic replacements are visible too.
@@ -39,12 +42,12 @@ fn document_stamp(path: &Path) -> String {
 }
 
 #[tauri::command]
-async fn document_stamps(paths: Vec<PathBuf>) -> Result<Vec<String>, String> {
+async fn document_stamps(paths: Vec<PathBuf>) -> Result<Vec<String>, FileError> {
     tauri::async_runtime::spawn_blocking(move || {
         paths.iter().map(|path| document_stamp(path)).collect()
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| FileError::io("IO", e))
 }
 
 #[tauri::command]
@@ -53,7 +56,7 @@ fn write_text_file(
     content: String,
     expected: Option<String>,
     watcher: tauri::State<'_, DocumentWatcher>,
-) -> Result<(), String> {
+) -> Result<(), FileError> {
     // The desktop editor can open a symlink explicitly. Keep this policy out
     // of the shared writer, where a CLI request must never follow a new link.
     let target = Path::new(&path);
@@ -61,40 +64,40 @@ fn write_text_file(
         .is_symlink()
         .then(|| target.canonicalize())
         .transpose()
-        .map_err(|e| format!("保存文件失败 {path}: {e}"))?;
+        .map_err(|e| FileError::write(&path, e))?;
     let id = document_save::save_document(
         resolved.as_deref().unwrap_or(target),
         expected.as_deref(),
         content.as_bytes(),
         Write::write_all,
     )
-    .map_err(|e| format!("保存文件失败 {path}: {e}"))?;
+    .map_err(|e| FileError::write(&path, e))?;
     watcher.saved(path.into(), id);
     Ok(())
 }
 
-fn validate_entry_name(raw: &str) -> Result<String, String> {
+fn validate_entry_name(raw: &str) -> Result<String, FileError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("名称不能为空".to_string());
+        return Err(FileError::new("EMPTY_NAME"));
     }
     if trimmed == "." || trimmed == ".." || trimmed.contains("..") {
-        return Err("名称不能包含相对路径 ..".to_string());
+        return Err(FileError::new("RELATIVE_NAME"));
     }
     if trimmed
         .chars()
         .any(|c| matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
     {
-        return Err("名称包含非法字符（/ \\ < > : \" | ? *）".to_string());
+        return Err(FileError::new("INVALID_NAME"));
     }
     Ok(trimmed.to_string())
 }
 
 #[tauri::command]
-fn create_markdown_file(parent_dir: String, name: String) -> Result<String, String> {
+fn create_markdown_file(parent_dir: String, name: String) -> Result<String, FileError> {
     let parent = Path::new(&parent_dir);
     if !parent.is_dir() {
-        return Err("目标目录不存在".to_string());
+        return Err(FileError::new("MISSING_FOLDER"));
     }
     let clean = validate_entry_name(&name)?;
     let has_ext = Path::new(&clean).extension().is_some();
@@ -105,45 +108,45 @@ fn create_markdown_file(parent_dir: String, name: String) -> Result<String, Stri
     };
     let target = parent.join(&final_name);
     if !is_markdown_file(&target) {
-        return Err("新建文档仅支持 .md、.markdown、.mdx、.mdown、.mkd 或 .txt 后缀".into());
+        return Err(FileError::new("INVALID_EXTENSION"));
     }
     if target.exists() {
-        return Err(format!("文件「{final_name}」已存在"));
+        return Err(FileError::exists(&final_name));
     }
     let stem = target
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("未命名文档");
+        .unwrap_or("Untitled");
     let initial_content = format!("# {stem}\n\n");
-    fs::write(&target, initial_content).map_err(|e| format!("创建文件失败：{e}"))?;
+    fs::write(&target, initial_content).map_err(|e| FileError::io("CREATE_FILE", e))?;
     Ok(target.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-fn create_directory(parent_dir: String, name: String) -> Result<String, String> {
+fn create_directory(parent_dir: String, name: String) -> Result<String, FileError> {
     let parent = Path::new(&parent_dir);
     if !parent.is_dir() {
-        return Err("目标目录不存在".to_string());
+        return Err(FileError::new("MISSING_FOLDER"));
     }
     let clean = validate_entry_name(&name)?;
     let target = parent.join(&clean);
     if target.exists() {
-        return Err(format!("目录「{clean}」已存在"));
+        return Err(FileError::exists(&clean));
     }
-    fs::create_dir(&target).map_err(|e| format!("创建目录失败：{e}"))?;
+    fs::create_dir(&target).map_err(|e| FileError::io("CREATE_FOLDER", e))?;
     Ok(target.to_string_lossy().to_string())
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| format!("创建目标目录失败：{e}"))?;
-    let entries = fs::read_dir(src).map_err(|e| format!("读取目录失败：{e}"))?;
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), FileError> {
+    fs::create_dir_all(dst).map_err(|e| FileError::io("CREATE_FOLDER", e))?;
+    let entries = fs::read_dir(src).map_err(|e| FileError::io("READ_FOLDER", e))?;
     for entry in entries.flatten() {
         let from = entry.path();
         let to = dst.join(entry.file_name());
         if from.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else {
-            fs::copy(&from, &to).map_err(|e| format!("复制文件失败：{e}"))?;
+            fs::copy(&from, &to).map_err(|e| FileError::io("COPY", e))?;
         }
     }
     Ok(())
@@ -172,18 +175,19 @@ fn unique_copy_path(dest_dir: &Path, file_name: &str, is_dir: bool) -> PathBuf {
         (s, e)
     };
 
-    let first_copy = dest_dir.join(format!("{stem} 副本{ext}"));
+    let suffix = language::messages()["copy"];
+    let first_copy = dest_dir.join(format!("{stem} {suffix}{ext}"));
     if !first_copy.exists() {
         return first_copy;
     }
 
     for idx in 2..=999 {
-        let candidate = dest_dir.join(format!("{stem} 副本 {idx}{ext}"));
+        let candidate = dest_dir.join(format!("{stem} {suffix} {idx}{ext}"));
         if !candidate.exists() {
             return candidate;
         }
     }
-    dest_dir.join(format!("{stem} 副本 {}{ext}", std::process::id()))
+    dest_dir.join(format!("{stem} {suffix} {}{ext}", std::process::id()))
 }
 
 fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
@@ -203,31 +207,31 @@ fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
 }
 
 #[tauri::command]
-fn delete_entry(path: String, is_dir: bool) -> Result<(), String> {
+fn delete_entry(path: String, is_dir: bool) -> Result<(), FileError> {
     let target = Path::new(&path);
     if !target.exists() {
-        return Err("目标文件或目录不存在".to_string());
+        return Err(FileError::new("MISSING"));
     }
     // A recent document's old path may now refer to a directory. Never
     // upgrade a confirmed file deletion to a recursive directory deletion.
     if target.is_dir() != is_dir {
-        return Err("目标类型已变化，请重新确认文件或目录".to_string());
+        return Err(FileError::new("TYPE_CHANGED"));
     }
     if is_dir {
-        fs::remove_dir_all(target).map_err(|e| format!("删除目录失败：{e}"))
+        fs::remove_dir_all(target).map_err(|e| FileError::io("DELETE", e))
     } else {
-        fs::remove_file(target).map_err(|e| format!("删除文件失败：{e}"))
+        fs::remove_file(target).map_err(|e| FileError::io("DELETE", e))
     }
 }
 
 #[tauri::command]
-fn rename_entry(path: String, new_name: String) -> Result<String, String> {
+fn rename_entry(path: String, new_name: String) -> Result<String, FileError> {
     let src = Path::new(&path);
     if !src.exists() {
-        return Err("源文件或目录不存在".to_string());
+        return Err(FileError::new("MISSING"));
     }
     let clean = validate_entry_name(&new_name)?;
-    let parent = src.parent().ok_or_else(|| "无法获取父级目录".to_string())?;
+    let parent = src.parent().ok_or_else(|| FileError::new("PARENT"))?;
     let target = parent.join(&clean);
     if normalize_path(src).to_string_lossy().to_lowercase()
         == normalize_path(&target).to_string_lossy().to_lowercase()
@@ -236,95 +240,95 @@ fn rename_entry(path: String, new_name: String) -> Result<String, String> {
             return Ok(path);
         }
     } else if target.exists() {
-        return Err(format!("「{clean}」已存在"));
+        return Err(FileError::exists(&clean));
     }
-    fs::rename(src, &target).map_err(|e| format!("重命名失败：{e}"))?;
+    fs::rename(src, &target).map_err(|e| FileError::io("RENAME", e))?;
     Ok(target.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-fn duplicate_entry(path: String) -> Result<String, String> {
+fn duplicate_entry(path: String) -> Result<String, FileError> {
     let src = Path::new(&path);
     if !src.exists() {
-        return Err("源文件或目录不存在".to_string());
+        return Err(FileError::new("MISSING"));
     }
-    let parent = src.parent().ok_or_else(|| "无法获取父级目录".to_string())?;
+    let parent = src.parent().ok_or_else(|| FileError::new("PARENT"))?;
     let file_name = src
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| "无法读取名称".to_string())?;
+        .ok_or_else(|| FileError::new("NAME"))?;
     let is_dir = src.is_dir();
     let target = unique_copy_path(parent, file_name, is_dir);
     if is_dir {
         copy_dir_recursive(src, &target)?;
     } else {
-        fs::copy(src, &target).map_err(|e| format!("复制文件失败：{e}"))?;
+        fs::copy(src, &target).map_err(|e| FileError::io("COPY", e))?;
     }
     Ok(target.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, String> {
+fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError> {
     let src = Path::new(&src_path);
     let dest = Path::new(&dest_dir);
     if !src.exists() {
-        return Err("源文件或目录不存在".to_string());
+        return Err(FileError::new("MISSING"));
     }
     if !dest.is_dir() {
-        return Err("目标路径不是有效目录".to_string());
+        return Err(FileError::new("DESTINATION"));
     }
     let is_dir = src.is_dir();
     if is_dir && is_same_or_descendant(src, dest) {
-        return Err("不能将目录复制到自身或其子目录中".to_string());
+        return Err(FileError::new("COPY_INSIDE"));
     }
     let file_name = src
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| "无法读取名称".to_string())?;
+        .ok_or_else(|| FileError::new("NAME"))?;
     let target = unique_copy_path(dest, file_name, is_dir);
     if is_dir {
         copy_dir_recursive(src, &target)?;
     } else {
-        fs::copy(src, &target).map_err(|e| format!("复制文件失败：{e}"))?;
+        fs::copy(src, &target).map_err(|e| FileError::io("COPY", e))?;
     }
     Ok(target.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-fn move_entry_to(src_path: String, dest_dir: String) -> Result<String, String> {
+fn move_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError> {
     let src = Path::new(&src_path);
     let dest = Path::new(&dest_dir);
     if !src.exists() {
-        return Err("源文件或目录不存在".to_string());
+        return Err(FileError::new("MISSING"));
     }
     if !dest.is_dir() {
-        return Err("目标路径不是有效目录".to_string());
+        return Err(FileError::new("DESTINATION"));
     }
     let is_dir = src.is_dir();
     if is_dir && is_same_or_descendant(src, dest) {
-        return Err("不能将目录移动到自身或其子目录中".to_string());
+        return Err(FileError::new("MOVE_INSIDE"));
     }
     let file_name = src
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| "无法读取名称".to_string())?;
+        .ok_or_else(|| FileError::new("NAME"))?;
     let target = dest.join(file_name);
     if normalize_path(src).to_string_lossy().to_lowercase()
         == normalize_path(&target).to_string_lossy().to_lowercase()
     {
-        return Err("已在目标目录中，无需移动".to_string());
+        return Err(FileError::new("SAME"));
     }
     if target.exists() {
-        return Err(format!("目标目录中已存在「{file_name}」"));
+        return Err(FileError::exists(file_name));
     }
     if fs::rename(src, &target).is_err() {
         // Fallback for cross-volume moves on Windows
         if is_dir {
             copy_dir_recursive(src, &target)?;
-            fs::remove_dir_all(src).map_err(|e| format!("清理源目录失败：{e}"))?;
+            fs::remove_dir_all(src).map_err(|e| FileError::io("CLEANUP", e))?;
         } else {
-            fs::copy(src, &target).map_err(|e| format!("移动文件失败：{e}"))?;
-            fs::remove_file(src).map_err(|e| format!("清理源文件失败：{e}"))?;
+            fs::copy(src, &target).map_err(|e| FileError::io("MOVE", e))?;
+            fs::remove_file(src).map_err(|e| FileError::io("CLEANUP", e))?;
         }
     }
     Ok(target.to_string_lossy().to_string())
@@ -345,7 +349,7 @@ fn normalize_path(path: &Path) -> PathBuf {
 }
 
 #[tauri::command]
-fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, String> {
+fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, FileError> {
     let trimmed = src.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
@@ -368,14 +372,19 @@ fn save_image_asset(
     assets_dir: String,
     filename: String,
     bytes: Vec<u8>,
-) -> Result<String, String> {
+) -> Result<String, FileError> {
     if let Some(doc) = doc_path {
-        let parent = Path::new(&doc).parent().ok_or("文档路径无效")?;
+        let parent = Path::new(&doc)
+            .parent()
+            .ok_or(FileError::new("INVALID_PATH"))?;
         return store_image(parent, &assets_dir, &filename, &bytes, false)
-            .map_err(|e| e.to_string());
+            .map_err(FileError::image);
     }
-    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    store_image(&base, &assets_dir, &filename, &bytes, true).map_err(|e| e.to_string())
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| FileError::io("IO", e))?;
+    store_image(&base, &assets_dir, &filename, &bytes, true).map_err(FileError::image)
 }
 
 #[cfg(test)]
@@ -519,14 +528,14 @@ fn search_workspace(
     root: String,
     query: String,
     exclude: Option<Vec<String>>,
-) -> Result<Vec<SearchHit>, String> {
+) -> Result<Vec<SearchHit>, FileError> {
     workspace_files::search(
         Path::new(&root),
         &query,
         exclude.as_deref().unwrap_or_default(),
     )
     .map(|result| result.hits)
-    .map_err(|e| e.to_string())
+    .map_err(|e| FileError::io("IO", e))
 }
 
 // DWM tracks wallpaper and window position. Report success so the webview
@@ -565,7 +574,9 @@ pub fn run() {
         main.transparent = true;
         main.visible = false;
     }
-    let builder = tauri::Builder::default().manage(open_files::PendingFiles::startup());
+    let builder = tauri::Builder::default()
+        .plugin(language::plugin())
+        .manage(open_files::PendingFiles::startup());
     #[cfg(windows)]
     let builder = builder
         .manage(startup::Startup::default())
@@ -631,6 +642,7 @@ pub fn run() {
             cli_bridge::mdkit_ready,
             #[cfg(desktop)]
             cli_bridge::mdkit_reply,
+            language::set_ui_language,
             set_wallpaper_backdrop,
             open_files::take_open_files,
             workspace::read_dir_tree,

@@ -211,11 +211,12 @@ fn native_recovery(window: &WebviewWindow, failure: Failure) {
         }
         state.started
     };
+    let labels = crate::language::messages();
     let reason = match failure {
-        Failure::Timeout(_) => "启动超时，编辑界面没有响应。",
-        Failure::RendererExited => "编辑界面进程已退出。",
-        Failure::BrowserExited => "WebView2 已退出，请关闭并重启 MD Kit。",
-        Failure::Unresponsive => "编辑界面暂时没有响应，建议先等待。",
+        Failure::Timeout(_) => labels["nativeTimeout"],
+        Failure::RendererExited => labels["rendererExited"],
+        Failure::BrowserExited => labels["browserExited"],
+        Failure::Unresponsive => labels["unresponsive"],
     };
     // Supply a system close button when the custom title bar is unavailable.
     let _ = window.set_decorations(true);
@@ -227,21 +228,21 @@ fn native_recovery(window: &WebviewWindow, failure: Failure) {
     }
     let browser_exited = matches!(failure, Failure::BrowserExited);
     let action = if browser_exited {
-        "关闭应用"
+        labels["quit"]
     } else {
-        "重新加载"
+        labels["retry"]
     };
     let window = window.clone();
     app.dialog()
-        .message(format!("{reason}\n{action}可能丢失未保存的更改。"))
+        .message(format!("{reason}\n{}", labels["warning"]))
         .title("MD Kit")
         .buttons(MessageDialogButtons::YesNoCancelCustom(
-            "查看日志".into(),
+            labels["log"].into(),
             action.into(),
             if matches!(failure, Failure::BrowserExited | Failure::RendererExited) {
-                "取消".into()
+                labels["cancel"].into()
             } else {
-                "继续等待".into()
+                labels["wait"].into()
             },
         ))
         .show_with_result(move |result| {
@@ -251,7 +252,7 @@ fn native_recovery(window: &WebviewWindow, failure: Failure) {
             let MessageDialogResult::Custom(choice) = result else {
                 return;
             };
-            if choice == "查看日志" {
+            if choice == labels["log"] {
                 let _ = open_startup_log(app.clone());
             } else if choice == action {
                 if !startup.current.lock().unwrap().can_retry(attempt) {

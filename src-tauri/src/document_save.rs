@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const CONFLICT: &str = "文件已在外部修改，请另存为或重新打开";
+const CONFLICT: &str = "File changed on disk";
 
 // On Windows deny in-place writes through the final check and replacement.
 // Other editors can still rename over the path, so check the displaced file too.
@@ -48,7 +48,7 @@ fn exchange(target: &Path, replacement: &Path) -> io::Result<PathBuf> {
         if backup.try_exists().unwrap_or(true) {
             let _ = fs::hard_link(&backup, target);
             return Err(io::Error::other(format!(
-                "{err}，请检查备份 {}",
+                "{err}. Check backup: {}",
                 backup.display()
             )));
         }
@@ -73,7 +73,7 @@ fn exchange(target: &Path, replacement: &Path) -> io::Result<PathBuf> {
 fn exchange(_: &Path, _: &Path) -> io::Result<PathBuf> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "系统不支持安全替换，请另存为新文件",
+        "Safe replacement is unsupported. Save as a new file.",
     ))
 }
 
@@ -128,14 +128,14 @@ fn replace_checked(
             Err(e) => {
                 return Err(io::Error::new(
                     io::ErrorKind::ResourceBusy,
-                    format!("{CONFLICT}，恢复失败 {e}，请检查 {}", recovery.display()),
+                    format!("{CONFLICT}. Recovery failed: {e}. Check {}", recovery.display()),
                 ));
             }
         }
     }
     Err(io::Error::new(
         io::ErrorKind::ResourceBusy,
-        format!("{CONFLICT}，请检查冲突副本 {}", recovery.display()),
+        format!("{CONFLICT}. Check conflict copy: {}", recovery.display()),
     ))
 }
 
@@ -174,7 +174,7 @@ pub(crate) fn save_document(
         Ok(meta) if !meta.is_file() || meta.permissions().readonly() => {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "文件不可写",
+                "File is read-only",
             ));
         }
         Ok(meta) => Some(meta),

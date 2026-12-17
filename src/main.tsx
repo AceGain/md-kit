@@ -1,3 +1,4 @@
+import { t } from './i18n/index.ts';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 
@@ -37,8 +38,8 @@ class EditorBoundary extends React.Component<React.PropsWithChildren, { failed: 
       this.closing = true;
       try {
         await finishWrites();
-        if (dirtyTabs().length && !await confirm('关闭会丢失未保存的修改，确定关闭吗？', {
-          title: 'MD Kit', kind: 'warning', okLabel: '放弃修改并关闭', cancelLabel: '取消',
+        if (dirtyTabs().length && !await confirm(t($ => $.dialogs.closeWarning), {
+          title: 'MD Kit', kind: 'warning', okLabel: t($ => $.dialogs.discardAndClose), cancelLabel: t($ => $.dialogs.cancel),
         })) return;
         if (this.state.failed) await destroyWindow();
       } finally {

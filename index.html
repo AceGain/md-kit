@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -33,11 +33,11 @@
     <div id="root"></div>
     <section id="startup" role="status">
       <img src="/icon.svg" alt="MD Kit" width="40" height="40" />
-      <strong id="startup-message">正在启动 MD Kit…</strong>
+      <strong id="startup-message">Starting MD Kit…</strong>
       <nav hidden>
-        <a href="">重新加载</a>
-        <button hidden id="startup-log">查看日志</button>
-        <button hidden id="startup-close">关闭窗口</button>
+        <a href="">Reload</a>
+        <button hidden id="startup-log">View log</button>
+        <button hidden id="startup-close">Close window</button>
       </nav>
     </section>
     <script>
@@ -50,21 +50,38 @@
         const log = document.getElementById('startup-log');
         const close = document.getElementById('startup-close');
         const native = window.__TAURI_INTERNALS__;
+        const messages = __STARTUP_MESSAGES__;
+        const resolve = __RESOLVE_LOCALE__;
+        let preference;
+        try { preference = JSON.parse(localStorage.getItem('mdkit.settings.v1'))?.language; } catch {}
+        const system = window.__MDKIT_SYSTEM_LOCALE__;
+        document.documentElement.lang = Object.hasOwn(messages, preference) ? preference
+          : resolve('system', system ? [system] : navigator.languages);
+        const text = () => messages[document.documentElement.lang] || messages.en;
+        message.textContent = text().loading;
+        retry.textContent = text().retry;
+        const localizeActions = () => {
+          log.textContent = text().log;
+          close.textContent = text().close;
+          if (native) native.invoke('set_ui_language', { language: document.documentElement.lang }).catch(() => {});
+        };
+        localizeActions();
+        new MutationObserver(localizeActions).observe(document.documentElement, { attributeFilter: ['lang'] });
         const report = (event) => native?.invoke('startup_event', { event }).catch(() => {});
         let ready = false;
         let recover;
         if (native) {
           close.hidden = false;
           close.onclick = () => native.invoke('plugin:window|close', { label: 'main' })
-            .catch(() => { message.textContent = '请使用系统关闭按钮关闭窗口'; });
+            .catch(() => { message.textContent = text().closeHint; });
           log.onclick = () => native.invoke('open_startup_log')
-            .catch(() => { message.textContent = '无法打开启动日志'; });
+            .catch(() => { message.textContent = text().logFailed; });
           native.invoke('startup_event', { event: 'html' }).then(() => {
             log.hidden = false;
           }).catch(() => {});
         }
         const slow = () => {
-          if (!ready && actions.hidden) message.textContent = 'MD Kit 启动时间较长，正在加载…';
+          if (!ready && actions.hidden) message.textContent = text().slow;
         };
         const failure = (event, text) => {
           message.textContent = text;
@@ -73,13 +90,13 @@
         };
         const entryError = () => {
           if (!ready && actions.hidden && !root.hasChildNodes()) {
-            failure('entry-error', 'MD Kit 界面加载失败');
+            failure('entry-error', text().entryError);
           }
         };
         const timeout = () => {
           if (ready || !actions.hidden) return;
           if (root.hasChildNodes()) report('ready-fallback');
-          else failure('timeout-visible', 'MD Kit 启动超时，可以继续等待或重新加载');
+          else failure('timeout-visible', text().timeout);
         };
         const slowTimer = setTimeout(slow, 5000);
         const timeoutTimer = setTimeout(timeout, 10000);
@@ -105,8 +122,8 @@
         window.addEventListener('mdkit:render-error', (e) => {
           ready = false;
           recover = e.detail;
-          retry.textContent = '恢复编辑器';
-          failure('render-error', '编辑界面遇到错误，请尝试恢复编辑器');
+          retry.textContent = text().recover;
+          failure('render-error', text().renderError);
         });
         retry.onclick = (e) => {
           report('retry');

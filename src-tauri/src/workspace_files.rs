@@ -253,7 +253,7 @@ pub(super) fn store_image(
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "图片目录必须是文档所在目录的子目录",
+                    "Images must be stored in a subfolder",
                 ));
             }
         }
@@ -261,7 +261,7 @@ pub(super) fn store_image(
     if folder.as_os_str().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "请指定图片子目录，例如 ./images",
+            "Specify an image subfolder, e.g. ./images",
         ));
     }
     if filename.is_empty()
@@ -272,7 +272,7 @@ pub(super) fn store_image(
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "图片文件名无效",
+            "Invalid image file name",
         ));
     }
     fs::create_dir_all(base)?;
@@ -284,7 +284,7 @@ pub(super) fn store_image(
         if !dir.canonicalize()?.starts_with(&root) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "图片目录指向文档目录之外",
+                "Image path escapes the document folder",
             ));
         }
     }

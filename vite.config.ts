@@ -3,11 +3,17 @@ import react from "@vitejs/plugin-react";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { mermaidAssets } from "./build/mermaidAssets.ts";
+import startupEN from './src/i18n/locales/en/startup.json' with { type: 'json' };
+import startupCN from './src/i18n/locales/zh-CN/startup.json' with { type: 'json' };
+import startupTW from './src/i18n/locales/zh-TW/startup.json' with { type: 'json' };
+import { resolveLocale } from './src/i18n/languages.ts';
+
 const host = process.env.TAURI_DEV_HOST;
 
 // Split the startup graph along library boundaries for parallel loading.
 // Shared runtimes and primitives take priority over their consumers.
 const startupGroups: [string, RegExp][] = [
+  ["locales", /(?:src\/i18n\/locales\/|@astryxdesign\/core\/dist\/i18n\/generated-locales\/|node_modules\/(?:react-)?i18next\/)/],
   ["react", /node_modules\/(?:react(?:-dom)?|scheduler)\//],
   ["primitives", /@astryxdesign\/core\/dist\/(?:Button|Icon|Stack|Text|Layout)\//],
   ["menus", /@astryxdesign\/core\/dist\/(?:ContextMenu|DropdownMenu|Tooltip|Toast|Dialog)\//],
@@ -22,7 +28,15 @@ const startupGroups: [string, RegExp][] = [
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), mermaidAssets()],
+  plugins: [react(), mermaidAssets(), {
+    name: "mdkit-startup-language",
+    transformIndexHtml(html) {
+      // Recovery must work even when the JS bundle fails to load.
+      const messages = JSON.stringify({ en: startupEN, 'zh-CN': startupCN, 'zh-TW': startupTW });
+      return html.replace('__STARTUP_MESSAGES__', () => messages.replace(/</g, '\\u003c'))
+        .replace('__RESOLVE_LOCALE__', () => resolveLocale.toString());
+    },
+  }],
   resolve: {
     alias: [{
       find: /^elkjs\/lib\/elk\.bundled\.js$/,
@@ -32,7 +46,11 @@ export default defineConfig(() => ({
   // Let Vite resolve the adapter's worker URL outside dependency prebundling.
   optimizeDeps: {
     exclude: ["elkjs/lib/elk.bundled.js"],
-    include: ["elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu"],
+    include: [
+      "elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu",
+      "@astryxdesign/core/i18n", "@astryxdesign/core/locales/zh-CN.generated.js",
+      "@astryxdesign/core/locales/zh-TW.generated.js", "react-i18next", "@vue/reactivity",
+    ],
   },
   build: {
     rolldownOptions: {
@@ -43,7 +61,7 @@ export default defineConfig(() => ({
             name,
             priority: startupGroups.length - index,
             tags: ["$initial" as const],
-            test: (id: string) => pattern.test(id) && /\.[cm]?js$/.test(id),
+            test: (id: string) => pattern.test(id) && /\.(?:[cm]?js|json|ts)$/.test(id),
           })),
         },
       },
