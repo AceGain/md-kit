@@ -90,10 +90,12 @@ export interface AppSettings {
   contentWidth: ContentWidthPreset;
   integratedTitleBar: boolean;
   autoResizeSidebar: boolean;
+  autoCollapseSidebar: boolean;
   showTreeGuides: boolean;
   showRecentFiles: boolean;
   showOtherFiles: boolean;
   showOutline: boolean;
+  autoCollapseOutline: boolean;
   showEditorToolbar: boolean;
   showYamlInPreview: boolean;
   showSourceLineNumbers: boolean;

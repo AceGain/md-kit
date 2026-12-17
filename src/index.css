@@ -641,7 +641,11 @@ body,
 .mdkit-main-panel {
   flex: 1;
   min-width: 0;
-  --mdkit-outline-space: calc(var(--mdkit-outline-width, 0rem) * (1 - var(--mdkit-outline-collapse)));
+  --mdkit-outline-slide: calc(var(--mdkit-outline-width, 0rem) * (1 - var(--mdkit-outline-collapse)));
+  --mdkit-outline-space: min(
+    var(--mdkit-outline-slide),
+    max(0rem, var(--mdkit-panel-width, 0rem) - var(--mdkit-editor-reserve, 0rem))
+  );
 }
 
 .mdkit-main-body {
@@ -697,8 +701,14 @@ body,
 }
 
 .mdkit-main-panel[data-centered] .mdkit-document-stage {
+  --mdkit-outline-space: var(--mdkit-outline-slide);
   --mdkit-document-width: calc(var(--mdkit-canvas-width) + var(--mdkit-outline-space));
   --mdkit-page-margin: max(0%, (100% - var(--mdkit-document-width)) / 2);
+}
+
+/* Only a manually pinned outline may use more than the spare width. */
+.mdkit-main-panel[data-centered]:not([data-manual-outline]) .mdkit-document-stage {
+  --mdkit-outline-space: min(var(--mdkit-outline-slide), max(0%, 100% - var(--mdkit-canvas-width)));
 }
 
 .mdkit-main-panel[data-centered] :is(.mdkit-editor-scroll, .mdkit-source-single-stage .cm-scroller) {

@@ -72,7 +72,9 @@ import { EditorTabs } from './components/EditorTabs';
 import { EditorToolbar } from './components/EditorToolbar';
 import { DocumentChangeBanner } from './components/DocumentChangeBanner';
 import { watchDocuments } from './store/documentSync';
-import { canvasLayoutRem, outlineDockLayout } from './lib/outlineLayout';
+import {
+  canvasLayoutRem, FULL_MIN_REM, OUTLINE_MIN_REM, outlineDockLayout, sidebarFits, SPLIT_MIN_REM,
+} from './lib/outlineLayout';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
 import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
@@ -130,6 +132,28 @@ function useScrollCallback<Args extends unknown[], Result>(fn: (...args: Args) =
   return useCallback((...args: Args) => latest.current(...args), []);
 }
 
+// Delay automatic recovery during a resize only. A different layout or an
+// explicit request can open the panel immediately, even with a timer pending.
+function usePanelRecovery(fits: boolean, available: number, layout: string, dragging = false) {
+  const [blockedAt, setBlockedAt] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (available <= 0) return;
+    if (!fits) {
+      setBlockedAt(layout);
+      return;
+    }
+    if (blockedAt === null) return;
+    if (blockedAt !== layout) {
+      setBlockedAt(null);
+      return;
+    }
+    if (dragging) return;
+    const timer = window.setTimeout(() => setBlockedAt(null), 120);
+    return () => window.clearTimeout(timer);
+  }, [fits, available, layout, dragging, blockedAt]);
+  return { ready: fits && blockedAt !== layout, reveal: () => setBlockedAt(null) };
+}
+
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const showToast = useToast();
   const [scrollContainerEl, setScrollContainerEl] =
@@ -182,6 +206,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     startX: number;
     startWidth: number;
     contentWidth: number;
+    pinnedLimit: number;
   } | null>(null);
   const splitDragRef = useRef<{
     stageLeft: number;
@@ -203,9 +228,39 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const mainWidthRem = widths.main;
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const settings = useEditorStore((s) => s.settings);
-  const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
-  const outlineDock = outlineDockLayout(widths, isSidebarCollapsed, viewMode === 'split', settings.contentWidth);
+  const sidebarHidden = useEditorStore((s) => s.isSidebarCollapsed);
+  const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
+  const [keepSidebarOpen, setKeepSidebarOpen] = useState(false);
+  const pinnedOutline = activeView === 'editor' && activeTabId !== null
+    && !settings.autoCollapseOutline && settings.showOutline;
+  const expandedMain = widths.workspace - widths.sidebar;
+  const fitsSidebar = !settings.autoCollapseSidebar || !widths.workspace
+    || sidebarFits(widths.workspace, widths.sidebar, pinnedOutline);
+  const sidebarRecovery = usePanelRecovery(fitsSidebar, expandedMain,
+    `${settings.autoCollapseSidebar}:${pinnedOutline}`, isResizingSidebar);
+  // A deliberate expansion on a narrow window lasts until there is room again.
+  useLayoutEffect(() => {
+    if (sidebarRecovery.ready || sidebarHidden) setKeepSidebarOpen(false);
+  }, [sidebarRecovery.ready, sidebarHidden]);
+  const isSidebarCollapsed = sidebarHidden || (!keepSidebarOpen && !isResizingSidebar && !sidebarRecovery.ready);
+  const toggleSidebar = () => {
+    if (isSidebarCollapsed) {
+      setKeepSidebarOpen(!fitsSidebar);
+      sidebarRecovery.reveal();
+    }
+    setSidebarCollapsed(!isSidebarCollapsed);
+  };
+  const outlineLayout = outlineDockLayout(widths, isSidebarCollapsed, viewMode === 'split',
+    settings.contentWidth, settings.autoCollapseOutline);
+  const outlineRecovery = usePanelRecovery(outlineLayout.docked,
+    isSidebarCollapsed ? widths.workspace : expandedMain,
+    `${isSidebarCollapsed}:${viewMode}:${settings.contentWidth}:${settings.autoCollapseOutline}:${settings.showOutline}`,
+    isResizingSidebar);
+  const outlineDocked = outlineRecovery.ready;
   const floatingSidebar = useFloatingSidebar(isSidebarCollapsed, sidebarAsideRef, 'mdkit-sidebar-trigger');
+  const closeSidebarMenu = floatingSidebar.close;
+  const settingsSection = useEditorStore((s) => s.activeSettingsSection);
+  useEffect(() => { closeSidebarMenu(); }, [activeTabId, activeView, settingsSection, closeSidebarMenu]);
   const sidebarManualWidth = useEditorStore((s) => s.sidebarManualWidth);
   const splitRatio = useEditorStore((s) => s.splitRatio);
 
@@ -257,17 +312,21 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
   const inEditor = activeView === 'editor' && hasOpenDocument;
   const floatingOutline = useFloatingSidebar(
-    inEditor && !outlineDock.docked, outlineAsideRef, 'mdkit-outline-trigger',
-    'a[aria-current="location"]', { preventScroll: true },
+    inEditor && !outlineLayout.docked, outlineAsideRef, 'mdkit-outline-trigger',
+    { openOnHover: true, focusSelector: 'a[aria-current="location"]', focusOptions: { preventScroll: true } },
   );
   const closeFloatingOutline = floatingOutline.close;
-  const outlineOpen = inEditor && (outlineDock.docked ? settings.showOutline : floatingOutline.isOpen);
+  const outlineOpen = inEditor && (outlineDocked ? settings.showOutline : floatingOutline.isOpen);
 
   // Keep the heading list through its exit, then release it until the next open.
   const [outlinePresent, setOutlinePresent] = useState<'docked' | 'floating' | null>(null);
+  const lastOutlineWidth = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (outlineOpen && outlineDocked) lastOutlineWidth.current = outlineLayout.width;
+  }, [outlineOpen, outlineDocked, outlineLayout.width]);
   useLayoutEffect(() => {
     if (outlineOpen) {
-      setOutlinePresent(outlineDock.docked ? 'docked' : 'floating');
+      setOutlinePresent(outlineDocked ? 'docked' : 'floating');
       return;
     }
     if (!outlinePresent) return;
@@ -285,7 +344,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       exit.removeEventListener('finish', release);
       exit.removeEventListener('cancel', release);
     };
-  }, [outlineOpen, outlineDock.docked, outlinePresent]);
+  }, [outlineOpen, outlineDocked, outlinePresent]);
 
   useLayoutEffect(() => {
     const panel = mainPanelRef.current!;
@@ -322,9 +381,12 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     closeFloatingOutline();
   }, [activeTabId, viewMode, closeFloatingOutline]);
 
-  const outlineTrigger = !outlineDock.docked
+  const outlineTrigger = !outlineLayout.docked
     ? { ...floatingOutline.triggerProps, 'aria-controls': 'mdkit-floating-outline' }
-    : { 'aria-pressed': outlineOpen, onClick: () => updateSettings({ showOutline: !settings.showOutline }) };
+    : { 'aria-expanded': outlineOpen, onClick: () => {
+      outlineRecovery.reveal();
+      updateSettings({ showOutline: !outlineOpen });
+    } };
 
   // Restore workspace folders on startup and rescan when the file filter changes.
   useEffect(() => {
@@ -1234,6 +1296,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       startX: e.clientX,
       startWidth: asideEl.getBoundingClientRect().width,
       contentWidth,
+      pinnedLimit: pinnedOutline
+        ? contentWidth - MAIN_PANEL_MIN_WIDTH - e.currentTarget.getBoundingClientRect().width
+          - OUTLINE_MIN_REM * parseFloat(getComputedStyle(document.documentElement).fontSize)
+        : SIDEBAR_MAX_WIDTH,
     };
     setIsResizingSidebar(true);
   };
@@ -1241,7 +1307,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const handleSashPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     updateSashHighlight(e);
     if (!dragStartRef.current) return;
-    const { startX, startWidth, contentWidth } = dragStartRef.current;
+    const { startX, startWidth, contentWidth, pinnedLimit } = dragStartRef.current;
     const maxAllowed = settings.autoResizeSidebar
       ? Math.max(
           SIDEBAR_MIN_WIDTH,
@@ -1257,7 +1323,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         );
     const nextWidth = Math.max(
       SIDEBAR_MIN_WIDTH,
-      Math.min(maxAllowed, startWidth + (e.clientX - startX)),
+      Math.min(maxAllowed, pinnedLimit, startWidth + (e.clientX - startX)),
     );
     setSidebarManualWidth(nextWidth);
   };
@@ -1328,16 +1394,21 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const maxWidth = settings.autoResizeSidebar
     ? `min(${autoWidth ? SIDEBAR_AUTO_MAX_WIDTH : SIDEBAR_MAX_WIDTH}px, ${narrowYieldCeiling})`
     : `${SIDEBAR_MAX_WIDTH}px`;
-  const sidebarWidth = `clamp(${SIDEBAR_MIN_WIDTH}px, ${preferredWidth}, ${maxWidth})`;
+  // When both panels are pinned, cap only the rendered sidebar. Retain the
+  // preferred width so enlarging the window restores it automatically.
+  const sidebarLimit = pinnedOutline
+    ? `min(${maxWidth}, 100% - ${MAIN_PANEL_MIN_WIDTH}px - ${OUTLINE_MIN_REM}rem - var(--spacing-2))`
+    : maxWidth;
+  const sidebarWidth = `clamp(${SIDEBAR_MIN_WIDTH}px, ${preferredWidth}, ${sidebarLimit})`;
 
   const isFixedScrollStage =
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
   const canvas = inEditor && viewMode !== 'split'
     ? canvasLayoutRem(mainWidthRem, settings.contentWidth)
     : null;
-  const renderDock = outlineDock.docked || (!outlineOpen && outlinePresent === 'docked');
-  const dockedOutlineWidth = inEditor && renderDock && outlineDock.width !== null
-    ? `${outlineDock.width}rem` : undefined;
+  const dockWidth = outlineDocked ? outlineLayout.width
+    : !outlineOpen && outlinePresent === 'docked' ? lastOutlineWidth.current : null;
+  const dockedOutlineWidth = inEditor && dockWidth !== null ? `${dockWidth}rem` : undefined;
 
   const outline = (outlineOpen || outlinePresent) && activeTab ? (
     <OutlinePanel
@@ -1429,6 +1500,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
         <TitleBar
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
           outlineButton={settings.showEditorToolbar ? null : outlineButton}
           sidebarTrigger={floatingSidebar.triggerProps}
         />
@@ -1484,13 +1557,16 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
         <main ref={mainPanelRef} className="mdkit-surface-panel mdkit-main-panel"
           data-centered={canvas ? true : undefined}
-          data-outline-collapsed={!settings.showOutline || (mainWidthRem > 0 && !outlineDock.docked)}
+          data-manual-outline={!settings.autoCollapseOutline || undefined}
+          data-outline-collapsed={!settings.showOutline || (mainWidthRem > 0 && !outlineDocked)}
           style={{
             '--mdkit-panel-width': canvas ? undefined : `${mainWidthRem}rem`,
             '--mdkit-canvas-width': canvas ? `${canvas.width}rem` : undefined,
             '--mdkit-page-inset': canvas ? `${canvas.start}rem` : undefined,
             '--mdkit-end-inset': canvas ? `${canvas.end}rem` : undefined,
             '--mdkit-outline-width': dockedOutlineWidth,
+            '--mdkit-editor-reserve': !canvas && settings.autoCollapseOutline
+              ? `${viewMode === 'split' ? SPLIT_MIN_REM : FULL_MIN_REM}rem` : undefined,
           } as CSSProperties}>
           <VStack gap={0} className="mdkit-main-body">
             {activeView === 'settings' ? (

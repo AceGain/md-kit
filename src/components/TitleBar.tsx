@@ -71,11 +71,13 @@ const themeModes = {
 
 interface TitleBarProps {
   outlineButton: ReactNode;
+  isSidebarCollapsed: boolean;
+  onToggleSidebar: () => void;
   sidebarTrigger: FloatingTriggerProps;
 }
 
 export const TitleBar = memo(function TitleBar({
-  outlineButton, sidebarTrigger,
+  outlineButton, isSidebarCollapsed, onToggleSidebar, sidebarTrigger,
 }: TitleBarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
@@ -83,9 +85,7 @@ export const TitleBar = memo(function TitleBar({
   const settings = useEditorStore((s) => s.settings);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
   const inEditor = useEditorStore((s) => s.activeView === 'editor');
-  const isSidebarCollapsed = useEditorStore((s) => s.isSidebarCollapsed);
   const updateReady = useUpdateStore((s) => s.phase === 'ready');
-  const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed);
   const updateSettings = useEditorStore((s) => s.updateSettings);
 
   const inTauri = isTauriRuntime();
@@ -205,7 +205,7 @@ export const TitleBar = memo(function TitleBar({
             aria-expanded={!isSidebarCollapsed}
             aria-controls="mdkit-sidebar"
             icon={<SidebarToggleIcon isOpen={!isSidebarCollapsed} />}
-            onClick={() => setSidebarCollapsed(!isSidebarCollapsed)}
+            onClick={onToggleSidebar}
           />
           {isSidebarCollapsed && (
             <IconButton

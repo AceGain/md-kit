@@ -152,12 +152,24 @@ export function SettingsView() {
                         ? sidebarManualWidth === null
                           ? '根据窗口宽度自动伸缩左侧菜单栏，窄屏时自动让位以保障编辑区空间'
                           : `当前已手动设为 ${sidebarManualWidth}px（窄屏自动让位，双击分割条可恢复完全自动）`
-                        : `已固定为 ${sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH}px，窗口缩放时保持宽度不变`
+                        : `已设为 ${sidebarManualWidth ?? SIDEBAR_FIXED_DEFAULT_WIDTH}px，固定大纲时会为编辑区保留空间`
                     }
                     value={settings.autoResizeSidebar}
                     onChange={(val) =>
                       updateSettings({ autoResizeSidebar: val })
                     }
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="自动收起和展开左侧菜单栏"
+                    description="编辑空间不足时收起，空间恢复后展开。手动隐藏后保持隐藏。"
+                    value={settings.autoCollapseSidebar}
+                    onChange={(val) => updateSettings({ autoCollapseSidebar: val })}
                     labelPosition="start"
                     labelSpacing="spread"
                   />
@@ -179,9 +191,21 @@ export function SettingsView() {
                 <VStack style={rowPadding}>
                   <Switch
                     label="显示右侧大纲（TOC）"
-                    description="空间充足时常驻右侧，空间不足时可用视图切换旁的大纲按钮打开浮动大纲。"
+                    description="在编辑区右侧显示当前文档的标题列表。"
                     value={settings.showOutline}
                     onChange={(val) => updateSettings({ showOutline: val })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+
+                <VStack style={rowPadding}>
+                  <Switch
+                    label="自动收起和展开大纲"
+                    description="空间不足时改用浮动大纲，空间恢复后按显示偏好展开。关闭后由你手动控制。"
+                    value={settings.autoCollapseOutline}
+                    onChange={(val) => updateSettings({ autoCollapseOutline: val })}
                     labelPosition="start"
                     labelSpacing="spread"
                   />

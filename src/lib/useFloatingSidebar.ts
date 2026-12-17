@@ -10,8 +10,11 @@ export function useFloatingSidebar(
   enabled: boolean,
   aside: RefObject<HTMLElement | null>,
   triggerId: string,
-  focusSelector = 'button, a, input, [tabindex="0"]',
-  focusOptions?: FocusOptions,
+  { openOnHover = false, focusSelector = 'button, a, input, [tabindex="0"]', focusOptions }: {
+    openOnHover?: boolean;
+    focusSelector?: string;
+    focusOptions?: FocusOptions;
+  } = {},
 ) {
   const [mode, setMode] = useState<'hover' | 'click' | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -70,7 +73,7 @@ export function useFloatingSidebar(
       id: triggerId,
       'aria-expanded': isOpen,
       onPointerEnter: (event: ReactPointerEvent) => {
-        if (!enabled || event.pointerType !== 'mouse') return;
+        if (!enabled || !openOnHover || event.pointerType !== 'mouse') return;
         clearTimers();
         openTimer.current = setTimeout(() => setMode((current) => current ?? 'hover'), 180);
       },
