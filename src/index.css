@@ -150,8 +150,13 @@ body,
    Keep the editor, sidebar, menus and outline on their own opaque surfaces. */
 @media (forced-colors: none) {
   html[data-mdkit-mica],
-  html[data-mdkit-mica] :is(body, #root, .mdkit-shell) {
+  html[data-mdkit-mica] :is(body, #root) {
     background: transparent;
+  }
+
+  /* Lift dark Mica once, behind the chrome, without tinting the panels. */
+  html[data-mdkit-mica] .mdkit-shell {
+    background: light-dark(transparent, color-mix(in srgb, var(--color-on-dark) 5%, transparent));
   }
 }
 
