@@ -1445,14 +1445,54 @@ body,
   border-left-color: var(--color-text-primary);
 }
 
-.mdkit-milkdown-host .milkdown .ProseMirror h1,
-.mdkit-milkdown-host .milkdown .ProseMirror h2,
-.mdkit-milkdown-host .milkdown .ProseMirror h3,
-.mdkit-milkdown-host .milkdown .ProseMirror h4,
-.mdkit-milkdown-host .milkdown .ProseMirror h5,
-.mdkit-milkdown-host .milkdown .ProseMirror h6 {
-  scroll-margin-top: 24px;
+/* Scale document headings with the editor font, keeping diagram labels independent. */
+.mdkit-milkdown-host .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6):not(:where(.mdkit-mermaid-preview *)) {
+  font-weight: var(--font-weight-semibold);
+  padding-block: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-top: var(--spacing-6);
   border-radius: var(--radius-inner);
+
+  &:is(h1) {
+    font-size: 2em;
+    line-height: 1.3;
+    margin-block: var(--spacing-6) var(--spacing-3);
+  }
+
+  &:is(h2) {
+    font-size: 1.6em;
+    line-height: 1.35;
+    margin-block: var(--spacing-6) var(--spacing-2);
+  }
+
+  &:is(h3) {
+    font-size: calc(4em / 3);
+    line-height: 1.4;
+    margin-block: var(--spacing-5) var(--spacing-2);
+  }
+
+  &:is(h4) {
+    font-size: 1.2em;
+    line-height: 1.4;
+    margin-block: var(--spacing-4) var(--spacing-1-5);
+  }
+
+  &:is(h5) {
+    font-size: calc(16em / 15);
+    line-height: 1.5;
+    margin-block: var(--spacing-4) var(--spacing-1);
+  }
+
+  &:is(h6) {
+    font-size: 1em;
+    line-height: 1.5;
+    margin-block: var(--spacing-3) var(--spacing-1);
+  }
+
+  /* Ignore ProseMirror widgets when finding the first block below the properties. */
+  &:is(.ProseMirror > :nth-child(1 of :not(.ProseMirror-widget))) {
+    margin-block-start: var(--spacing-2);
+  }
 }
 
 /* Visual arrival pulse when jumping from Outline */
