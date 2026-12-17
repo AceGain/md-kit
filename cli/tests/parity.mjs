@@ -1,11 +1,38 @@
 // Run once during a migration with both real executables available.
 // node cli/tests/parity.mjs <old/mdkit.exe> <target/debug/mdkit-cli.exe>
 import assert from 'node:assert/strict';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+
+// Compare public metadata and both result representations using the original
+// TypeScript client. Neither server offers asynchronous task execution.
+async function mcpSnapshot(command, flags) {
+  const client = new Client({ name: 'mdkit-parity', version: '1' });
+  try {
+    await client.connect(new StdioClientTransport({
+      command, args: ['mcp', 'serve', '--root', root, ...flags],
+      env: { HOME: temp, USERPROFILE: temp, LC_ALL: 'en' },
+    }));
+    const { tools } = await client.listTools();
+    const result = await client.callTool({ name: 'mdkit_read', arguments: { path: 'a.md' } });
+    assert.ok(!result.isError && result.structuredContent);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    return {
+      tools: tools.map(({ execution, ...tool }) => {
+        if (execution !== undefined) assert.deepEqual(execution, { taskSupport: 'forbidden' });
+        return tool;
+      }),
+      read: result.structuredContent,
+    };
+  } finally {
+    await client.close();
+  }
+}
 
 const bins = process.argv.slice(2).map(file => resolve(file));
 assert.equal(bins.length, 2, 'Usage: node cli/tests/parity.mjs <old executable> <new executable>');
@@ -145,6 +172,13 @@ try {
   compare(workspace, ['workspace', 'tree']);
   compare(workspace, ['workspace', 'tree', '--all']);
   compare(workspace, ['search', 'Needle']);
+
+  for (const flags of [[], ['--allow-write'], ['--allow-app'], ['--allow-write', '--allow-app']]) {
+    const original = await mcpSnapshot(bins[0], flags);
+    const migrated = await mcpSnapshot(bins[1], flags);
+    assert.deepEqual(migrated, original);
+    console.log('MCP parity: ' + original.tools.length + ' tools and read response matched');
+  }
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
