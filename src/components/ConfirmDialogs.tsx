@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { formatList } from '../i18n/index.ts';
 import { isSameOrInsidePath } from '../lib/workspaceFiles';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -21,6 +23,7 @@ function normalizePath(p: string): string {
 }
 
 export function ConfirmDialogs() {
+  const { t } = useTranslation();
   const showToast = useToast();
   const [isSaving, setIsSaving] = useState(false);
   const [entryName, setEntryName] = useState('');
@@ -143,19 +146,19 @@ export function ConfirmDialogs() {
         const saved = await saveTabById(tab.id);
         if (!saved) {
           if (!isTauriRuntime()) showToast({
-            body: '浏览器预览模式无法写入磁盘，请通过桌面端保存或选择「不保存」关闭',
+            body: t($ => $.dialogs.desktopSave),
             uniqueID: 'save-browser-close',
           });
           return;
         }
-        if (unsaved.length === 1) showToast({ body: `已保存到 ${saved}`, uniqueID: 'save-and-close' });
+        if (unsaved.length === 1) showToast({ body: t($ => $.dialogs.savedTo, { saved }), uniqueID: 'save-and-close' });
       }
       // Recheck the entire selection after asynchronous saves and file pickers.
       useEditorStore.getState().requestCloseTabs(closingIds);
     } catch (err) {
       setExiting(false);
       showToast({
-        body: `保存失败：${err instanceof Error ? err.message : String(err)}`,
+        body: t($ => $.common.saveFailed, { error: err instanceof Error ? err.message : String(err) }),
         type: 'error',
       });
     } finally {
@@ -168,7 +171,7 @@ export function ConfirmDialogs() {
     const trimmed = entryName.trim();
     if (!trimmed) {
       setCreateError(
-        pendingCreateEntry.kind === 'file' ? '请输入文件名' : '请输入目录名',
+        pendingCreateEntry.kind === 'file' ? t($ => $.dialogs.enterFileName) : t($ => $.dialogs.enterFolderName),
       );
       return;
     }
@@ -185,8 +188,8 @@ export function ConfirmDialogs() {
       showToast({
         body:
           pendingCreateEntry.kind === 'file'
-            ? `已新建文件「${createdName}」`
-            : `已新建目录「${createdName}」`,
+            ? t($ => $.dialogs.createdFile, { createdName })
+            : t($ => $.dialogs.createdFolder, { createdName }),
         uniqueID: 'ws-created',
       });
     } catch (err) {
@@ -200,7 +203,7 @@ export function ConfirmDialogs() {
     if (!pendingRenameEntry || isRenaming) return;
     const trimmed = renameValue.trim();
     if (!trimmed) {
-      setRenameError('名称不能为空');
+      setRenameError(t($ => $.dialogs.emptyName));
       return;
     }
     setIsRenaming(true);
@@ -212,7 +215,7 @@ export function ConfirmDialogs() {
         trimmed,
       );
       showToast({
-        body: `已重命名为「${getFileNameFromPath(nextPath)}」`,
+        body: t($ => $.dialogs.renamed, { name: getFileNameFromPath(nextPath) }),
         uniqueID: 'ws-renamed',
       });
     } catch (err) {
@@ -233,12 +236,12 @@ export function ConfirmDialogs() {
         pendingDeleteEntry.isDir,
       );
       showToast({
-        body: `已删除「${targetName}」`,
+        body: t($ => $.dialogs.deleted, { targetName }),
         uniqueID: 'ws-deleted',
       });
     } catch (err) {
       showToast({
-        body: `删除失败：${err instanceof Error ? err.message : String(err)}`,
+        body: t($ => $.dialogs.deleteFailed, { error: err instanceof Error ? err.message : String(err) }),
         type: 'error',
       });
     } finally {
@@ -260,8 +263,8 @@ export function ConfirmDialogs() {
         <Layout
           header={
             <DialogHeader
-              title={exiting ? '退出前保存所有更改？' : closingIds.length > 1
-                ? `关闭 ${closingIds.length} 个标签页？` : '是否保存对文档的更改？'}
+              title={exiting ? t($ => $.dialogs.saveBeforeExit) : closingIds.length > 1
+                ? t($ => $.dialogs.closeTabs, { count: closingIds.length }) : t($ => $.dialogs.saveChanges)}
               onOpenChange={(open) => {
                 if (!open && !isSaving) {
                   cancel();
@@ -273,8 +276,8 @@ export function ConfirmDialogs() {
             <LayoutContent isScrollable>
               <Text type="body" style={{ overflowWrap: 'anywhere' }}>
                 {unsaved.length
-                  ? `文档「${names.join('」、「')}」有尚未保存的更改。如果直接关闭，这些更改将会丢失。`
-                  : '所有更改均已保存。'}
+                  ? t($ => $.dialogs.unsaved, { value: formatList(names) })
+                  : t($ => $.dialogs.saved)}
               </Text>
             </LayoutContent>
           }
@@ -282,7 +285,7 @@ export function ConfirmDialogs() {
             <LayoutFooter>
               <HStack gap={2} hAlign="between" vAlign="center">
                 <Button
-                  label={unsaved.length > 1 ? '全部不保存' : '不保存'}
+                  label={unsaved.length > 1 ? t($ => $.dialogs.discardAll) : t($ => $.dialogs.dontSave)}
                   variant="destructive"
                   isDisabled={isSaving || !unsaved.length}
                   onClick={() => {
@@ -296,14 +299,14 @@ export function ConfirmDialogs() {
                 />
                 <HStack gap={2} vAlign="center">
                   <Button
-                    label="取消"
+                    label={t($ => $.dialogs.cancel)}
                     variant="secondary"
                     isDisabled={isSaving}
                     onClick={cancel}
                   />
                   <Button
-                    label={exiting ? '全部保存并退出' : unsaved.length > 1
-                      ? '全部保存并关闭' : unsaved.length ? '保存并关闭' : '关闭'}
+                    label={exiting ? t($ => $.dialogs.saveAndExit) : unsaved.length > 1
+                      ? t($ => $.dialogs.saveAllAndClose) : unsaved.length ? t($ => $.dialogs.saveAndClose) : t($ => $.dialogs.close)}
                     variant="primary"
                     isLoading={isSaving}
                     onClick={() => void handleSaveAndClose()}
@@ -322,21 +325,21 @@ export function ConfirmDialogs() {
             cancelRemoveWorkspace();
           }
         }}
-        title="从工作空间移除目录？"
+        title={t($ => $.dialogs.removeFolder)}
         description={
           pendingWorkspace
-            ? `确定要将「${pendingWorkspace.name}」（${pendingWorkspace.path}）从工作空间移除吗？此操作仅从列表移除，不会删除本地文件。`
+            ? t($ => $.dialogs.removeConfirm, { name: pendingWorkspace.name, path: pendingWorkspace.path })
             : ''
         }
-        cancelLabel="取消"
-        actionLabel="移除"
+        cancelLabel={t($ => $.dialogs.cancel)}
+        actionLabel={t($ => $.dialogs.remove)}
         actionVariant="destructive"
         onAction={() => {
           if (!pendingWorkspace) return;
           const removedName = pendingWorkspace.name;
           removeWorkspaceFolder(pendingWorkspace.path);
           showToast({
-            body: `已从工作空间移除「${removedName}」`,
+            body: t($ => $.dialogs.removed, { removedName }),
             uniqueID: 'ws-removed',
           });
         }}
@@ -356,12 +359,12 @@ export function ConfirmDialogs() {
             <DialogHeader
               title={
                 pendingCreateEntry?.kind === 'file'
-                  ? '新建 Markdown 文件'
-                  : '新建目录'
+                  ? t($ => $.dialogs.newMarkdown)
+                  : t($ => $.dialogs.newDirectory)
               }
               subtitle={
                 pendingCreateEntry
-                  ? `位置：${pendingCreateEntry.parentName}`
+                  ? t($ => $.dialogs.location, { parentName: pendingCreateEntry.parentName })
                   : undefined
               }
               onOpenChange={(open) => {
@@ -376,12 +379,12 @@ export function ConfirmDialogs() {
               <VStack gap={2}>
                 <TextInput
                   label={
-                    pendingCreateEntry?.kind === 'file' ? '文件名称' : '目录名称'
+                    pendingCreateEntry?.kind === 'file' ? t($ => $.dialogs.fileName) : t($ => $.dialogs.folderName)
                   }
                   placeholder={
                     pendingCreateEntry?.kind === 'file'
-                      ? '例如：notes.md（未填写后缀将自动补全 .md）'
-                      : '例如：docs'
+                      ? t($ => $.dialogs.fileExample)
+                      : t($ => $.dialogs.folderExample)
                   }
                   value={entryName}
                   onChange={(val) => {
@@ -404,13 +407,13 @@ export function ConfirmDialogs() {
             <LayoutFooter>
               <HStack gap={2} hAlign="end" vAlign="center">
                 <Button
-                  label="取消"
+                  label={t($ => $.dialogs.cancel)}
                   variant="secondary"
                   isDisabled={isCreating}
                   onClick={cancelCreateEntry}
                 />
                 <Button
-                  label="创建"
+                  label={t($ => $.dialogs.create)}
                   variant="primary"
                   isLoading={isCreating}
                   onClick={() => void handleCreateEntry()}
@@ -433,7 +436,7 @@ export function ConfirmDialogs() {
         <Layout
           header={
             <DialogHeader
-              title={pendingRenameEntry?.isDir ? '重命名目录' : '重命名文件'}
+              title={pendingRenameEntry?.isDir ? t($ => $.dialogs.renameFolder) : t($ => $.dialogs.renameFile)}
               onOpenChange={(open) => {
                 if (!open && !isRenaming) {
                   cancelRenameEntry();
@@ -445,7 +448,7 @@ export function ConfirmDialogs() {
             <LayoutContent>
               <VStack gap={2}>
                 <TextInput
-                  label="新名称"
+                  label={t($ => $.dialogs.newName)}
                   value={renameValue}
                   onChange={(val) => {
                     setRenameValue(val);
@@ -467,13 +470,13 @@ export function ConfirmDialogs() {
             <LayoutFooter>
               <HStack gap={2} hAlign="end" vAlign="center">
                 <Button
-                  label="取消"
+                  label={t($ => $.dialogs.cancel)}
                   variant="secondary"
                   isDisabled={isRenaming}
                   onClick={cancelRenameEntry}
                 />
                 <Button
-                  label="确定"
+                  label={t($ => $.dialogs.ok)}
                   variant="primary"
                   isLoading={isRenaming}
                   onClick={() => void handleRenameEntry()}
@@ -491,16 +494,16 @@ export function ConfirmDialogs() {
             cancelDeleteEntry();
           }
         }}
-        title={unsavedNames.length ? '有未保存的文档' : pendingDeleteEntry?.isDir ? '删除目录？' : '删除文件？'}
+        title={unsavedNames.length ? t($ => $.dialogs.unsavedDocuments) : pendingDeleteEntry?.isDir ? t($ => $.dialogs.deleteDirectory) : t($ => $.dialogs.deleteFile)}
         description={
           unsavedNames.length
-            ? `请先保存或关闭「${unsavedNames.join('」、「')}」后再删除。文件和当前修改均已保留。`
+            ? t($ => $.dialogs.saveFirst, { value: formatList(unsavedNames) })
             : pendingDeleteEntry
-            ? `确定要永久删除「${pendingDeleteEntry.name}」（${pendingDeleteEntry.path}）吗？${pendingDeleteEntry.isDir ? '目录下的所有文件和子目录都会被删除，包括文件树中未显示的内容。' : ''}此操作无法撤销。`
+            ? t($ => $.dialogs.deleteConfirm, { name: pendingDeleteEntry.name, path: pendingDeleteEntry.path, value: pendingDeleteEntry.isDir ? t($ => $.dialogs.deleteRecursive) : '' })
             : ''
         }
-        cancelLabel="取消"
-        actionLabel={unsavedNames.length ? '返回编辑' : '删除'}
+        cancelLabel={t($ => $.dialogs.cancel)}
+        actionLabel={unsavedNames.length ? t($ => $.dialogs.backToEditing) : t($ => $.dialogs.delete)}
         actionVariant={unsavedNames.length ? undefined : 'destructive'}
         isActionLoading={isDeleting}
         onAction={unsavedNames.length ? cancelDeleteEntry : () => void handleDeleteEntry()}

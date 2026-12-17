@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Button } from '@astryxdesign/core/Button';
@@ -63,12 +64,6 @@ function SidebarToggleIcon({ isOpen }: { isOpen: boolean }) {
   );
 }
 
-const themeModes = {
-  system: { icon: ComputerDesktopIcon, label: '跟随系统', next: 'light' },
-  light: { icon: SunIcon, label: '浅色', next: 'dark' },
-  dark: { icon: MoonIcon, label: '深色', next: 'system' },
-} as const;
-
 interface TitleBarProps {
   outlineButton: ReactNode;
   isSidebarCollapsed: boolean;
@@ -79,6 +74,13 @@ interface TitleBarProps {
 export const TitleBar = memo(function TitleBar({
   outlineButton, isSidebarCollapsed, onToggleSidebar, sidebarTrigger,
 }: TitleBarProps) {
+  const { t } = useTranslation();
+  const themeModes = {
+    system: { icon: ComputerDesktopIcon, label: t($ => $.settings.system), next: 'light' },
+    light: { icon: SunIcon, label: t($ => $.common.light), next: 'dark' },
+    dark: { icon: MoonIcon, label: t($ => $.common.dark), next: 'system' },
+  } as const;
+
   const [isMaximized, setIsMaximized] = useState(false);
   const [isWindowFocused, setIsWindowFocused] = useState(true);
 
@@ -92,11 +94,13 @@ export const TitleBar = memo(function TitleBar({
   const { integratedTitleBar } = settings;
   const hasTitleTabs = inEditor && integratedTitleBar;
   const shortcut = settings.shortcuts.palette;
+  const searchLabel = t($ => $.common.commandSearch);
   const [searchFit, setSearchFit] = useState<{
     shortcut: string;
+    label: string;
     layout: ReturnType<typeof fitTitleSearch>;
   } | null>(null);
-  const searchLayout = searchFit?.shortcut === shortcut ? searchFit.layout : undefined;
+  const searchLayout = searchFit?.shortcut === shortcut && searchFit.label === searchLabel ? searchFit.layout : undefined;
   const startRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
   const shortcutRef = useRef<HTMLSpanElement>(null);
@@ -122,13 +126,14 @@ export const TitleBar = memo(function TitleBar({
       const left = search.getBoundingClientRect().left - parseFloat(searchStyle.marginInlineStart);
       const available = sidebar.getBoundingClientRect().width - (left - start.getBoundingClientRect().left);
       const layout = fitTitleSearch(Math.min(available, parseFloat(searchStyle.maxWidth)), labelWidth, shortcutWidth);
-      setSearchFit(prev => prev?.shortcut === shortcut && prev.layout === layout ? prev : { shortcut, layout });
+      setSearchFit(prev => prev?.shortcut === shortcut && prev.label === searchLabel && prev.layout === layout
+        ? prev : { shortcut, label: searchLabel, layout });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(sidebar);
     return () => observer.disconnect();
-  }, [isSidebarCollapsed, shortcut]);
+  }, [isSidebarCollapsed, shortcut, searchLabel]);
 
   useLayoutEffect(() => {
     if (isSidebarCollapsed || !searchLayout) return;
@@ -139,14 +144,14 @@ export const TitleBar = memo(function TitleBar({
     if (!search || !content || !icon) return;
     const offset = (content.getBoundingClientRect().width - icon.getBoundingClientRect().width) / 2;
     search.style.setProperty('--mdkit-search-offset', `${offset}px`);
-  }, [isSidebarCollapsed, searchLayout, shortcut]);
+  }, [isSidebarCollapsed, searchLayout, shortcut, searchLabel]);
 
   const theme = themeModes[settings.colorMode] ?? themeModes.system;
   const nextTheme = themeModes[theme.next].label;
   const themeButton = (
     <IconButton
-      label={`主题模式：${theme.label}，点击切换${nextTheme}`}
-      tooltip={`主题：${theme.label}（点击切换${nextTheme}）`}
+      label={t($ => $.common.themeMode, { label: theme.label, nextTheme })}
+      tooltip={t($ => $.common.theme, { label: theme.label, nextTheme })}
       variant="ghost"
       size="sm"
       icon={<Icon icon={theme.icon} size="sm" />}
@@ -180,7 +185,7 @@ export const TitleBar = memo(function TitleBar({
   return (
     <HStack
       role="group"
-      aria-label="MD Kit 顶部标题栏"
+      aria-label={t($ => $.common.titleBar)}
       gap={2}
       paddingInline={2}
       vAlign="center"
@@ -200,8 +205,8 @@ export const TitleBar = memo(function TitleBar({
             id="mdkit-sidebar-toggle"
             size="sm"
             variant="ghost"
-            label={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
-            tooltip={isSidebarCollapsed ? '显示左侧菜单栏' : '隐藏左侧菜单栏'}
+            label={isSidebarCollapsed ? t($ => $.common.showSidebar) : t($ => $.common.hideSidebar)}
+            tooltip={isSidebarCollapsed ? t($ => $.common.showSidebar) : t($ => $.common.hideSidebar)}
             aria-expanded={!isSidebarCollapsed}
             aria-controls="mdkit-sidebar"
             icon={<SidebarToggleIcon isOpen={!isSidebarCollapsed} />}
@@ -212,8 +217,8 @@ export const TitleBar = memo(function TitleBar({
               {...sidebarTrigger}
               size="sm"
               variant="ghost"
-              label={updateReady ? '打开侧栏菜单，更新已就绪' : '打开侧栏菜单'}
-              tooltip={updateReady ? '更新已就绪' : '打开侧栏菜单'}
+              label={updateReady ? t($ => $.common.sidebarUpdate) : t($ => $.common.openSidebar)}
+              tooltip={updateReady ? t($ => $.common.updateReady) : t($ => $.common.openSidebar)}
               aria-controls="mdkit-sidebar"
               icon={updateReady ? (
                 <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true">
@@ -225,19 +230,19 @@ export const TitleBar = memo(function TitleBar({
           )}
           <Button
             ref={searchRef}
-            label="命令 / 搜索"
+            label={searchLabel}
             isIconOnly={isSidebarCollapsed}
             className={isSidebarCollapsed ? 'mdkit-titlebar-search-icon' : 'mdkit-titlebar-search'}
             style={!isSidebarCollapsed && !searchLayout ? { flex: 'none', minWidth: 'max-content' } : undefined}
             endContent={!isSidebarCollapsed && (!searchLayout || searchLayout === 'full') && shortcut
               ? <Kbd ref={shortcutRef} keys={shortcut} /> : undefined}
-            tooltip={withShortcut('命令 / 搜索', shortcut)}
+            tooltip={withShortcut(searchLabel, shortcut)}
             variant="ghost"
             size="sm"
             icon={<Icon icon={MagnifyingGlassIcon} size="sm" />}
             onClick={() => setCommandPaletteOpen(true)}
           >
-            {searchLayout === 'short' ? '搜索' : undefined}
+            {searchLayout === 'short' ? t($ => $.common.search) : undefined}
           </Button>
         </HStack>
       </HStack>
@@ -249,16 +254,16 @@ export const TitleBar = memo(function TitleBar({
           <>
             <Divider orientation="vertical" />
             <IconButton
-              label="最小化"
-              tooltip="最小化"
+              label={t($ => $.common.minimize)}
+              tooltip={t($ => $.common.minimize)}
               variant="ghost"
               size="sm"
               icon={<Icon icon={MinusIcon} size="sm" />}
               onClick={() => void windowMinimize()}
             />
             <IconButton
-              label={isMaximized ? '还原窗口' : '最大化'}
-              tooltip={isMaximized ? '还原' : '最大化'}
+              label={isMaximized ? t($ => $.common.restoreWindow) : t($ => $.common.maximize)}
+              tooltip={isMaximized ? t($ => $.common.restore) : t($ => $.common.maximize)}
               variant="ghost"
               size="sm"
               icon={
@@ -273,8 +278,8 @@ export const TitleBar = memo(function TitleBar({
             />
             <IconButton
               className="mdkit-window-close"
-              label="关闭窗口"
-              tooltip="关闭"
+              label={t($ => $.common.closeWindow)}
+              tooltip={t($ => $.dialogs.close)}
               variant="ghost"
               size="sm"
               icon={<Icon icon={XMarkIcon} size="sm" />}

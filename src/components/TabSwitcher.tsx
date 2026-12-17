@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -17,6 +18,7 @@ interface TabSwitcherProps {
 }
 
 export function TabSwitcher({ tabs, hidden, activeId, onSelect }: TabSwitcherProps) {
+  const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -49,16 +51,16 @@ export function TabSwitcher({ tabs, hidden, activeId, onSelect }: TabSwitcherPro
       menuWidth="20rem"
       menuMaxHeight={window.innerHeight * 0.7}
       renderTrigger={props => (
-        <IconButton {...props} label="所有标签页" tooltip={`所有标签页（已收起 ${hidden.size} 个）`}
+        <IconButton {...props} label={t($ => $.editor.allTabs)} tooltip={t($ => $.editor.hiddenTabs, { size: hidden.size })}
           variant="ghost" size="sm" icon={<Icon icon={ChevronDownIcon} size="xsm" />} />
       )}
       header={
         <VStack padding={2}>
           <TextInput
             ref={input}
-            label="搜索已打开的文档"
+            label={t($ => $.editor.searchTabs)}
             isLabelHidden
-            placeholder="搜索文件名或路径…"
+            placeholder={t($ => $.editor.tabPlaceholder)}
             startIcon={MagnifyingGlassIcon}
             size="sm"
             hasClear
@@ -81,7 +83,7 @@ export function TabSwitcher({ tabs, hidden, activeId, onSelect }: TabSwitcherPro
         </VStack>
       }>
       {matches.map((group, index) => group.length > 0 && (
-        <DropdownMenuGroup key={index} title={index === 0 ? '已收起' : '当前显示'}>
+        <DropdownMenuGroup key={index} title={index === 0 ? t($ => $.editor.collapsed) : t($ => $.editor.visible)}>
           {group.map(tab => (
             <DropdownMenuItem
               key={tab.id}
@@ -95,13 +97,13 @@ export function TabSwitcher({ tabs, hidden, activeId, onSelect }: TabSwitcherPro
                 <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip="below"
                   className="mdkit-folded-tab-title">{tab.directory}</Text>
               )}
-              endContent={tab.dirty && <StatusDot variant="accent" label="未保存" />}
+              endContent={tab.dirty && <StatusDot variant="accent" label={t($ => $.editor.unsaved)} />}
               onClick={() => choose(tab.id)}
             />
           ))}
         </DropdownMenuGroup>
       ))}
-      {!first && <DropdownMenuItem label="没有匹配的文档" isDisabled />}
+      {!first && <DropdownMenuItem label={t($ => $.editor.noTabs)} isDisabled />}
     </DropdownMenu>
   );
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState, type KeyboardEvent } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
@@ -17,6 +18,7 @@ import {
 import { useEditorStore } from '../store/useEditorStore';
 
 export function ShortcutSettings() {
+  const { t } = useTranslation();
   const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const updateSettings = useEditorStore((s) => s.updateSettings);
   const [editing, setEditing] = useState<ShortcutId | null>(null);
@@ -24,7 +26,7 @@ export function ShortcutSettings() {
   const [resetOpen, setResetOpen] = useState(false);
   const customized = SHORTCUT_IDS.some((id) => shortcuts[id] !== DEFAULT_SHORTCUTS[id]);
   const error = draft === null
-    ? '请按 Ctrl、Alt、Cmd 组合键或 F1–F12。'
+    ? t($ => $.settings.shortcutHint)
     : editing && shortcutError(shortcuts, editing, draft);
   const canSave = editing && draft !== null && !error && draft !== shortcuts[editing];
 
@@ -54,9 +56,9 @@ export function ShortcutSettings() {
   return (
     <VStack gap={4}>
       <HStack hAlign="between" vAlign="center" gap={2}>
-        <Heading level={2}>快捷键</Heading>
+        <Heading level={2}>{t($ => $.settings.shortcuts)}</Heading>
         <Button
-          label="恢复全部默认快捷键"
+          label={t($ => $.settings.resetShortcuts)}
           variant="secondary"
           size="sm"
           isDisabled={!customized}
@@ -69,10 +71,10 @@ export function ShortcutSettings() {
             <HStack hAlign="between" vAlign="center" gap={2} paddingBlock={2}>
               <Text type="body">{SHORTCUT_LABELS[id]}</Text>
               <HStack vAlign="center" gap={2}>
-                {shortcuts[id] ? <Kbd keys={shortcuts[id]} /> : <Text color="secondary">未绑定</Text>}
+                {shortcuts[id] ? <Kbd keys={shortcuts[id]} /> : <Text color="secondary">{t($ => $.settings.unbound)}</Text>}
                 <IconButton
-                  label={`修改「${SHORTCUT_LABELS[id]}」快捷键`}
-                  tooltip="修改快捷键"
+                  label={t($ => $.settings.changeShortcut, { command: SHORTCUT_LABELS[id] })}
+                  tooltip={t($ => $.settings.editShortcut)}
                   size="sm"
                   variant="ghost"
                   icon={<Icon icon={PencilIcon} size="sm" />}
@@ -92,33 +94,33 @@ export function ShortcutSettings() {
         onOpenChange={(open) => { if (!open) setEditing(null); }}
         onKeyDownCapture={record}>
         <DialogHeader
-          title={editing ? `修改「${SHORTCUT_LABELS[editing]}」快捷键` : '修改快捷键'}
+          title={editing ? t($ => $.settings.changeShortcut, { command: SHORTCUT_LABELS[editing] }) : t($ => $.settings.editShortcut)}
           onOpenChange={(open) => { if (!open) setEditing(null); }}
         />
         <VStack gap={4} padding={4}>
           <VStack gap={3} paddingBlock={2}>
             <HStack hAlign="center" vAlign="center" aria-live="polite">
-              {draft ? <Kbd keys={draft} /> : <Text type="supporting">{draft === null ? '等待按键' : '未绑定'}</Text>}
+              {draft ? <Kbd keys={draft} /> : <Text type="supporting">{draft === null ? t($ => $.settings.waiting) : t($ => $.settings.unbound)}</Text>}
             </HStack>
             <HStack hAlign="center" vAlign="center" gap={1.5} role={error ? 'alert' : undefined}>
               {error && (
                 <Icon icon={ExclamationCircleIcon} color="error" size="sm" aria-hidden />
               )}
               <Text type="supporting" color={error ? 'primary' : 'secondary'}>
-                {error || '按下新的组合键，按 Esc 取消。'}
+                {error || t($ => $.settings.record)}
               </Text>
             </HStack>
           </VStack>
           <HStack hAlign="between" gap={2}>
             <HStack gap={1}>
-              <Button label="清除" size="sm" variant="ghost" isDisabled={draft === ''} onClick={() => setDraft('')} />
-              <Button label="恢复默认" size="sm" variant="ghost"
+              <Button label={t($ => $.settings.clear)} size="sm" variant="ghost" isDisabled={draft === ''} onClick={() => setDraft('')} />
+              <Button label={t($ => $.settings.reset)} size="sm" variant="ghost"
                 isDisabled={!editing || draft === DEFAULT_SHORTCUTS[editing]}
                 onClick={() => editing && setDraft(DEFAULT_SHORTCUTS[editing])} />
             </HStack>
             <HStack gap={2}>
-              <Button label="取消" size="sm" onClick={() => setEditing(null)} />
-              <Button label="保存" size="sm" variant="primary" isDisabled={!canSave} onClick={save} />
+              <Button label={t($ => $.dialogs.cancel)} size="sm" onClick={() => setEditing(null)} />
+              <Button label={t($ => $.editor.save)} size="sm" variant="primary" isDisabled={!canSave} onClick={save} />
             </HStack>
           </HStack>
         </VStack>
@@ -126,10 +128,10 @@ export function ShortcutSettings() {
       <AlertDialog
         isOpen={resetOpen}
         onOpenChange={setResetOpen}
-        title="恢复全部默认快捷键？"
-        description="所有自定义快捷键会恢复为默认组合，其他设置保持不变。"
-        cancelLabel="取消"
-        actionLabel="恢复默认"
+        title={t($ => $.settings.resetConfirm)}
+        description={t($ => $.settings.resetWarning)}
+        cancelLabel={t($ => $.dialogs.cancel)}
+        actionLabel={t($ => $.settings.reset)}
         actionVariant="primary"
         onAction={() => {
           updateSettings({ shortcuts: DEFAULT_SHORTCUTS });

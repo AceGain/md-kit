@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
 import { HStack, StackItem } from '@astryxdesign/core/Stack';
@@ -29,6 +30,7 @@ import { RowContextMenu } from './RowContextMenu';
 import { TabSwitcher } from './TabSwitcher';
 
 export const EditorTabs = memo(function EditorTabs() {
+  const { t } = useTranslation();
   const tabs = useEditorStore(selectTabLabels);
   const showToast = useToast();
   const shortcuts = useEditorStore((s) => s.settings.shortcuts);
@@ -48,9 +50,9 @@ export const EditorTabs = memo(function EditorTabs() {
     const save = async (saveAs: boolean) => {
       try {
         const saved = await useEditorStore.getState().saveTabById(id, saveAs);
-        if (saved) showToast({ body: `已保存到 ${saved}`, uniqueID: 'save-tab' });
+        if (saved) showToast({ body: t($ => $.dialogs.savedTo, { saved }), uniqueID: 'save-tab' });
       } catch (err) {
-        showToast({ body: `保存失败：${String(err)}`, type: 'error' });
+        showToast({ body: t($ => $.common.saveFailed, { error: String(err) }), type: 'error' });
       }
     };
     const close = (targets: typeof tabs) => ({
@@ -58,21 +60,21 @@ export const EditorTabs = memo(function EditorTabs() {
       onClick: () => useEditorStore.getState().requestCloseTabs(targets.map(t => t.id)),
     });
     const items: ContextMenuOption[] = [
-      { label: '关闭标签页', icon: XMarkIcon, onClick: () => requestCloseTab(id) },
-      { label: '关闭其他标签页', icon: Square2StackIcon, ...close(tabs.filter(t => t.id !== id)) },
-      { label: '关闭左侧标签页', icon: ArrowLeftIcon, ...close(tabs.slice(0, index)) },
-      { label: '关闭右侧标签页', icon: ArrowRightIcon, ...close(tabs.slice(index + 1)) },
-      { label: '关闭所有标签页', icon: XCircleIcon, ...close(tabs) },
+      { label: t($ => $.editor.closeTab), icon: XMarkIcon, onClick: () => requestCloseTab(id) },
+      { label: t($ => $.editor.closeOthers), icon: Square2StackIcon, ...close(tabs.filter(t => t.id !== id)) },
+      { label: t($ => $.editor.closeLeft), icon: ArrowLeftIcon, ...close(tabs.slice(0, index)) },
+      { label: t($ => $.editor.closeRight), icon: ArrowRightIcon, ...close(tabs.slice(index + 1)) },
+      { label: t($ => $.editor.closeAll), icon: XCircleIcon, ...close(tabs) },
       { type: 'divider' },
-      { label: '保存', icon: ArrowDownTrayIcon, onClick: () => void save(false) },
-      { label: '另存为…', icon: DocumentArrowDownIcon, onClick: () => void save(true) },
+      { label: t($ => $.editor.save), icon: ArrowDownTrayIcon, onClick: () => void save(false) },
+      { label: t($ => $.editor.saveAs), icon: DocumentArrowDownIcon, onClick: () => void save(true) },
     ];
     const path = tab.filePath;
     if (path) {
       const root = workspaceForFile(useEditorStore.getState().workspaces, path)?.path ?? null;
       items.push(
         {
-          label: '重命名', icon: PencilIcon,
+          label: t($ => $.editor.rename), icon: PencilIcon,
           onClick: () => useEditorStore.getState().requestRenameEntry({
             name: tab.title, path, isDir: false, workspaceRoot: root,
           }),
@@ -123,7 +125,7 @@ export const EditorTabs = memo(function EditorTabs() {
         <RowContextMenu scope="tabs" itemsFor={tabMenu}>
           <TabList
             className="mdkit-editor-tabs"
-            aria-label="已打开的 Markdown 文档标签"
+            aria-label={t($ => $.editor.openTabs)}
             value={activeTabId ?? tabs[0].id}
             onChange={selectTab}
             size="sm"
@@ -152,12 +154,12 @@ export const EditorTabs = memo(function EditorTabs() {
                       <Text type="inherit" color="inherit" maxLines={1} hasTruncateTooltip="below"
                         style={{ maxWidth: layout.titleLimit ?? '13rem' }}
                         className="mdkit-tab-title">{label}</Text>
-                      {isDirty && <StatusDot variant="accent" label="未保存" />}
-                      <Tooltip content={withShortcut('关闭标签页', shortcuts.close)} placement="below">
+                      {isDirty && <StatusDot variant="accent" label={t($ => $.editor.unsaved)} />}
+                      <Tooltip content={withShortcut(t($ => $.editor.closeTab), shortcuts.close)} placement="below">
                         <StackItem
                           role="button"
                           tabIndex={0}
-                          aria-label={`关闭 ${label}`}
+                          aria-label={t($ => $.editor.closeNamed, { label })}
                           className="mdkit-tab-close"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -186,8 +188,8 @@ export const EditorTabs = memo(function EditorTabs() {
       )}
       <IconButton
         ref={addRef}
-        label="新建标签页"
-        tooltip={withShortcut('新建文档', shortcuts.new)}
+        label={t($ => $.editor.newTab)}
+        tooltip={withShortcut(t($ => $.common.newDocument), shortcuts.new)}
         variant="ghost"
         size="sm"
         icon={<Icon icon={PlusIcon} size="xsm" />}

@@ -82,6 +82,7 @@ export interface MarkdownExtensions {
 }
 
 export interface AppSettings {
+  language: import('../i18n/languages').Language;
   shortcuts: Shortcuts;
   markdown: MarkdownExtensions;
   colorMode: ColorMode;

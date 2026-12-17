@@ -1,3 +1,7 @@
+import { languages } from '../i18n/languages';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { formatList } from '../i18n/index.ts';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Kbd } from '@astryxdesign/core/Kbd';
@@ -31,6 +35,7 @@ interface SearchDialogProps {
 export const SearchDialog = memo(function SearchDialog({
   isDark, onProperties, outlineOpen, onToggleOutline,
 }: SearchDialogProps) {
+  const { t, i18n } = useTranslation();
   const showToast = useToast();
 
   const isSearchOpen = useEditorStore((s) => s.isSearchOpen);
@@ -72,71 +77,85 @@ export const SearchDialog = memo(function SearchDialog({
 
   const commandItems = useMemo(() => {
     const { shortcuts } = settings;
-    const baseCommands = [
-      { id: 'cmd:new', label: withShortcut('新建 Markdown 文档', shortcuts.new), auxiliaryData: { group: '命令' } },
-      { id: 'cmd:open-file', label: withShortcut('打开本地文件…', shortcuts.openFile), auxiliaryData: { group: '命令' } },
-      { id: 'cmd:open-folder', label: withShortcut('打开工作区文件夹…', shortcuts.openFolder), auxiliaryData: { group: '命令' } },
-      { id: 'cmd:save', label: withShortcut('保存当前文档', shortcuts.save), auxiliaryData: { group: '命令' } },
-      { id: 'cmd:save-as', label: withShortcut('另存为…', shortcuts.saveAs), auxiliaryData: { group: '命令' } },
+    const commands = (t: TFunction) => [
+      { id: 'cmd:new', label: withShortcut(t($ => $.commands.new), shortcuts.new), auxiliaryData: { group: t($ => $.commands.group) } },
+      { id: 'cmd:open-file', label: withShortcut(t($ => $.commands.openFile), shortcuts.openFile), auxiliaryData: { group: t($ => $.commands.group) } },
+      { id: 'cmd:open-folder', label: withShortcut(t($ => $.commands.openFolder), shortcuts.openFolder), auxiliaryData: { group: t($ => $.commands.group) } },
+      { id: 'cmd:save', label: withShortcut(t($ => $.commands.save), shortcuts.save), auxiliaryData: { group: t($ => $.commands.group) } },
+      { id: 'cmd:save-as', label: withShortcut(t($ => $.editor.saveAs), shortcuts.saveAs), auxiliaryData: { group: t($ => $.commands.group) } },
       {
         id: 'cmd:mode-wysiwyg',
-        label: '切换为所见即所得预览模式',
-        auxiliaryData: { group: '视图' },
+        label: t($ => $.commands.preview),
+        auxiliaryData: { group: t($ => $.commands.view) },
       },
       {
         id: 'cmd:mode-split',
-        label: '切换为分屏同时预览模式',
-        auxiliaryData: { group: '视图' },
+        label: t($ => $.commands.split),
+        auxiliaryData: { group: t($ => $.commands.view) },
       },
       {
         id: 'cmd:mode-source',
-        label: '切换为纯源码模式',
-        auxiliaryData: { group: '视图' },
+        label: t($ => $.commands.source),
+        auxiliaryData: { group: t($ => $.commands.view) },
       },
       ...(inEditor ? [{
         id: 'cmd:toggle-outline',
-        label: outlineOpen ? '隐藏右侧大纲' : '显示右侧大纲',
-        auxiliaryData: { group: '视图' },
+        label: outlineOpen ? t($ => $.common.hideOutline) : t($ => $.common.showOutline),
+        auxiliaryData: { group: t($ => $.commands.view) },
       }] : []),
       ...(settings.markdown.frontmatter && inEditor ? [{
         id: 'cmd:properties',
-        label: withShortcut('文档属性（YAML Frontmatter）', shortcuts.properties),
-        auxiliaryData: { group: '视图' },
+        label: withShortcut(t($ => $.editor.properties), shortcuts.properties),
+        auxiliaryData: { group: t($ => $.commands.view) },
       }] : []),
       {
         id: 'cmd:toggle-line-numbers',
-        label: settings.showSourceLineNumbers ? '隐藏源码行号' : '显示源码行号',
-        auxiliaryData: { group: '视图' },
+        label: settings.showSourceLineNumbers ? t($ => $.commands.hideLines) : t($ => $.commands.showLines),
+        auxiliaryData: { group: t($ => $.commands.view) },
       },
       {
         id: 'cmd:toggle-split-sync',
-        label: settings.splitScrollSync ? '关闭分屏同步滚动' : '开启分屏同步滚动',
-        auxiliaryData: { group: '视图' },
+        label: settings.splitScrollSync ? t($ => $.commands.disableSync) : t($ => $.commands.enableSync),
+        auxiliaryData: { group: t($ => $.commands.view) },
       },
       {
         id: 'cmd:toggle-theme',
-        label: isDark ? '切换为浅色主题' : '切换为深色主题',
-        auxiliaryData: { group: '视图' },
+        label: isDark ? t($ => $.commands.light) : t($ => $.commands.dark),
+        auxiliaryData: { group: t($ => $.commands.view) },
       },
-      { id: 'cmd:settings', label: withShortcut('打开偏好设置', shortcuts.settings), auxiliaryData: { group: '系统' } },
-      { id: 'cmd:toggle-toolbar', label: settings.showEditorToolbar ? '隐藏编辑工具栏' : '显示编辑工具栏', auxiliaryData: { group: '视图' } },
+      { id: 'cmd:settings', label: withShortcut(t($ => $.commands.settings), shortcuts.settings), auxiliaryData: { group: t($ => $.commands.system) } },
+      { id: 'cmd:toggle-toolbar', label: settings.showEditorToolbar ? t($ => $.editor.hideToolbar) : t($ => $.commands.showToolbar), auxiliaryData: { group: t($ => $.commands.view) } },
     ];
+
+    // Search aliases in every supported language, but show only the current one.
+    const aliases = new Map<string, string[]>();
+    for (const language of languages) {
+      if (language.value === i18n.language) continue;
+      for (const item of commands(i18n.getFixedT(language.value))) {
+        const labels = aliases.get(item.id) ?? [];
+        labels.push(item.label);
+        aliases.set(item.id, labels);
+      }
+    }
+    const baseCommands = commands(t).map(item => ({ ...item, aliases: aliases.get(item.id) }));
 
     const openTabItems = tabs.map((tab) => ({
       id: `tab:${tab.id}`,
-      label: `切换到标签：${tab.title}${tab.directory ? ' · ' + tab.directory : ''}`,
-      auxiliaryData: { group: '已打开标签' },
+      aliases: [tab.directory ?? ''],
+      label: t($ => $.commands.switchTab, { title: tab.title, value: tab.directory ? ' · ' + tab.directory : '' }),
+      auxiliaryData: { group: t($ => $.commands.tabs) },
     }));
 
     const recentItems = recentFiles.map((file) => ({
       id: `recent:${file.path}`,
-      label: `打开最近文档：${file.name}`,
-      auxiliaryData: { group: '最近打开' },
+      aliases: [file.path],
+      label: t($ => $.commands.openRecent, { name: file.name }),
+      auxiliaryData: { group: t($ => $.commands.recent) },
     }));
 
     return [...baseCommands, ...openTabItems, ...recentItems];
   }, [
-    tabs,
+    t, i18n, tabs,
     recentFiles,
     viewMode,
     outlineOpen,
@@ -150,7 +169,7 @@ export const SearchDialog = memo(function SearchDialog({
   ]);
 
   const searchSource = useMemo(
-    () => createStaticSource(commandItems),
+    () => createStaticSource(commandItems, { keywords: item => item.aliases ?? [] }),
     [commandItems],
   );
 
@@ -161,7 +180,7 @@ export const SearchDialog = memo(function SearchDialog({
     else if (id === 'cmd:open-folder') void openWorkspaceFolder();
     else if (id === 'cmd:save' || id === 'cmd:save-as') {
       void saveActiveFile(id === 'cmd:save-as').catch((err) =>
-        showToast({ type: 'error', body: '保存失败，' + String(err) }),
+        showToast({ type: 'error', body: t($ => $.commands.saveFailed, { error: String(err) }) }),
       );
     } else if (id === 'cmd:mode-wysiwyg') setViewMode('wysiwyg');
     else if (id === 'cmd:mode-split') setViewMode('split');
@@ -180,7 +199,7 @@ export const SearchDialog = memo(function SearchDialog({
     else if (id.startsWith('recent:')) {
       void openFileByPath(id.slice(7)).catch((err) =>
         showToast({
-          body: `打开失败：${err instanceof Error ? err.message : String(err)}`,
+          body: t($ => $.commands.openFailed, { error: err instanceof Error ? err.message : String(err) }),
           type: 'error',
         }),
       );
@@ -207,7 +226,7 @@ export const SearchDialog = memo(function SearchDialog({
           (!active.filePath || normalizeFsPath(active.filePath) !== normalizeFsPath(hitPath)))) return;
       const text = active.content.split('\n')[line - 1];
       if (!text?.toLowerCase().includes(searchQuery.trim().toLowerCase())) {
-        showToast({ body: '文档已变化，正在刷新搜索结果' });
+        showToast({ body: t($ => $.commands.changed) });
         await runWorkspaceSearch(searchQuery);
         return;
       }
@@ -217,7 +236,7 @@ export const SearchDialog = memo(function SearchDialog({
       setSearchOpen(false);
     } catch (err) {
       showToast({
-        body: `打开搜索结果失败：${err instanceof Error ? err.message : String(err)}`,
+        body: t($ => $.commands.resultFailed, { error: err instanceof Error ? err.message : String(err) }),
         type: 'error',
       });
     }
@@ -229,31 +248,31 @@ export const SearchDialog = memo(function SearchDialog({
     <>
       <Dialog isOpen={isSearchOpen} onOpenChange={setSearchOpen} width={640}>
         <DialogHeader
-          title={workspaces.length > 0 ? '工作空间全文搜索' : '搜索已打开文档'}
+          title={workspaces.length > 0 ? t($ => $.commands.workspaceSearch) : t($ => $.commands.tabSearch)}
           onOpenChange={setSearchOpen}
         />
         <Section padding={4} variant="transparent">
           <VStack gap={3}>
             <TextInput
-              label="搜索关键字"
+              label={t($ => $.commands.query)}
               isLabelHidden
               hasAutoFocus
               hasClear
               width="100%"
               startIcon={MagnifyingGlassIcon}
-              placeholder="输入关键字搜索 Markdown 内容…"
+              placeholder={t($ => $.commands.placeholder)}
               value={searchQuery}
               onChange={setSearchQuery}
             />
             <HStack hAlign="between" vAlign="center">
               <Text type="supporting" color="secondary">
                 {workspaces.length > 0
-                  ? `范围：${workspaces.map(w => w.name).join('、')}${workspaces.some(w => w.truncated) ? '（部分目录过深或无法读取）' : ''}`
-                  : '打开工作区文件夹后，可搜索整个目录中的文档。'}
+                  ? t($ => $.commands.scope, { value: formatList(workspaces.map(w => w.name)), value2: workspaces.some(w => w.truncated) ? t($ => $.commands.partial) : '' })
+                  : t($ => $.commands.hint)}
               </Text>
               {searchQuery.trim() && (
                 <Badge
-                  label={isSearching ? '搜索中…' : `${searchHits.length} 条结果`}
+                  label={isSearching ? t($ => $.commands.searching) : t($ => $.commands.results, { count: searchHits.length })}
                   variant="neutral"
                 />
               )}
@@ -262,11 +281,10 @@ export const SearchDialog = memo(function SearchDialog({
             <VStack className="mdkit-scrollable" style={{ maxHeight: 360, overflowY: 'auto' }}>
               {!searchQuery.trim() ? (
                 <Text type="supporting" color="secondary">
-                  输入关键词开始检索标题、正文或代码块内容。
-                </Text>
+                  {t($ => $.commands.start)}</Text>
               ) : searchHits.length === 0 && !isSearching ? (
                 <Text type="supporting" color="secondary">
-                  未找到包含 “{searchQuery}” 的内容。
+                  {t($ => $.commands.empty, { query: searchQuery })}
                 </Text>
               ) : (
                 <List density="compact">
@@ -274,7 +292,7 @@ export const SearchDialog = memo(function SearchDialog({
                     <ListItem
                       key={`${hit.path}-${hit.line}-${i}`}
                       label={hit.name}
-                      description={`第 ${hit.line} 行 · ${hit.snippet}`}
+                      description={t($ => $.commands.line, { line: hit.line, snippet: hit.snippet })}
                       startContent={<Icon icon={DocumentTextIcon} size="sm" />}
                       onClick={() => void handleHitClick(hit.path, hit.line)}
                     />
@@ -290,12 +308,12 @@ export const SearchDialog = memo(function SearchDialog({
         isOpen={isCommandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
         searchSource={searchSource}
-        label="命令与搜索"
+        label={t($ => $.commands.palette)}
         input={
           <CommandPaletteInput
             ref={paletteInput}
-            label="搜索命令或文档"
-            placeholder="搜索命令、文档或正文…"
+            label={t($ => $.commands.search)}
+            placeholder={t($ => $.commands.searchHint)}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               const input = event.currentTarget;
@@ -308,7 +326,7 @@ export const SearchDialog = memo(function SearchDialog({
             }}
             endContent={
               <Button
-                label="全文搜索"
+                label={t($ => $.commands.fullText)}
                 variant="ghost"
                 size="sm"
                 endContent={settings.shortcuts.search ? <Kbd keys={settings.shortcuts.search} /> : undefined}
@@ -319,13 +337,13 @@ export const SearchDialog = memo(function SearchDialog({
         }
         footer={
           <CommandPaletteFooter>
-            <HStack gap={1} vAlign="center"><Kbd keys="up" /><Kbd keys="down" />选择</HStack>
-            <HStack gap={1} vAlign="center"><Kbd keys="enter" />确认</HStack>
-            <HStack gap={1} vAlign="center"><Kbd keys="escape" />关闭</HStack>
+            <HStack gap={1} vAlign="center"><Kbd keys="up" /><Kbd keys="down" />{t($ => $.commands.select)}</HStack>
+            <HStack gap={1} vAlign="center"><Kbd keys="enter" />{t($ => $.commands.confirm)}</HStack>
+            <HStack gap={1} vAlign="center"><Kbd keys="escape" />{t($ => $.dialogs.close)}</HStack>
           </CommandPaletteFooter>
         }
-        emptySearchText="没有匹配的命令或文档，按 Enter 全文搜索"
-        emptyBootstrapText="输入命令或文件名"
+        emptySearchText={t($ => $.commands.noCommands)}
+        emptyBootstrapText={t($ => $.commands.queryHint)}
         onValueChange={handleCommandSelect}
       />
     </>

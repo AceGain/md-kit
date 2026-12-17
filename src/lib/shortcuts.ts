@@ -1,20 +1,22 @@
+import { t } from '../i18n/index.ts';
+
 export const SHORTCUT_LABELS = {
-  palette: '命令面板',
-  new: '新建 Markdown 文档',
-  openFile: '打开本地文件',
-  openFolder: '打开工作区文件夹',
-  save: '保存当前文档',
-  saveAs: '另存为',
-  close: '关闭当前标签页',
-  recentTab: '按最近使用顺序切换标签页',
-  reverseRecentTab: '反向切换最近使用的标签页',
-  cycleView: '切换预览、分屏和源码',
-  search: '工作区全文搜索',
-  settings: '打开或关闭设置',
-  properties: '文档属性',
-  bold: '加粗',
-  italic: '斜体',
-  strikethrough: '删除线',
+  get palette() { return t($ => $.commands.commandPalette); },
+  get new() { return t($ => $.commands.new); },
+  get openFile() { return t($ => $.commands.localFile); },
+  get openFolder() { return t($ => $.commands.localFolder); },
+  get save() { return t($ => $.commands.save); },
+  get saveAs() { return t($ => $.dialogs.saveAs); },
+  get close() { return t($ => $.commands.closeTab); },
+  get recentTab() { return t($ => $.commands.recentTab); },
+  get reverseRecentTab() { return t($ => $.commands.reverseTab); },
+  get cycleView() { return t($ => $.commands.cycle); },
+  get search() { return t($ => $.commands.workspace); },
+  get settings() { return t($ => $.commands.toggleSettings); },
+  get properties() { return t($ => $.properties.title); },
+  get bold() { return t($ => $.editor.bold); },
+  get italic() { return t($ => $.editor.italic); },
+  get strikethrough() { return t($ => $.editor.strike); },
 };
 
 export type ShortcutId = keyof typeof SHORTCUT_LABELS;
@@ -99,11 +101,11 @@ export function shortcutOwner(shortcuts: Shortcuts, keys: string) {
 
 export function shortcutError(shortcuts: Shortcuts, id: ShortcutId, keys: string) {
   if (!keys) return '';
-  if (reserved.has(keys.replace(/^Cmd\+/, 'Ctrl+'))) return '该组合键已由系统或编辑器使用，请换一组。';
+  if (reserved.has(keys.replace(/^Cmd\+/, 'Ctrl+'))) return t($ => $.commands.reserved);
   const owner = id === 'palette' && keys === DEFAULT_SHORTCUTS.palette
     ? SHORTCUT_IDS.find((other) => other !== id && ['Ctrl+K', 'Cmd+K'].includes(shortcuts[other]))
     : shortcutOwner(shortcuts, keys);
-  if (owner && owner !== id) return `已被「${SHORTCUT_LABELS[owner]}」占用，请换一组。`;
+  if (owner && owner !== id) return t($ => $.commands.conflict, { command: SHORTCUT_LABELS[owner] });
   return '';
 }
 

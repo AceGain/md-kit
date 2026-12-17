@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { t, locale } from '../i18n/index.ts';
 import { useEffect, useState } from 'react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Button } from '@astryxdesign/core/Button';
@@ -52,20 +54,21 @@ function DownloadRing({ value }: { value: number }) {
 }
 
 export function SidebarUpdate() {
+  const { t } = useTranslation();
   const status = useUpdateStore();
   if (status.phase === 'available') {
-    return <SideNavItem label="发现新版本" icon={ArrowDownTrayIcon} onClick={showUpdates} />;
+    return <SideNavItem label={t($ => $.updates.available)} icon={ArrowDownTrayIcon} onClick={showUpdates} />;
   }
   if (status.phase === 'retry') {
     return status.retryAt
-      ? <SideNavItem label="等待重试" icon={ArrowPathIcon} onClick={showUpdates} />
-      : <SideNavItem label="重新下载更新" icon={ArrowPathIcon} onClick={() => void downloadUpdate()} />;
+      ? <SideNavItem label={t($ => $.updates.waiting)} icon={ArrowPathIcon} onClick={showUpdates} />
+      : <SideNavItem label={t($ => $.updates.retryDownload)} icon={ArrowPathIcon} onClick={() => void downloadUpdate()} />;
   }
   if (status.phase === 'downloading' || status.phase === 'verifying') {
     const value = status.phase === 'downloading' && status.total ? percent(status.received, status.total) : null;
     return (
       <SideNavItem
-        label={status.phase === 'verifying' ? '正在校验更新' : '正在下载更新'}
+        label={status.phase === 'verifying' ? t($ => $.updates.verifying) : t($ => $.updates.downloading)}
         icon={value === null ? <Spinner size="md" /> : <DownloadRing value={value} />}
         endContent={value !== null && <Text type="supporting" color="secondary">{value}%</Text>}
         onClick={showUpdates}
@@ -75,7 +78,7 @@ export function SidebarUpdate() {
   if (status.phase !== 'ready' && status.phase !== 'confirm' && status.phase !== 'installing') return null;
   return (
     <SideNavItem
-      label="重启以更新"
+      label={t($ => $.updates.restart)}
       icon={ArrowPathIcon}
       endContent={<Icon icon={ArrowRightIcon} size="sm" />}
       style={{ backgroundColor: 'var(--color-accent-muted)' }}
@@ -85,6 +88,7 @@ export function SidebarUpdate() {
 }
 
 export function UpdateNotifications() {
+  const { t } = useTranslation();
   const showToast = useToast();
   const status = useUpdateStore(s => s.phase === 'confirm' || s.phase === 'installing' ? s : null);
   const [busy, setBusy] = useState(false);
@@ -92,10 +96,11 @@ export function UpdateNotifications() {
     if (import.meta.env.PROD && isTauriRuntime()) return scheduleUpdates();
   }, []);
   useEffect(() => useUpdateStore.subscribe((next, previous) => {
-    if (previous.phase === 'installing' && 'message' in next && next.message) {
-      showToast({ body: next.message, uniqueID: 'install-feedback' });
+    const key = 'messageKey' in next && next.messageKey;
+    if (previous.phase === 'installing' && key) {
+      showToast({ body: t($ => $.updates[key]), uniqueID: 'install-feedback' });
     }
-  }), [showToast]);
+  }), [showToast, t]);
   useEffect(() => {
     if (status?.phase !== 'installing') {
       setBusy(false);
@@ -107,66 +112,68 @@ export function UpdateNotifications() {
 
   if (!status) return null;
   const confirm = status.phase === 'confirm';
-  const title = confirm ? '重启前保存更改？' : '正在准备安装更新';
+  const title = confirm ? t($ => $.updates.saveConfirm) : t($ => $.updates.preparing);
   return (
     <Dialog isOpen aria-label={title} purpose="required" onOpenChange={open => { if (!open) cancelInstall(); }}>
       <VStack gap={4} padding={4}>
         <Heading level={3}>{title}</Heading>
         {confirm ? (
           <>
-            <Text>有 {status.names.length} 个文档尚未保存。</Text>
+            <Text>{t($ => $.updates.unsaved, { count: status.names.length })}</Text>
             <VStack gap={1} style={{ maxHeight: '35vh', overflowY: 'auto' }}>
               {status.names.map((name, i) => <Text key={i} style={{ overflowWrap: 'anywhere' }}>• {name}</Text>)}
             </VStack>
             <HStack gap={2} hAlign="end">
-              <Button label="取消" variant="secondary" onClick={cancelInstall} />
-              <Button variant="primary" label="全部保存并重启" onClick={() => void installUpdate(true)} />
+              <Button label={t($ => $.dialogs.cancel)} variant="secondary" onClick={cancelInstall} />
+              <Button variant="primary" label={t($ => $.updates.saveRestart)} onClick={() => void installUpdate(true)} />
             </HStack>
           </>
-        ) : busy ? <ProgressBar label="安装完成后将自动重启 MD Kit" isIndeterminate /> : null}
+        ) : busy ? <ProgressBar label={t($ => $.updates.restartHint)} isIndeterminate /> : null}
       </VStack>
     </Dialog>
   );
 }
 
 function description(status: UpdateState) {
-  if (!isTauriRuntime()) return '请在桌面应用中检查更新。';
+  if (!isTauriRuntime()) return t($ => $.updates.desktop);
   switch (status.phase) {
-    case 'idle': return '从 GitHub Releases 获取正式版本';
-    case 'checking': return '正在检查更新…';
-    case 'current': return '已是最新版本';
+    case 'idle': return t($ => $.updates.source);
+    case 'checking': return t($ => $.updates.checking);
+    case 'current': return t($ => $.updates.current);
     case 'error':
-    case 'installed': return status.message;
-    case 'downloading': return `正在下载 ${status.update.version}`;
-    case 'verifying': return '正在校验更新';
+    case 'installed': return t($ => $.updates[status.messageKey]);
+    case 'downloading': return t($ => $.updates.progress, { version: status.update.version });
+    case 'verifying': return t($ => $.updates.verifying);
     case 'retry': return status.retryAt
-      ? `下载中断，将于 ${new Date(status.retryAt).toLocaleTimeString()} 自动重试`
-      : '下载失败，请检查网络后重试。';
-    case 'available': return `发现新版本 ${status.update.version}`;
-    default: return `新版本 ${status.update.version} 已就绪`;
+      ? t($ => $.updates.retryAt, { time: new Date(status.retryAt).toLocaleTimeString(locale()) })
+      : t($ => $.updates.failed);
+    case 'available': return t($ => $.updates.found, { version: status.update.version });
+    default: return t($ => $.updates.ready, { version: status.update.version });
   }
 }
 
 function UpdateAction({ status }: { status: UpdateState }) {
+  const { t } = useTranslation();
   switch (status.phase) {
     case 'available':
     case 'retry':
-      return <Button variant="primary" label={status.phase === 'retry' ? '重新下载' : '下载更新'} size="sm" onClick={() => void downloadUpdate()} />;
+      return <Button variant="primary" label={status.phase === 'retry' ? t($ => $.updates.retry) : t($ => $.updates.download)} size="sm" onClick={() => void downloadUpdate()} />;
     case 'ready':
-      return <Button variant="primary" label="重启以更新" size="sm" onClick={() => void installUpdate()} />;
+      return <Button variant="primary" label={t($ => $.updates.restart)} size="sm" onClick={() => void installUpdate()} />;
     case 'idle':
     case 'checking':
     case 'current':
     case 'error':
-      return <Button label="检查更新" variant="secondary" size="sm" isDisabled={!isTauriRuntime() || status.phase === 'checking'}
+      return <Button label={t($ => $.updates.check)} variant="secondary" size="sm" isDisabled={!isTauriRuntime() || status.phase === 'checking'}
         isLoading={status.phase === 'checking'} onClick={() => void checkForUpdate()} />;
     default: return null;
   }
 }
 
-const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+const megabytes = (bytes: number) => (bytes / 1024 / 1024).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export function UpdateSettings() {
+  const { t } = useTranslation();
   const status = useUpdateStore();
   const automatic = useEditorStore((s) => s.settings.checkUpdatesOnStartup);
   const autoDownload = useEditorStore((s) => s.settings.autoDownloadUpdates);
@@ -174,17 +181,17 @@ export function UpdateSettings() {
   const desktop = isTauriRuntime();
   const pending = 'update' in status ? status.update : null;
   const checked = lastChecked();
-  const detail = status.phase === 'ready' ? status.message || '重启应用后即可完成更新。'
-    : checked && !pending ? `上次检查：${checked}` : null;
+  const detail = status.phase === 'ready' ? t($ => $.updates[status.messageKey ?? 'complete'])
+    : checked && !pending ? t($ => $.updates.checked, { checked }) : null;
 
   return (
     <VStack gap={6}>
-      <Heading level={2}>软件更新</Heading>
+      <Heading level={2}>{t($ => $.settings.updates)}</Heading>
       <HStack gap={3} vAlign="center">
         <Avatar src="/icon.svg" alt="MD Kit" size="lg" shape="rounded" tooltip={false} />
         <VStack gap={0.5}>
           <Heading level={3}>MD Kit</Heading>
-          <Text type="supporting" color="secondary">版本 {version}</Text>
+          <Text type="supporting" color="secondary">{t($ => $.updates.version)} {version}</Text>
         </VStack>
       </HStack>
       <VStack gap={3}>
@@ -200,7 +207,7 @@ export function UpdateSettings() {
         </HStack>
         {status.phase === 'downloading' && (
           <ProgressBar
-            label={`已下载 ${megabytes(status.received)} MB` + (status.total ? ` / ${megabytes(status.total)} MB` : '')}
+            label={t($ => $.updates.downloaded, { value: megabytes(status.received) }) + (status.total ? ` / ${megabytes(status.total)} MB` : '')}
             value={status.received}
             max={status.total || 1}
             isIndeterminate={!status.total}
@@ -213,25 +220,25 @@ export function UpdateSettings() {
         <>
           <Divider />
           <VStack gap={3}>
-            <Heading level={3}>更新内容</Heading>
+            <Heading level={3}>{t($ => $.updates.notes)}</Heading>
             {pending.body && <Markdown density="compact" headingLevelStart={4} components={noteComponents}>{pending.body}</Markdown>}
             <Link href={releaseUrl(pending.version)} onClick={event => {
               event.preventDefault();
               void openExternalLink(releaseUrl(pending.version));
-            }}>查看完整更新日志 ↗</Link>
+            }}>{t($ => $.updates.changelog)}</Link>
           </VStack>
         </>
       )}
       <VStack gap={0}>
         <Divider />
         <VStack paddingBlock={3}>
-          <Switch label="自动检查更新" description="启动时检查一次，之后每 6 小时检查一次。"
+          <Switch label={t($ => $.updates.autoCheck)} description={t($ => $.updates.checkHint)}
             labelPosition="start" labelSpacing="spread" isDisabled={!desktop} value={automatic}
             onChange={enabled => updateSettings({ checkUpdatesOnStartup: enabled })} />
         </VStack>
         <Divider />
         <VStack paddingBlock={3}>
-          <Switch label="自动下载更新" description="自动检查发现新版本后在后台下载，确认重启后再安装。"
+          <Switch label={t($ => $.updates.autoDownload)} description={t($ => $.updates.downloadHint)}
             labelPosition="start" labelSpacing="spread" isDisabled={!desktop || !automatic} value={autoDownload}
             onChange={enabled => updateSettings({ autoDownloadUpdates: enabled })} />
         </VStack>

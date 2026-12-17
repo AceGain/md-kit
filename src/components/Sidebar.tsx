@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Activity, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ContextMenu, type ContextMenuOption } from '@astryxdesign/core/ContextMenu';
 import {
@@ -51,49 +52,6 @@ import { getFileNameFromPath } from '../lib/tauri';
 import { normalizeFsPath, workspaceForFile } from '../lib/workspaceFiles';
 import type { FileNode, SettingsSection } from '../types/editor';
 
-const SETTINGS_NAV_ITEMS: {
-  key: SettingsSection;
-  label: string;
-  icon: typeof SwatchIcon;
-  keywords: string;
-}[] = [
-  {
-    key: 'appearance',
-    label: '外观与主题',
-    icon: SwatchIcon,
-    keywords:
-      '外观 主题 配色 深色 浅色 画布 宽度 布局 使用一体式标题栏 文档标签页 tabs 侧边栏 左侧菜单栏 自动调整 自动收起和展开左侧菜单栏 自动收起和展开大纲 文件树 引导线 连接线 大纲 toc',
-  },
-  {
-    key: 'editor',
-    label: '编辑器',
-    icon: PencilSquareIcon,
-    keywords: '编辑器 工具栏 视图切换 保存 格式 字号 行高 行号 源码 同步滚动 分屏 光标 拼写检查 markdown 扩展 拓展 milkdown katex latex 数学公式 mermaid 图表 gfm 表格 任务列表 codemirror 代码高亮 本地相对路径图片 在预览中显示 yaml frontmatter 文档属性',
-  },
-  {
-    key: 'workspace',
-    label: '文件与工作区',
-    icon: FolderIcon,
-    keywords: '文件 工作区 工作空间 启动应用时显示欢迎页 欢迎使用 文件树 目录 文件夹 自动保存 图片 assets 在侧边栏显示「最近」 最近打开记录 最近文档 最近文件 最近记录 显示最近 隐藏最近 关闭最近 显示其他文件 附件 过滤 PDF TXT',
-  },
-  {
-    key: 'shortcuts',
-    label: '快捷键',
-    icon: CommandLineIcon,
-    keywords: '快捷键 自定义 组合键 热键 按键 绑定 ctrl 命令面板 搜索 保存 源码',
-  },
-  {
-    key: 'updates',
-    label: '软件更新',
-    icon: ArrowDownTrayIcon,
-    keywords: '关于 版本 自动 检查 更新 下载 安装 重启 update version',
-  },
-];
-
-function compareDisplayNames(a: string, b: string): number {
-  return a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' });
-}
-
 const fileIcons = {
   image: PhotoIcon,
   media: FilmIcon,
@@ -112,6 +70,46 @@ const sideNavProps = {
 };
 
 function SettingsNavigation() {
+  const { t } = useTranslation();
+  const settingsNavItems: {
+    key: SettingsSection;
+    label: string;
+    icon: typeof SwatchIcon;
+    keywords: string;
+  }[] = [
+    {
+      key: 'appearance',
+      label: t($ => $.settings.appearance),
+      icon: SwatchIcon,
+      keywords:
+        t($ => $.settings.appearanceKeywords),
+    },
+    {
+      key: 'editor',
+      label: t($ => $.settings.editor),
+      icon: PencilSquareIcon,
+      keywords: t($ => $.settings.editorKeywords),
+    },
+    {
+      key: 'workspace',
+      label: t($ => $.settings.files),
+      icon: FolderIcon,
+      keywords: t($ => $.settings.fileKeywords),
+    },
+    {
+      key: 'shortcuts',
+      label: t($ => $.settings.shortcuts),
+      icon: CommandLineIcon,
+      keywords: t($ => $.settings.shortcutKeywords),
+    },
+    {
+      key: 'updates',
+      label: t($ => $.settings.updates),
+      icon: ArrowDownTrayIcon,
+      keywords: t($ => $.settings.updateKeywords),
+    },
+  ];
+
   const showToast = useToast();
   const activeSettingsSection = useEditorStore((s) => s.activeSettingsSection);
   const settingsSearchQuery = useEditorStore((s) => s.settingsSearchQuery);
@@ -125,38 +123,38 @@ function SettingsNavigation() {
   const resetSettings = useEditorStore((s) => s.resetSettings);
   const query = settingsSearchQuery.trim().toLowerCase();
   const filteredSettings = query
-    ? SETTINGS_NAV_ITEMS.filter(
+    ? settingsNavItems.filter(
         (item) =>
           item.label.toLowerCase().includes(query) ||
           item.keywords.toLowerCase().includes(query),
       )
-    : SETTINGS_NAV_ITEMS;
+    : settingsNavItems;
 
   return (
     <SideNav
       {...sideNavProps}
       header={
         <SideNavItem
-          label="返回编辑器"
+          label={t($ => $.settings.back)}
           icon={ArrowLeftIcon}
           onClick={() => setActiveView('editor')}
         />
       }
       topContent={
         <TextInput
-          label="搜索设置"
+          label={t($ => $.settings.search)}
           isLabelHidden
           size="sm"
           width="100%"
           hasClear
           startIcon={MagnifyingGlassIcon}
-          placeholder="搜索设置…"
+          placeholder={t($ => $.settings.searchHint)}
           value={settingsSearchQuery}
           onChange={(val) => {
             setSettingsSearchQuery(val);
             const q = val.trim().toLowerCase();
             if (q) {
-              const first = SETTINGS_NAV_ITEMS.find(
+              const first = settingsNavItems.find(
                 (item) =>
                   item.label.toLowerCase().includes(q) ||
                   item.keywords.toLowerCase().includes(q),
@@ -167,14 +165,14 @@ function SettingsNavigation() {
         />
       }
       footer={
-        <SideNavSection title="设置操作" isHeaderHidden>
+        <SideNavSection title={t($ => $.settings.actions)} isHeaderHidden>
           <SideNavItem
-            label="恢复默认设置"
+            label={t($ => $.settings.resetAll)}
             icon={ArrowPathIcon}
             onClick={() => {
               resetSettings();
               showToast({
-                body: '已恢复所有默认设置',
+                body: t($ => $.settings.restored),
                 uniqueID: 'reset-settings',
               });
             }}
@@ -182,14 +180,13 @@ function SettingsNavigation() {
         </SideNavSection>
       }>
       <SideNavSection
-        title="设置导航"
+        title={t($ => $.settings.navigation)}
         isHeaderHidden
         style={{ paddingBlock: 'var(--spacing-2)' }}>
         {filteredSettings.length === 0 ? (
           <VStack padding={2}>
             <Text type="supporting" color="secondary">
-              未找到匹配的设置项
-            </Text>
+              {t($ => $.settings.noMatch)}</Text>
           </VStack>
         ) : (
           filteredSettings.map((item) => (
@@ -208,6 +205,10 @@ function SettingsNavigation() {
 }
 
 export const Sidebar = memo(function Sidebar() {
+  const { t, i18n } = useTranslation();
+  const compareDisplayNames = useMemo(() => new Intl.Collator(i18n.language, {
+    numeric: true, sensitivity: 'base',
+  }).compare, [i18n.language]);
   const showToast = useToast();
 
   const activeFilePath = useEditorStore((s) =>
@@ -242,18 +243,18 @@ export const Sidebar = memo(function Sidebar() {
       await openFileByPath(filePath);
     } catch (err) {
       showToast({
-        body: `无法打开文件：${err instanceof Error ? err.message : String(err)}`,
+        body: t($ => $.workspace.cannotOpen, { error: err instanceof Error ? err.message : String(err) }),
         type: 'error',
       });
     }
-  }, [openFileByPath, showToast]);
+  }, [openFileByPath, showToast, t]);
 
   const handleOpenFileDialog = async () => {
     try {
       await openFileViaDialog();
     } catch (err) {
       showToast({
-        body: `打开文件失败：${err instanceof Error ? err.message : String(err)}`,
+        body: t($ => $.workspace.failedOpen, { error: err instanceof Error ? err.message : String(err) }),
         type: 'error',
       });
     }
@@ -264,13 +265,13 @@ export const Sidebar = memo(function Sidebar() {
       const folder = await openWorkspaceFolder();
       if (folder) {
         showToast({
-          body: `已加载工作区：${getFileNameFromPath(folder)}`,
+          body: t($ => $.workspace.loaded, { name: getFileNameFromPath(folder) }),
           uniqueID: 'ws-loaded',
         });
       }
     } catch (err) {
       showToast({
-        body: `打开文件夹失败：${err instanceof Error ? err.message : String(err)}`,
+        body: t($ => $.workspace.failedFolder, { error: err instanceof Error ? err.message : String(err) }),
         type: 'error',
       });
     }
@@ -285,7 +286,7 @@ export const Sidebar = memo(function Sidebar() {
         : compareDisplayNames(b.name, a.name),
     );
     return copy;
-  }, [recentFiles, recentSortOrder]);
+  }, [compareDisplayNames, recentFiles, recentSortOrder]);
 
   const { workspaceTreeItems, menus } = useMemo(() => {
     const menus = new Map<string, ContextMenuOption[]>();
@@ -312,8 +313,8 @@ export const Sidebar = memo(function Sidebar() {
           onClick={e => e.stopPropagation()}>
           {isRoot && (
             <IconButton
-              label={`在 ${node.name} 中新建文件`}
-              tooltip="新建文件"
+              label={t($ => $.workspace.newIn, { name: node.name })}
+              tooltip={t($ => $.workspace.newFile)}
               variant="ghost"
               size="sm"
               icon={<Icon icon={DocumentPlusIcon} size="xsm" />}
@@ -375,7 +376,7 @@ export const Sidebar = memo(function Sidebar() {
       return {
         id,
         label: <Text maxLines={1}>{ws.name}</Text>,
-        description: ws.readError ? '无法读取目录' : ws.truncated ? '部分目录过深或无法读取' : undefined,
+        description: ws.readError ? t($ => $.workspace.unreadable) : ws.truncated ? t($ => $.workspace.partial) : undefined,
         startContent: <Icon icon={FolderIcon} size="xsm" />,
         isExpanded: false,
         endContent: rowActions(id, { name: ws.name, path: ws.path, kind: 'folder' }, ws.path, true),
@@ -383,7 +384,7 @@ export const Sidebar = memo(function Sidebar() {
       };
     });
     return { workspaceTreeItems, menus };
-  }, [workspaces, workspaceSortOrder, activeFilePath, selectedOther, showOtherFiles,
+  }, [t, compareDisplayNames, workspaces, workspaceSortOrder, activeFilePath, selectedOther, showOtherFiles,
     showToast, handleOpenPath, requestCreateEntry]);
 
   const isSettings = activeView === 'settings';
@@ -395,20 +396,20 @@ export const Sidebar = memo(function Sidebar() {
         <SideNav
           {...sideNavProps}
           footer={
-            <SideNavSection title="系统" isHeaderHidden>
+            <SideNavSection title={t($ => $.commands.system)} isHeaderHidden>
               <SidebarUpdate />
               <SideNavItem
-                label="设置"
+                label={t($ => $.workspace.settings)}
                 icon={Cog6ToothIcon}
                 isSelected={false}
                 onClick={() => setActiveView('settings')}
               />
             </SideNavSection>
           }>
-          <SideNavSection title="快捷操作" isHeaderHidden>
-            <SideNavItem label="新建" icon={PlusIcon} onClick={createNewTab} />
+          <SideNavSection title={t($ => $.workspace.quick)} isHeaderHidden>
+            <SideNavItem label={t($ => $.workspace.new)} icon={PlusIcon} onClick={createNewTab} />
             <SideNavItem
-              label="打开"
+              label={t($ => $.workspace.open)}
               icon={FolderOpenIcon}
               onClick={() => void handleOpenFileDialog()}
             />
@@ -417,9 +418,9 @@ export const Sidebar = memo(function Sidebar() {
           <Divider />
 
           {showRecentFiles && (
-            <SideNavSection title="最近" isHeaderHidden>
+            <SideNavSection title={t($ => $.workspace.recent)} isHeaderHidden>
               <SideNavItem
-                label="最近"
+                label={t($ => $.workspace.recent)}
                 className="mdkit-nav-group-toggle"
                 collapsible={{ defaultIsCollapsed: false }}
                 actions={
@@ -430,15 +431,15 @@ export const Sidebar = memo(function Sidebar() {
                       renderTrigger={(triggerProps) => (
                         <IconButton
                           {...triggerProps}
-                          label="排序最近文档"
-                          tooltip="排序"
+                          label={t($ => $.workspace.sortRecent)}
+                          tooltip={t($ => $.workspace.sort)}
                           variant="ghost"
                           size="sm"
                           icon={<Icon icon={ArrowsUpDownIcon} size="xsm" />}
                         />
                       )}>
                       <DropdownMenuItem
-                        label="最近打开优先"
+                        label={t($ => $.workspace.latest)}
                         endContent={
                           recentSortOrder === 'recent' ? (
                             <Icon icon={CheckIcon} size="xsm" />
@@ -447,7 +448,7 @@ export const Sidebar = memo(function Sidebar() {
                         onClick={() => setRecentSortOrder('recent')}
                       />
                       <DropdownMenuItem
-                        label="名称 A → Z"
+                        label={t($ => $.workspace.ascending)}
                         endContent={
                           recentSortOrder === 'name-asc' ? (
                             <Icon icon={CheckIcon} size="xsm" />
@@ -456,7 +457,7 @@ export const Sidebar = memo(function Sidebar() {
                         onClick={() => setRecentSortOrder('name-asc')}
                       />
                       <DropdownMenuItem
-                        label="名称 Z → A"
+                        label={t($ => $.workspace.descending)}
                         endContent={
                           recentSortOrder === 'name-desc' ? (
                             <Icon icon={CheckIcon} size="xsm" />
@@ -466,8 +467,8 @@ export const Sidebar = memo(function Sidebar() {
                       />
                     </DropdownMenu>
                     <IconButton
-                      label="清空最近文档"
-                      tooltip="清空最近记录"
+                      label={t($ => $.workspace.clearRecent)}
+                      tooltip={t($ => $.workspace.clear)}
                       variant="ghost"
                       size="sm"
                       isDisabled={recentFiles.length === 0}
@@ -475,7 +476,7 @@ export const Sidebar = memo(function Sidebar() {
                       onClick={() => {
                         clearRecentFiles();
                         showToast({
-                          body: '已清空最近打开记录',
+                          body: t($ => $.settings.cleared),
                           uniqueID: 'clear-recent',
                         });
                       }}
@@ -485,8 +486,7 @@ export const Sidebar = memo(function Sidebar() {
                 {sortedRecentFiles.length === 0 ? (
                   <VStack padding={2}>
                     <Text type="supporting" color="secondary">
-                      暂无最近打开的文档
-                    </Text>
+                      {t($ => $.workspace.emptyRecent)}</Text>
                   </VStack>
                 ) : (
                   <VStack gap={0.5} style={{ paddingTop: 'var(--spacing-1)' }}>
@@ -496,7 +496,7 @@ export const Sidebar = memo(function Sidebar() {
                       return (
                         <ContextMenu
                           key={item.path}
-                          label={`最近文档 ${item.name}`}
+                          label={t($ => $.workspace.recentFile, { name: item.name })}
                           size="sm"
                           menuWidth="14rem"
                           style={{ maxHeight: '80dvh' }}
@@ -521,16 +521,16 @@ export const Sidebar = memo(function Sidebar() {
             </SideNavSection>
           )}
 
-          <SideNavSection title="工作空间" isHeaderHidden>
+          <SideNavSection title={t($ => $.workspace.workspace)} isHeaderHidden>
             <SideNavItem
-              label="工作空间"
+              label={t($ => $.workspace.workspace)}
               className="mdkit-nav-group-toggle"
               collapsible={{ defaultIsCollapsed: false }}
               actions={
                 <>
                   <IconButton
-                    label="显示其他文件"
-                    tooltip={showOtherFiles ? '隐藏其他文件' : '显示其他文件'}
+                    label={t($ => $.settings.otherFiles)}
+                    tooltip={showOtherFiles ? t($ => $.workspace.hideOthers) : t($ => $.settings.otherFiles)}
                     aria-pressed={showOtherFiles}
                     variant="ghost"
                     size="sm"
@@ -543,15 +543,15 @@ export const Sidebar = memo(function Sidebar() {
                     renderTrigger={(triggerProps) => (
                       <IconButton
                         {...triggerProps}
-                        label="排序工作空间"
-                        tooltip="排序"
+                        label={t($ => $.workspace.sortWorkspace)}
+                        tooltip={t($ => $.workspace.sort)}
                         variant="ghost"
                         size="sm"
                         icon={<Icon icon={ArrowsUpDownIcon} size="xsm" />}
                       />
                     )}>
                     <DropdownMenuItem
-                      label="按添加顺序"
+                      label={t($ => $.workspace.added)}
                       endContent={
                         workspaceSortOrder === 'added' ? (
                           <Icon icon={CheckIcon} size="xsm" />
@@ -560,7 +560,7 @@ export const Sidebar = memo(function Sidebar() {
                       onClick={() => setWorkspaceSortOrder('added')}
                     />
                     <DropdownMenuItem
-                      label="名称 A → Z"
+                      label={t($ => $.workspace.ascending)}
                       endContent={
                         workspaceSortOrder === 'name-asc' ? (
                           <Icon icon={CheckIcon} size="xsm" />
@@ -569,7 +569,7 @@ export const Sidebar = memo(function Sidebar() {
                       onClick={() => setWorkspaceSortOrder('name-asc')}
                     />
                     <DropdownMenuItem
-                      label="名称 Z → A"
+                      label={t($ => $.workspace.descending)}
                       endContent={
                         workspaceSortOrder === 'name-desc' ? (
                           <Icon icon={CheckIcon} size="xsm" />
@@ -579,8 +579,8 @@ export const Sidebar = memo(function Sidebar() {
                     />
                   </DropdownMenu>
                   <IconButton
-                    label="添加工作空间目录"
-                    tooltip="新增工作空间"
+                    label={t($ => $.workspace.addFolder)}
+                    tooltip={t($ => $.workspace.addWorkspace)}
                     variant="ghost"
                     size="sm"
                     icon={<Icon icon={PlusIcon} size="xsm" />}
@@ -591,10 +591,9 @@ export const Sidebar = memo(function Sidebar() {
               {workspaces.length === 0 ? (
                 <VStack gap={2} padding={2}>
                   <Text type="supporting" color="secondary">
-                    尚未添加工作空间目录
-                  </Text>
+                    {t($ => $.workspace.emptyWorkspace)}</Text>
                   <Button
-                    label="添加文件夹"
+                    label={t($ => $.settings.addFolder)}
                     variant="secondary"
                     size="sm"
                     icon={<Icon icon={FolderOpenIcon} size="xsm" />}

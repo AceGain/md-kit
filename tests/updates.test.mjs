@@ -155,7 +155,7 @@ test('a failed save keeps the verified package ready without exiting', async () 
   await assert.rejects(saving, /write failed/);
   await installing;
   assert.equal(state().phase, 'ready');
-  assert.match(state().message, /写入失败/);
+  assert.equal(state().messageKey, 'writeFailed');
   assert.ok(!calls.includes('plugin:updater|install'));
 });
 
@@ -194,7 +194,7 @@ test('failed relaunch asks for a manual restart without repeating installation',
   });
   await installUpdate();
   assert.equal(state().phase, 'installed');
-  assert.match(state().message, /手动重启/);
+  assert.equal(state().messageKey, 'manualRestart');
 });
 
 test('checks after three seconds, then six hours, and respects opt-out and cleanup', async t => {
@@ -330,6 +330,6 @@ test('failure to persist restart state never exits the editor', async () => {
   });
   await installUpdate();
   assert.equal(state().phase, 'ready');
-  assert.match(state().message, /工作状态/);
+  assert.equal(state().messageKey, 'session');
   assert.ok(!calls.includes('plugin:updater|install'));
 });

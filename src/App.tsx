@@ -1,3 +1,7 @@
+import { InternationalizationProvider } from '@astryxdesign/core/i18n';
+import zhCN from '@astryxdesign/core/locales/zh-CN.generated.js';
+import zhTW from '@astryxdesign/core/locales/zh-TW.generated.js';
+import { useTranslation } from 'react-i18next';
 import {
   useCallback,
   useEffect,
@@ -156,6 +160,7 @@ function usePanelRecovery(fits: boolean, available: number, layout: string, drag
 }
 
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
+  const { t } = useTranslation();
   const showToast = useToast();
   const [scrollContainerEl, setScrollContainerEl] =
     useState<HTMLDivElement | null>(null);
@@ -307,7 +312,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const { frontmatter } = settings.markdown;
   const parsedDoc = useMemo(
     () => (activeTab ? parseFrontmatter(activeTab.content, frontmatter) : null),
-    [activeTab?.content, frontmatter],
+    [activeTab?.content, frontmatter, t],
   );
 
   // One source of truth for the outline and source line numbers in all modes.
@@ -408,6 +413,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     void loadAllWorkspaces();
   }, [loadAllWorkspaces, settings.showOtherFiles]);
 
+  const notifyOpenFailure = useEffectEvent((error: unknown) => {
+    showToast({ type: 'error', body: t($ => $.common.openFailed, { error: String(error) }) });
+  });
   const restart = useRef<ReturnType<typeof restoreUpdateSession> | null>(null);
   const notifyStartup = useEffectEvent((message: Parameters<typeof showToast>[0]) => showToast(message));
   useEffect(() => {
@@ -423,23 +431,21 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       if (disposed || !result) return;
       if (result.version === version) {
         notifyStartup({
-          body: `已更新至 MD Kit ${version}`,
+          body: t($ => $.common.updated, { version }),
           uniqueID: 'update-complete',
-          endContent: <Button label="查看更新内容" size="sm" variant="secondary"
+          endContent: <Button label={t($ => $.common.whatsNew)} size="sm" variant="secondary"
             onClick={() => void openExternalLink(releaseUrl(version))} />,
         });
       }
       if (result.missing.length) {
-        notifyStartup({ type: 'error', body: `${result.missing.length} 个文档无法重新打开，请检查文件位置和权限。` });
+        notifyStartup({ type: 'error', body: t($ => $.common.reopenFailed, { count: result.missing.length }) });
       }
     }).catch(() => {
-      if (!disposed) notifyStartup({ type: 'error', body: '无法恢复更新前的工作状态。' });
+      if (!disposed) notifyStartup({ type: 'error', body: t($ => $.common.restoreFailed) });
     }).finally(() => {
       if (disposed) return;
       const stopBridge = subscribeAppBridge();
-      const stopOpenFiles = subscribeOpenFiles(openFileByPath, error => {
-        notifyStartup({ type: 'error', body: `打开文档失败：${String(error)}` });
-      }, initializeStartupTabs);
+      const stopOpenFiles = subscribeOpenFiles(openFileByPath, notifyOpenFailure, initializeStartupTabs);
       stop = () => { stopBridge?.(); stopOpenFiles?.(); };
     });
     return () => { disposed = true; stop?.(); };
@@ -1170,17 +1176,17 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       void saveActiveFile(saveAs)
         .then((saved) => {
           if (saved) {
-            showToast({ body: `已保存 ${saved}`, uniqueID: 'hotkey-save' });
+            showToast({ body: t($ => $.common.savedFile, { saved }), uniqueID: 'hotkey-save' });
           }
         })
         .catch((err) => {
           showToast({
-            body: `保存失败：${err instanceof Error ? err.message : String(err)}`,
+            body: t($ => $.common.saveFailed, { error: err instanceof Error ? err.message : String(err) }),
             type: 'error',
           });
         });
     },
-    [saveActiveFile, showToast],
+    [saveActiveFile, showToast, t],
   );
 
   // Hold the original order across repeated Tab presses. Releasing Ctrl
@@ -1433,7 +1439,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     />
   ) : null;
 
-  const outlineLabel = floatingOutline.isHovering ? '保持大纲展开' : outlineOpen ? '隐藏右侧大纲' : '显示右侧大纲';
+  const outlineLabel = floatingOutline.isHovering ? t($ => $.common.pinOutline) : outlineOpen ? t($ => $.common.hideOutline) : t($ => $.common.showOutline);
   const outlineButton = inEditor && (
     <IconButton {...outlineTrigger}
       label={outlineLabel}
@@ -1449,7 +1455,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
         padding={3}
         width={dockedOutlineWidth}
         role="complementary"
-        label="文档大纲"
+        label={t($ => $.common.outline)}
         className="mdkit-outline-panel">
         {outline}
       </LayoutPanel>
@@ -1462,7 +1468,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       ref={outlineAsideRef}
       hidden={!outline}
       inert={!outlineOpen}
-      aria-label="文档大纲"
+      aria-label={t($ => $.common.outline)}
       onFocusCapture={floatingOutline.onFocus}
       gap={0}
       padding={3}
@@ -1537,7 +1543,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             className="mdkit-surface-panel mdkit-sidebar-panel"
             data-floating={isSidebarCollapsed && floatingSidebar.isOpen ? 'true' : undefined}
             onFocusCapture={floatingSidebar.onFocus}
-            aria-label="左侧菜单栏">
+            aria-label={t($ => $.common.sidebar)}>
             <Sidebar />
           </aside>
 
@@ -1545,7 +1551,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             aria-hidden={isSidebarCollapsed || undefined}
             role="separator"
             aria-orientation="vertical"
-            aria-label="调节左侧菜单栏宽度"
+            aria-label={t($ => $.common.resizeSidebar)}
             aria-valuenow={
               settings.autoResizeSidebar
                 ? (sidebarManualWidth ?? undefined)
@@ -1555,7 +1561,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             aria-valuemax={SIDEBAR_MAX_WIDTH}
             aria-valuetext={
               settings.autoResizeSidebar && sidebarManualWidth === null
-                ? '自动'
+                ? t($ => $.common.auto)
                 : `${fixedSidebarWidth}px`
             }
             className="mdkit-sash mdkit-resize-sash"
@@ -1620,7 +1626,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                           : 'mdkit-editor-scroll'
                       }
                       role="region"
-                      label="Markdown 编辑区"
+                      label={t($ => $.common.editor)}
                       padding={isFixedScrollStage ? 0 : 4}
                       isScrollable={!isFixedScrollStage}>
                       {!activeTab || !parsedDoc ? (
@@ -1631,25 +1637,24 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                               size="lg"
                               color="secondary"
                             />
-                            <Heading level={3}>没有打开的 Markdown 文档</Heading>
+                            <Heading level={3}>{t($ => $.common.empty)}</Heading>
                             <Text type="supporting" color="secondary">
-                              新建一篇文档，或者打开本地 Markdown 文件与文件夹开始写作
-                            </Text>
+                              {t($ => $.common.getStarted)}</Text>
                             <HStack gap={2}>
                               <Button
-                                label="新建文档"
+                                label={t($ => $.common.newDocument)}
                                 variant="primary"
                                 icon={<Icon icon={PlusIcon} size="xsm" />}
                                 onClick={createNewTab}
                               />
                               <Button
-                                label="打开文件"
+                                label={t($ => $.common.openFile)}
                                 variant="secondary"
                                 icon={<Icon icon={DocumentTextIcon} size="xsm" />}
                                 onClick={() => void openFileViaDialog()}
                               />
                               <Button
-                                label="打开文件夹"
+                                label={t($ => $.common.openFolder)}
                                 variant="secondary"
                                 icon={<Icon icon={FolderOpenIcon} size="xsm" />}
                                 onClick={() => void openWorkspaceFolder()}
@@ -1688,24 +1693,24 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
                           <ContextMenu
                             data-menu-scope="split"
-                            label="分屏比例"
+                            label={t($ => $.common.splitRatio)}
                             size="sm"
                             items={[
-                              { label: '加宽源码区', isDisabled: split.ratio >= split.max, onClick: () => moveSplit(split.ratio + 0.05) },
-                              { label: '加宽预览区', isDisabled: split.ratio <= split.min, onClick: () => moveSplit(split.ratio - 0.05) },
-                              { label: '恢复均分', onClick: resetSplitRatio },
+                              { label: t($ => $.common.widenSource), isDisabled: split.ratio >= split.max, onClick: () => moveSplit(split.ratio + 0.05) },
+                              { label: t($ => $.common.widenPreview), isDisabled: split.ratio <= split.min, onClick: () => moveSplit(split.ratio - 0.05) },
+                              { label: t($ => $.common.equalSplit), onClick: resetSplitRatio },
                             ]}>
                             <StackItem
                               role="separator"
                               tabIndex={0}
                               aria-controls="mdkit-split-source"
                               aria-orientation="vertical"
-                              aria-label="调节分屏源码与预览比例"
-                              aria-description="拖动或按左右方向键调整，右键打开菜单，双击恢复均分"
+                              aria-label={t($ => $.common.resizeSplit)}
+                              aria-description={t($ => $.common.splitHint)}
                               aria-valuenow={Math.round(split.ratio * 100)}
                               aria-valuemin={Math.round(split.min * 100)}
                               aria-valuemax={Math.round(split.max * 100)}
-                              aria-valuetext={`源码区 ${Math.round(split.ratio * 100)}%`}
+                              aria-valuetext={t($ => $.common.sourceWidth, { value: Math.round(split.ratio * 100) })}
                               className="mdkit-sash mdkit-split-sash"
                               data-dragging={isResizingSplit ? 'true' : undefined}
                               onKeyDown={e => {
@@ -1732,7 +1737,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                             size="fill"
                             isScrollable
                             role="region"
-                            aria-label="右侧预览区"
+                            aria-label={t($ => $.common.previewPane)}
                             className="mdkit-split-pane mdkit-split-preview-scroll"
                             onFocus={() => {
                               activeSplitPaneRef.current = 'preview';
@@ -1785,7 +1790,10 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   );
 }
 
+const componentMessages = { 'zh-CN': zhCN, 'zh-TW': zhTW };
+
 export function App() {
+  const { i18n } = useTranslation();
   const colorMode = useEditorStore((s) => s.settings.colorMode);
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)', false);
   const isDark =
@@ -1803,9 +1811,11 @@ export function App() {
 
   return (
     <Theme theme={neutralTheme} mode={colorMode}>
-      <LayerProvider>
-        <WorkspaceApp isDark={isDark} />
-      </LayerProvider>
+      <InternationalizationProvider locale={i18n.language} messages={componentMessages}>
+        <LayerProvider>
+          <WorkspaceApp isDark={isDark} />
+        </LayerProvider>
+      </InternationalizationProvider>
     </Theme>
   );
 }

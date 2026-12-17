@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getEditorActionTarget } from '../lib/editorActions.ts';
@@ -20,8 +21,8 @@ const metadata = (tab: DocumentTab) => ({
   dirty: needsSave(tab), diskChange: tab.diskChange ?? null,
 });
 const failure = (code: string, message: string) => ({ ok: false, error: { code, message } });
-const conflict = () => failure('DOCUMENT_CONFLICT', '文档已变化，请重新读取当前文档');
-const expired = () => failure('APP_TIMEOUT', '请求已超时');
+const conflict = () => failure('DOCUMENT_CONFLICT', t($ => $.errors.changed));
+const expired = () => failure('APP_TIMEOUT', t($ => $.errors.timeout));
 
 // Both editors expose immutable selection objects. Moving the selection can
 // invalidate a request even when the document revision hasn't changed.
@@ -30,12 +31,12 @@ const selectionIds = new WeakMap<object, string>();
 async function dispatch({ method, params, expiresAt }: Request) {
   if (!Number.isFinite(expiresAt) || Date.now() >= expiresAt) return expired();
   if (params.dryRun !== undefined && (method !== 'replace-selection' || typeof params.dryRun !== 'boolean')) {
-    return failure('INVALID_ARGUMENT', '仅替换选区时支持 dryRun');
+    return failure('INVALID_ARGUMENT', t($ => $.errors.dryRun));
   }
   if (method === 'view') {
     const { mode } = params;
     if (mode !== 'preview' && mode !== 'source' && mode !== 'split') {
-      return failure('INVALID_ARGUMENT', '视图应为 preview、source 或 split');
+      return failure('INVALID_ARGUMENT', t($ => $.errors.view));
     }
     state().setViewMode(mode === 'preview' ? 'wysiwyg' : mode);
     state().setActiveView('editor');
@@ -45,7 +46,7 @@ async function dispatch({ method, params, expiresAt }: Request) {
     const { path, line } = params;
     if (typeof path !== 'string' || !path ||
         (line !== undefined && (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1))) {
-      return failure('INVALID_ARGUMENT', '请指定文档路径和有效的行号');
+      return failure('INVALID_ARGUMENT', t($ => $.errors.pathLine));
     }
     await state().openFileByPath(path, expiresAt);
     if (Date.now() >= expiresAt) return expired();
@@ -55,11 +56,11 @@ async function dispatch({ method, params, expiresAt }: Request) {
   const { activeTabId, tabs, viewMode } = state();
   if (method === 'tabs') return { ok: true, tabs: tabs.map(metadata), activeTabId, mode: modeName(viewMode) };
   const tab = tabs.find(t => t.id === activeTabId);
-  if (!tab) return failure('NO_ACTIVE_DOCUMENT', '没有活动文档');
+  if (!tab) return failure('NO_ACTIVE_DOCUMENT', t($ => $.errors.inactive));
   if (method === 'open') {
     if (!tab.filePath || normalizeFsPath(tab.filePath) !== normalizeFsPath(String(params.path))) return conflict();
     if (typeof params.line === 'number') {
-      if (params.line > tab.content.split('\n').length) return failure('INVALID_ARGUMENT', '行号超出文档范围');
+      if (params.line > tab.content.split('\n').length) return failure('INVALID_ARGUMENT', t($ => $.errors.range));
       if (viewMode === 'wysiwyg') state().setViewMode('source');
       useEditorStore.setState({ searchTarget: { tabId: tab.id, line: params.line } });
     }
@@ -69,12 +70,12 @@ async function dispatch({ method, params, expiresAt }: Request) {
 
   if (method === 'save' || method === 'replace-selection') {
     if (typeof params.tabId !== 'string' || !Number.isSafeInteger(params.revision)) {
-      return failure('INVALID_ARGUMENT', '需要指定 tabId 和 revision');
+      return failure('INVALID_ARGUMENT', t($ => $.errors.revision));
     }
     if (params.tabId !== tab.id || params.revision !== tab.revision || tab.diskChange) return conflict();
   }
   if (method === 'save') {
-    if (!tab.filePath) return failure('SAVE_AS_REQUIRED', '请在桌面端先将文档另存为文件');
+    if (!tab.filePath) return failure('SAVE_AS_REQUIRED', t($ => $.errors.saveDraft));
     const path = await state().saveTabById(tab.id, false, current =>
       Date.now() < expiresAt && state().activeTabId === tab.id && current.revision === tab.revision &&
       current.filePath === tab.filePath && !current.diskChange);
@@ -82,11 +83,11 @@ async function dispatch({ method, params, expiresAt }: Request) {
     return { ok: true, path, tabId: tab.id, revision: tab.revision };
   }
   if (method !== 'selection' && method !== 'replace-selection') {
-    return failure('UNKNOWN_METHOD', '不支持的命令');
+    return failure('UNKNOWN_METHOD', t($ => $.errors.unsupported));
   }
   const target = getEditorActionTarget(tab.id, viewMode);
   const selection = target?.selection(tab.content);
-  if (!target || !selection) return failure('EDITOR_BUSY', '编辑器尚未就绪，请重新读取选区');
+  if (!target || !selection) return failure('EDITOR_BUSY', t($ => $.errors.notReady));
   const { editor, range, replace } = selection;
   const selectionId = selectionIds.get(range) ?? crypto.randomUUID();
   selectionIds.set(range, selectionId);
@@ -96,12 +97,12 @@ async function dispatch({ method, params, expiresAt }: Request) {
     return { ok: true, ...version, editor, selectionId, text, replaceable: !!replace };
   }
   if (typeof params.text !== 'string' || typeof params.selectionId !== 'string') {
-    return failure('INVALID_ARGUMENT', '需要指定 selectionId 和替换文本');
+    return failure('INVALID_ARGUMENT', t($ => $.errors.selection));
   }
-  if (selectionId !== params.selectionId) return failure('SELECTION_CHANGED', '选区已变化，请重新读取');
+  if (selectionId !== params.selectionId) return failure('SELECTION_CHANGED', t($ => $.errors.selectionChanged));
   const next = params.text.replace(/\r\n?/g, '\n');
   if (!replace || (editor === 'preview' && next.includes('\n'))) {
-    return failure('UNSUPPORTED_SELECTION', '请选择单段文本，多行或复杂内容请在源码中替换');
+    return failure('UNSUPPORTED_SELECTION', t($ => $.errors.singleParagraph));
   }
   if (params.dryRun || text === next) {
     return { ok: true, ...version, dryRun: !!params.dryRun, changed: false, wouldChange: text !== next };

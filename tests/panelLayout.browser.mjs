@@ -11,7 +11,7 @@ try {
   await server.listen();
   browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' });
-  const page = await browser.newPage({ viewport: { width: 1450, height: 850 }, deviceScaleFactor: 1.25 });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1450, height: 850 }, deviceScaleFactor: 1.25 });
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

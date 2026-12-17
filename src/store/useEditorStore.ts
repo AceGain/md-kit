@@ -1,7 +1,9 @@
+import { languagePreference } from '../i18n/languages.ts';
+import { applyLanguage, t } from '../i18n/index.ts';
 import { normalizeFsPath, isSameOrInsidePath } from '../lib/workspaceFiles.ts';
 import { create } from 'zustand';
 import { diskFormat, diskSnapshot, diskText } from '../lib/lineEndings.ts';
-import { WELCOME_MARKDOWN } from '../lib/sampleDoc.ts';
+import { welcomeMarkdown } from '../lib/sampleDoc.ts';
 import { DEFAULT_SHORTCUTS, loadShortcuts } from '../lib/shortcuts.ts';
 import {
   copyEntryTo,
@@ -87,6 +89,7 @@ function loadStoredSidebarManualWidth(): number | null {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
+  language: 'system',
   shortcuts: DEFAULT_SHORTCUTS,
   markdown: {
     tables: true,
@@ -130,6 +133,7 @@ function loadStoredSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...stored,
+      language: languagePreference(stored.language),
       shortcuts: loadShortcuts(stored.shortcuts),
       markdown: { ...DEFAULT_SETTINGS.markdown, ...stored.markdown },
     };
@@ -270,12 +274,13 @@ function persistWorkspacePaths(workspaces: WorkspaceFolder[]): void {
 }
 
 function createWelcomeTab(): DocumentTab {
+  const content = welcomeMarkdown();
   return {
     id: 'tab-welcome',
-    title: '欢迎使用.md',
+    title: t($ => $.editor.welcome),
     filePath: null,
-    content: WELCOME_MARKDOWN,
-    savedContent: WELCOME_MARKDOWN,
+    content,
+    savedContent: content,
     eol: '\n',
     revision: 0,
     updatedAt: Date.now(),
@@ -558,12 +563,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     flushEditors(get().activeTabId);
     const num = ++tabCounter;
     const metadata = get().settings.markdown.frontmatter
-      ? `---\ntitle: 未命名文档 ${num}\ndate: ${new Date().toISOString().slice(0, 10)}\ntags:\n  - 笔记\n---\n\n`
+      ? t($ => $.editor.metadata, { num, date: new Date().toISOString().slice(0, 10) })
       : '';
-    const content = metadata + `# 未命名文档 ${num}\n\n`;
+    const content = metadata + t($ => $.editor.initialTitle, { num });
     const tab: DocumentTab = {
       id: `tab-${Date.now()}-${num}`,
-      title: `未命名-${num}.md`,
+      title: t($ => $.editor.initialFile, { num }),
       filePath: null,
       content,
       savedContent: '',
@@ -708,15 +713,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (!latest || latest.filePath !== current.filePath || (canSave && !canSave(latest))) return null;
       if (get().tabs.some((tab) => tab.id !== tabId && tab.filePath &&
           normalizeFsPath(tab.filePath) === normalizeFsPath(path))) {
-        throw new Error('目标文件已在其他标签中打开');
+        throw new Error(t($ => $.errors.alreadyOpen));
       }
       if ([...deleting].some(base => isSameOrInsidePath(path, base))) {
-        throw new Error('目标正在删除，请另存为到其他位置');
+        throw new Error(t($ => $.errors.deleting));
       }
       const sameFile = current.filePath && normalizeFsPath(current.filePath) === normalizeFsPath(path);
       // Save As writes to a path not yet associated with the tab.
       const target = normalizeFsPath(path);
-      if (writingPaths.has(target)) throw new Error('目标文件正在保存');
+      if (writingPaths.has(target)) throw new Error(t($ => $.errors.saving));
       writingPaths.add(target);
       try {
         await writeTextFile(path, text, sameFile ? current.savedDisk : undefined);
@@ -855,10 +860,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if ([...writingPaths].some(target => isSameOrInsidePath(target, path)) ||
         get().tabs.some(tab => affected(tab) &&
         (needsSave(tab) || writes.has(tab.id)))) {
-      throw new Error('存在未保存或正在保存的文档，请先保存或关闭相关标签');
+      throw new Error(t($ => $.errors.busy));
     }
     if ([...deleting].some(base => isSameOrInsidePath(path, base) || isSameOrInsidePath(base, path))) {
-      throw new Error('正在删除此项目');
+      throw new Error(t($ => $.errors.removing));
     }
     deleting.add(path);
     try {
@@ -1175,7 +1180,7 @@ export function watchAutoSave(onError: (message: string) => void) {
       timers.set(tab.id, setTimeout(() => {
         timers.delete(tab.id);
         void useEditorStore.getState().saveTabById(tab.id).catch((err) => onError(
-          '自动保存「' + tab.title + '」失败，' + String(err),
+          t($ => $.errors.autoSave, { title: tab.title, error: String(err) }),
         ));
       }, 1500));
     }
@@ -1215,4 +1220,12 @@ export function selectTabLabels({ tabs }: EditorStore) {
     });
   }
   return labels;
+}
+
+applyLanguage(useEditorStore.getState().settings.language);
+useEditorStore.subscribe(({ settings }, previous) => {
+  if (previous.settings.language !== settings.language) applyLanguage(settings.language);
+});
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('languagechange', () => applyLanguage(useEditorStore.getState().settings.language));
 }

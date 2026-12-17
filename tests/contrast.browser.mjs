@@ -87,7 +87,7 @@ async function audit(page, label) {
 }
 
 async function run(browser, url, mode) {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 960 }, colorScheme: mode });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1600, height: 960 }, colorScheme: mode });
   page.setDefaultTimeout(10000);
   page.on('pageerror', error => failures.add(error.message));
   await page.goto(url);

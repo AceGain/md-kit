@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // Use real mouse and keyboard events. Keep file locations and clipboard writes
 // inside the browser fixture, independent of the developer's desktop.
 export async function checkNavigation(browser, url, check) {
-  const page = await browser.newPage({ viewport: { width: 1100, height: 720 }, colorScheme: 'light' });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1100, height: 720 }, colorScheme: 'light' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(6000);

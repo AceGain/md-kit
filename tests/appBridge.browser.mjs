@@ -12,7 +12,7 @@ try {
   await server.listen();
   browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'zh-CN' });
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
