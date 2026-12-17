@@ -6,23 +6,7 @@
     <Property Id="MDKIT_PREVIOUS_CHOICE" Secure="yes">
       <RegistrySearch Id="PreviousPathChoice" Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathChoice" Type="raw" />
     </Property>
-    <!-- Legacy installs have a PATH choice but no layout marker. Keep their
-         configured MCP command as a second name for the same NTFS file. -->
-    <Property Id="MDKIT_LAYOUT" Secure="yes">
-      <RegistrySearch Id="PreviousCliLayout" Root="HKLM" Key="Software\acegain\MD Kit" Name="CliLayout" Type="raw" />
-    </Property>
-    <SetProperty Id="MDKIT_LAYOUT" Action="LegacyCommand" Value="legacy" After="AppSearch" Sequence="first">
-      MDKIT_PREVIOUS_CHOICE AND NOT MDKIT_LAYOUT
-    </SetProperty>
-    <SetProperty Id="MDKIT_LAYOUT" Action="SingleCommand" Value="single" After="LegacyCommand" Sequence="first">
-      NOT MDKIT_LAYOUT
-    </SetProperty>
     <SetProperty Id="MDKIT_CLI_DIR" Value="[INSTALLDIR]cli" After="CostFinalize" />
-    <CustomAction Id="CreateLegacyCommand" Directory="INSTALLDIR" Execute="deferred" Impersonate="no"
-      ExeCommand="&quot;[SystemFolder]fsutil.exe&quot; hardlink create &quot;[INSTALLDIR]cli\mdkit.exe&quot; &quot;[INSTALLDIR]cli\mdkit-cli.exe&quot;" Return="ignore" />
-    <InstallExecuteSequence>
-      <Custom Action="CreateLegacyCommand" After="InstallFiles">$MDKitLegacyCommand = 3</Custom>
-    </InstallExecuteSequence>
     <Property Id="MDKIT_PREVIOUS_ENTRY" Secure="yes">
       <RegistrySearch Id="PreviousPathEntry" Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathOwned" Type="raw" />
     </Property>
@@ -59,18 +43,17 @@
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MDKitPathDlg" Order="99">NOT Installed</Publish>
     </UI>
     <DirectoryRef Id="INSTALLDIR">
-      <Component Id="MDKitLegacyCommand" Guid="*">
-        <Condition>MDKIT_LAYOUT = "legacy"</Condition>
-        <RegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="LegacyCommand" Type="integer" Value="1" KeyPath="yes" />
-        <RemoveFile Id="RemoveLegacyCommand" Name="mdkit.exe" Property="MDKIT_CLI_DIR" On="uninstall" />
-      </Component>
       <Component Id="MDKitCliPath" Guid="*">
         <Condition>MDKIT_PATH = "1" AND (MDKIT_PREVIOUS_ENTRY OR NOT MDKIT_PATH_LIST ~&gt;&lt; MDKIT_ENTRY)</Condition>
         <RegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathOwned" Type="string" Value="[INSTALLDIR]cli" KeyPath="yes" />
         <Environment Id="MDKitCliEnvironment" Name="PATH" Value="[INSTALLDIR]cli" Action="set" Part="last" System="yes" Permanent="no" />
       </Component>
       <Component Id="MDKitOpenWith" Guid="*">
-        <RegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="CliLayout" Type="string" Value="[MDKIT_LAYOUT]" />
+        <!-- Retire old CLI names even when the user opts out of PATH. -->
+        <RemoveFile Id="RemoveOldCli" Name="mdkit.exe" Property="MDKIT_CLI_DIR" On="install" />
+        <RemoveFile Id="RemoveOldHelper" Name="mdkit-fs.exe" Property="MDKIT_CLI_DIR" On="install" />
+        <RemoveRegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="CliLayout" />
+        <RemoveRegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="LegacyCommand" />
         <RegistryValue Root="HKLM" Key="Software\acegain\MD Kit" Name="CliPathChoice" Type="string" Value="choice[MDKIT_PATH]" />
         <RegistryKey Root="HKLM" Key="Software\Classes\MDKit.Markdown">
           <RegistryValue Type="string" Value="Markdown Document" KeyPath="yes" />

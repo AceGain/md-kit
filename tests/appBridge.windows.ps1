@@ -115,6 +115,11 @@ try {
     foreach ($exe in @($desktop,$client)) {
         if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Executable not found: $exe" }
     }
+    $commands = @(Get-ChildItem -LiteralPath (Join-Path $Dir 'cli') -File -Force -Filter '*.exe')
+    if ($commands.Count -ne 1 -or $commands[0].Name -ne 'mdkit-cli.exe') {
+        throw "Unexpected CLI executables: $($commands.Name -join ', ')"
+    }
+    Write-Check 'PASS only mdkit-cli.exe installed in cli'
     $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=(Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -Directory | Where-Object {Test-Path "$($_.FullName)\msedgewebview2.exe"} |Sort-Object Name -Descending|Select-Object -First 1).FullName
     if (!$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER) { throw 'WebView2 runtime not found' }
     $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $work 'webview'
