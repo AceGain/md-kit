@@ -577,9 +577,18 @@ pub fn run() {
         main.transparent = true;
         main.visible = false;
     }
-    let builder = tauri::Builder::default()
-        .plugin(language::plugin())
-        .manage(open_files::PendingFiles::startup());
+    let files = open_files::PendingFiles::startup();
+    let mut builder = tauri::Builder::default().plugin(language::plugin());
+    // Hint only. Paths still go through the authenticated application API
+    // after update recovery and the open-files subscription are ready.
+    if files.has_documents() {
+        builder = builder.plugin(
+            tauri::plugin::Builder::<_, ()>::new("mdkit-startup-file")
+                .js_init_script("window.__MDKIT_OPEN_ON_START__ = true;")
+                .build(),
+        );
+    }
+    let builder = builder.manage(files);
     #[cfg(windows)]
     let builder = builder
         .manage(startup::Startup::default())

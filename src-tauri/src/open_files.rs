@@ -15,6 +15,10 @@ fn documents(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<String> 
 }
 
 impl PendingFiles {
+    pub fn has_documents(&self) -> bool {
+        !self.0.lock().unwrap().is_empty()
+    }
+
     pub fn startup() -> Self {
         let args = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned());
         let cwd = std::env::current_dir().unwrap_or_default();

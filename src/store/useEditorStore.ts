@@ -502,24 +502,30 @@ interface EditorStore {
   resetSettings: () => void;
 }
 
-function recordLaunch(): boolean {
+function firstLaunch(): boolean {
   try {
     if (localStorage.getItem(STORAGE_LAUNCHED_KEY) !== null) return false;
     // Existing installations may have preferences or files from before this flag.
-    const firstLaunch = [STORAGE_SETTINGS_KEY, STORAGE_RECENT_KEY, STORAGE_WORKSPACES_KEY, STORAGE_WORKSPACE_KEY]
+    return [STORAGE_SETTINGS_KEY, STORAGE_RECENT_KEY, STORAGE_WORKSPACES_KEY, STORAGE_WORKSPACE_KEY]
       .every(key => localStorage.getItem(key) === null);
-    localStorage.setItem(STORAGE_LAUNCHED_KEY, '1');
-    return firstLaunch;
   } catch {
     return false;
   }
 }
 
+export function preloadStartupEditor() {
+  const { settings, viewMode } = useEditorStore.getState();
+  if (firstLaunch() || settings.showWelcomeOnStartup || '__MDKIT_OPEN_ON_START__' in window) {
+    preloadEditors(viewMode);
+  }
+}
+
 export function initializeStartupTabs(hasStartupFiles: boolean) {
   // Launching through a document counts as first use, even if the read fails.
-  const firstLaunch = recordLaunch();
+  const first = firstLaunch();
+  try { localStorage.setItem(STORAGE_LAUNCHED_KEY, '1'); } catch { /* Storage unavailable */ }
   const { tabs, settings } = useEditorStore.getState();
-  if (hasStartupFiles || tabs.length || (!firstLaunch && !settings.showWelcomeOnStartup)) return;
+  if (hasStartupFiles || tabs.length || (!first && !settings.showWelcomeOnStartup)) return;
   const tab = createWelcomeTab();
   useEditorStore.setState(tabSelection([tab], tab.id, []));
 }

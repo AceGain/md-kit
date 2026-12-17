@@ -1,4 +1,4 @@
-import { Component, Suspense, type ComponentProps, type ReactNode } from 'react';
+import { Component, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@astryxdesign/core/Button';
 import { Center } from '@astryxdesign/core/Center';
@@ -21,7 +21,7 @@ function EditorStatus({ retry }: { retry?: () => void }) {
 }
 
 // Each pane can load or recover independently, including in split mode.
-class EditorPane extends Component<{ renderEditor: () => ReactNode; retry: () => void }> {
+class EditorPane extends Component<{ children: ReactNode }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -30,19 +30,20 @@ class EditorPane extends Component<{ renderEditor: () => ReactNode; retry: () =>
 
   render() {
     if (this.state.failed) {
-      return <EditorStatus retry={() => {
-        this.props.retry();
-        this.setState({ failed: false });
-      }} />;
+      return <EditorStatus retry={() => this.setState({ failed: false })} />;
     }
-    return <Suspense fallback={<EditorStatus />}>{this.props.renderEditor()}</Suspense>;
+    return this.props.children;
   }
 }
 
-export function SourceEditor(props: ComponentProps<typeof source.Editor>) {
-  return <EditorPane retry={source.retry} renderEditor={() => <source.Editor {...props} />} />;
+export function SourceEditor(props: ComponentProps<typeof import('../components/SourceEditor').SourceEditor>) {
+  const Editor = source.useEditor();
+  if (!Editor || Editor === 'failed') return <EditorStatus retry={Editor ? source.retry : undefined} />;
+  return <EditorPane><Editor {...props} /></EditorPane>;
 }
 
-export function MilkdownEditor(props: ComponentProps<typeof preview.Editor>) {
-  return <EditorPane retry={preview.retry} renderEditor={() => <preview.Editor {...props} />} />;
+export function MilkdownEditor(props: ComponentProps<typeof import('../components/MilkdownEditor').MilkdownEditor>) {
+  const Editor = preview.useEditor();
+  if (!Editor || Editor === 'failed') return <EditorStatus retry={Editor ? preview.retry : undefined} />;
+  return <EditorPane><Editor {...props} /></EditorPane>;
 }

@@ -1,21 +1,36 @@
-import { lazy, type ComponentType } from 'react';
+import { useSyncExternalStore, type ComponentType } from 'react';
 import type { EditorViewMode } from '../types/editor.ts';
 
-// File reads and renders share one import. React.lazy also caches a rejection,
-// so retry must replace both the promise and the lazy component.
+// File reads and mounts share a single import. Publish the loaded component
+// immediately so the first keystroke needn't wait for a Suspense reveal.
 function editorModule<P extends object>(load: () => Promise<ComponentType<P>>) {
-  let pending: Promise<{ default: ComponentType<P> }> | undefined;
-  const read = () => pending ??= load().then(component => ({ default: component }));
-  let Editor = lazy(read);
+  const listeners = new Set<() => void>();
+  let state: ComponentType<P> | 'failed' | undefined;
+  let loading = false;
+  const snapshot = () => state;
+  function publish(next: typeof state) {
+    state = next;
+    loading = false;
+    listeners.forEach(listener => listener());
+  }
+  function preload() {
+    if (loading || state) return;
+    loading = true;
+    void load().then(publish, () => publish('failed'));
+  }
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    preload();
+    return () => { listeners.delete(listener); };
+  }
   return {
-    get Editor() { return Editor; },
-    preload() {
-      // The pane reports any failure once its document is visible.
-      void read().catch(() => {});
-    },
+    preload,
+    useEditor: () => useSyncExternalStore(subscribe, snapshot),
     retry() {
-      pending = undefined;
-      Editor = lazy(read);
+      if (state === 'failed') {
+        publish(undefined);
+        preload();
+      }
     },
   };
 }

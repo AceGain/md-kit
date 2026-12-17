@@ -23,6 +23,32 @@ const startupGroups: [string, RegExp][] = [
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react(), mermaidAssets(), {
+    name: 'mdkit-document-preload',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        // The native file hint is available before the main module executes.
+        // Request (but don't evaluate) just the preview's static dependencies.
+        const preview = Object.values(ctx.bundle ?? {}).find(chunk => chunk.type === 'chunk'
+          && chunk.facadeModuleId?.endsWith('/components/MilkdownEditor.tsx'));
+        if (!preview || preview.type !== 'chunk') return html;
+        const files = [preview.fileName, ...preview.imports, ...preview.viteMetadata?.importedCss ?? []]
+          .filter(file => !html.includes('"/' + file + '"'));
+        return [{ tag: 'script', injectTo: 'head', children: `
+          if (window.__MDKIT_OPEN_ON_START__) {
+            for (const file of ${JSON.stringify(files)}) {
+              const link = document.createElement('link');
+              link.rel = file.endsWith('.css') ? 'stylesheet' : 'modulepreload';
+              link.crossOrigin = '';
+              link.href = '/' + file;
+              document.head.appendChild(link);
+            }
+          }
+        ` }];
+      },
+    },
+  }, {
     name: "mdkit-startup-language",
     transformIndexHtml(html) {
       // Recovery must work even when the JS bundle fails to load.

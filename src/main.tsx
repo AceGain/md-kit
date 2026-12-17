@@ -11,7 +11,7 @@ import './index.css';
 import App from './App';
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { destroyWindow, guardWindowClose } from './lib/tauri';
-import { dirtyTabs, finishWrites } from './store/useEditorStore';
+import { dirtyTabs, finishWrites, preloadStartupEditor } from './store/useEditorStore';
 
 // Remount just the React tree. Reloading the webview would discard the
 // Zustand store, including all edits that haven't reached disk.
@@ -56,6 +56,7 @@ class EditorBoundary extends React.Component<React.PropsWithChildren, { failed: 
   }
 }
 
+preloadStartupEditor();
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     <EditorBoundary>

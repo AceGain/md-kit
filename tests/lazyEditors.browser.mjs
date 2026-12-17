@@ -28,6 +28,32 @@ try {
   browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' });
 
+  // A document launch can begin fetching preview assets before React even
+  // executes. Hold the entry to distinguish this from a post-mount import.
+  const opening = await browser.newPage({ locale: 'en-US' });
+  await opening.addInitScript(() => {
+    localStorage.setItem('mdkit.launched.v1', '1');
+    window.__MDKIT_OPEN_ON_START__ = true;
+  });
+  const boot = Promise.withResolvers();
+  const early = [];
+  opening.on('request', request => early.push(request.url()));
+  await opening.route(/\/assets\/index-[^/]+\.js$/, async route => {
+    await boot.promise;
+    await route.continue();
+  });
+  const hinted = opening.waitForRequest(milkdown, { timeout: 10000 });
+  await opening.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
+  try {
+    await hinted;
+    assert.ok(!early.some(url => source.test(url)));
+  } finally {
+    boot.resolve();
+  }
+  await opening.getByText('No Markdown documents open').waitFor();
+  assert.equal(await opening.locator('.milkdown, .cm-editor').count(), 0);
+  await opening.close();
+
   // An unused pane must not pull in its styles, even on an empty mode change.
   const { page, requests } = await emptyWorkspace();
   await page.keyboard.press('Control+/');
