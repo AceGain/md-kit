@@ -1,0 +1,4 @@
+interface:
+  display_name: "MD Kit"
+  short_description: "按章节编辑 Markdown、管理 YAML 属性，或处理 MD Kit 当前选区"
+  default_prompt: "用 $md-kit 读取 MD Kit 当前选区，给出一版保留原意和格式的润色建议，先不要替换原文。"
