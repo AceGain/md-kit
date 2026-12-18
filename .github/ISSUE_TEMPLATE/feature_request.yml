@@ -1,0 +1,29 @@
+name: Feature request / 功能建议
+description: Describe a task that MD Kit could make easier. / 描述希望 MD Kit 改进的使用场景。
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/AceGain/md-kit/issues) first. Use fictional examples. For vulnerabilities, follow the [security policy](https://github.com/AceGain/md-kit/security/policy).
+
+        请先[搜索已有议题](https://github.com/AceGain/md-kit/issues)，示例请使用虚构数据。疑似漏洞请按[安全策略](https://github.com/AceGain/md-kit/security/policy)私下报告。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 使用场景
+      description: Which part of the editor, CLI or MCP workflow gets in the way? / 编辑器、CLI 或 MCP 的哪一步给你带来了困难？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior / 期望的功能
+      description: Give an example of what you would do and what should happen. / 请举例描述操作步骤和期望结果。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds / 替代方案
+      description: What have you tried so far? / 你目前如何处理这个问题？

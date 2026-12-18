@@ -160,11 +160,6 @@ md-kit/
 
 ## 参与贡献
 
-欢迎通过 Issue 反馈问题或建议，也可以按以下步骤提交 Pull Request。
+提交步骤和各类改动的检查命令见[贡献指南](../CONTRIBUTING.md)。参与讨论和评审时请遵守[社区行为准则](../CODE_OF_CONDUCT.md)。
 
-1. Fork 本仓库并创建你的特性或修复分支：`git checkout -b feat/your-feature`
-2. 遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范提交变更（如 `feat(...)`、`fix(...)`、`docs(...)`）
-3. 确保本地执行 `pnpm build` 及 `pnpm tauri dev` 正常通过
-4. 向主分支发起 Pull Request 并清晰说明改动动机与测试方式
-
-如遇到 Bug 或有新需求，请在 [GitHub Issues](https://github.com/AceGain/md-kit/issues) 中反馈。
+遇到 Bug 或有新需求，请使用[议题表单](https://github.com/AceGain/md-kit/issues/new/choose)。疑似漏洞请按[安全策略](../SECURITY.md)私下报告。

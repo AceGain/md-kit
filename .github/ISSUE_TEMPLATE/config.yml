@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security policy / 安全策略
+    url: https://github.com/AceGain/md-kit/security/policy
+    about: Read how to report a vulnerability privately. / 了解如何私下报告安全漏洞。
+  - name: User guide / 使用指南
+    url: https://github.com/AceGain/md-kit/blob/main/docs/guide.zh-CN.md
+    about: Find editor shortcuts and workspace instructions in Simplified Chinese. / 查看编辑器快捷键和工作区用法。

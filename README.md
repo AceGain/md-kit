@@ -60,8 +60,9 @@ Run `pnpm test` for the app tests and `pnpm test:cli` for the CLI and MCP tests.
 
 MD Kit is maintained by [@AceGain](https://github.com/AceGain). See the [contributors](https://github.com/AceGain/md-kit/graphs/contributors) on GitHub.
 
-- Ask questions, report bugs or suggest features in [GitHub Issues](https://github.com/AceGain/md-kit/issues).
-- Pull requests are welcome. Describe what changed and how you tested it. See the [development guide](./docs/development.zh-CN.md) (Simplified Chinese).
+- Ask questions in [GitHub Issues](https://github.com/AceGain/md-kit/issues) or [report a bug or suggest a feature](https://github.com/AceGain/md-kit/issues/new/choose).
+- Read the [contributing guide](./CONTRIBUTING.md) and [code of conduct](./CODE_OF_CONDUCT.md) before opening a pull request. The [development guide](./docs/development.zh-CN.md) is available in Simplified Chinese.
+- Follow the [security policy](./SECURITY.md) to report vulnerabilities privately. See [Accessibility](./ACCESSIBILITY.md) for keyboard controls and how to report a barrier.
 
 ## License
 

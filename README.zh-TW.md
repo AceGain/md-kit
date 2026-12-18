@@ -60,8 +60,9 @@ pnpm tauri dev
 
 MD Kit 由 [@AceGain](https://github.com/AceGain) 維護。可在 GitHub 查看[貢獻者名單](https://github.com/AceGain/md-kit/graphs/contributors)。
 
-- 在 [GitHub Issues](https://github.com/AceGain/md-kit/issues) 提問、回報問題或建議新功能。
-- 歡迎提交 Pull Request，請說明變更內容和驗證方式。詳細流程請參閱[開發指南](./docs/development.zh-CN.md)（簡體中文）。
+- 在 [GitHub Issues](https://github.com/AceGain/md-kit/issues) 提問，或透過[議題表單](https://github.com/AceGain/md-kit/issues/new/choose)回報問題、建議新功能。
+- 提交 Pull Request 前請閱讀[貢獻指南](./CONTRIBUTING.md)和[社群行為準則](./CODE_OF_CONDUCT.md)。環境設定與測試方式請參閱[開發指南](./docs/development.zh-CN.md)（簡體中文）。
+- 疑似漏洞請依照[安全政策](./SECURITY.md)私下通報。鍵盤操作和無障礙問題回報方式請參閱[無障礙說明](./ACCESSIBILITY.md)。
 
 ## 授權條款
 
