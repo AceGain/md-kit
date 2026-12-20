@@ -246,6 +246,44 @@ try {
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.ProseMirror h1')).fontSize === '36px');
   assert.deepEqual(await sizes(), [36, 28.8, 24, 21.6, 19.2, 18]);
 
+  // Both panes share the document, but only the preview follows the Frame
+  // theme switch. Measure the first rendered text relative to the quote bar.
+  const markdown = '# Guide\n\n> Note with `tokens.json`\n\n[Docs](./docs.md)\n\n- Item\n\n| A | B |\n| --- | --- |\n| 1 | 2 |';
+  await page.evaluate(async content => {
+    const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');
+    editor().resetSettings();
+    editor().updateSettings({ colorMode: 'light' });
+    const tab = diskTab('C:/Notes/theme.md', content);
+    useEditorStore.setState(tabSelection([tab], tab.id, []));
+  }, markdown);
+  const quote = prose.locator('blockquote');
+  const indent = () => quote.evaluate(el =>
+    el.querySelector('p').getBoundingClientRect().left - el.getBoundingClientRect().left);
+  await quote.waitFor();
+  assert.equal(await indent(), 16);
+  assert.equal(await page.evaluate(() => editor().settings.nativePreview), false);
+  const heading = prose.locator('h1');
+  const font = () => heading.evaluate(h => getComputedStyle(h).fontFamily);
+  const originalFont = await font();
+  await page.evaluate(() => editor().setActiveSettingsSection('editor'));
+  const nativePreview = page.getByRole('switch', { name: '原生预览' });
+  assert.equal(await nativePreview.isChecked(), false);
+  await page.getByText('原生预览', { exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('mdkit.settings.v1')).nativePreview === true);
+  await page.evaluate(() => editor().setActiveView('editor'));
+  await quote.waitFor();
+  assert.notEqual(await font(), originalFont);
+  assert.equal(await indent(), 16);
+  const inline = () => quote.locator('code').evaluate(node => getComputedStyle(node).color);
+  const lightCode = await inline();
+  await page.evaluate(() => editor().updateSettings({ colorMode: 'dark' }));
+  await page.locator('.mdkit-milkdown-host[data-theme="dark"]').waitFor();
+  assert.notEqual(await inline(), lightCode);
+  await page.evaluate(() => editor().resetSettings());
+  await page.locator('.mdkit-milkdown-host:not([data-native-preview])').waitFor();
+  assert.equal(await font(), originalFont);
+  assert.equal(await page.evaluate(() => editor().tabs.at(-1).content), markdown);
+
   // A sudden resize can wrap a long preview twice while the sidebar slides.
   await page.evaluate(async () => {
     const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');

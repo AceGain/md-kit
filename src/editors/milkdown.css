@@ -7,7 +7,13 @@
   --mdkit-writing-space: 0;
 }
 
+/* Keep the canvas and editing controls shared. Native prose inherits the
+   installed Crepe Frame theme, including its typefaces and inline code. */
 .mdkit-milkdown-host .milkdown {
+  background: transparent;
+}
+
+.mdkit-milkdown-host:where(:not([data-native-preview])) .milkdown {
   --crepe-color-background: var(--color-background-surface);
   --crepe-color-on-background: var(--color-text-primary);
   --crepe-color-surface: var(--color-background-muted);
@@ -31,7 +37,6 @@
   --crepe-font-title: var(--font-family-heading, system-ui, -apple-system, sans-serif);
   --crepe-font-code: var(--font-family-code, ui-monospace, Consolas, monospace);
 
-  background: transparent;
   color: var(--color-text-primary);
 }
 
@@ -111,11 +116,11 @@
   background-color: var(--color-border-control);
 }
 
-.mdkit-milkdown-host .milkdown .ProseMirror hr:not(.mdkit-mermaid-preview *, .ProseMirror-selectednode) {
+.mdkit-milkdown-host:where(:not([data-native-preview])) .milkdown .ProseMirror hr:not(.mdkit-mermaid-preview *, .ProseMirror-selectednode) {
   background-color: var(--color-border-emphasized);
 }
 
-.mdkit-milkdown-host .milkdown-table-block table.children :is(th, td) {
+.mdkit-milkdown-host:where(:not([data-native-preview])) .milkdown-table-block table.children :is(th, td) {
   border-color: var(--color-border-emphasized);
 }
 
@@ -156,8 +161,11 @@
 .mdkit-milkdown-host .milkdown .ProseMirror {
   padding-block: var(--spacing-2) var(--mdkit-writing-space);
   font-size: var(--mdkit-editor-font-size, 15px);
-  line-height: var(--mdkit-editor-line-height, 1.75);
   outline: none;
+}
+
+.mdkit-milkdown-host:where(:not([data-native-preview])) .milkdown .ProseMirror {
+  line-height: var(--mdkit-editor-line-height, 1.75);
 }
 
 .mdkit-milkdown-host .milkdown .ProseMirror:not(.virtual-cursor-enabled) {
@@ -367,10 +375,13 @@
 
 /* Scale document headings with the editor font, keeping diagram labels independent. */
 .mdkit-milkdown-host .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6):not(:where(.mdkit-mermaid-preview *)) {
-  font-weight: var(--font-weight-semibold);
-  padding-block: 0;
   overflow-wrap: anywhere;
   scroll-margin-top: var(--spacing-6);
+}
+
+.mdkit-milkdown-host:where(:not([data-native-preview])) .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6):not(:where(.mdkit-mermaid-preview *)) {
+  font-weight: var(--font-weight-semibold);
+  padding-block: 0;
   border-radius: var(--radius-inner);
 
   &:is(h1) {

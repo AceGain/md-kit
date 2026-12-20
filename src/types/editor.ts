@@ -98,6 +98,7 @@ export interface AppSettings {
   showOutline: boolean;
   autoCollapseOutline: boolean;
   showEditorToolbar: boolean;
+  nativePreview: boolean;
   showYamlInPreview: boolean;
   showSourceLineNumbers: boolean;
   splitScrollSync: boolean;

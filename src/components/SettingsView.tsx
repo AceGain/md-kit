@@ -248,6 +248,17 @@ export function SettingsView() {
                 <Divider />
                 <VStack style={rowPadding}>
                   <Switch
+                    label={t($ => $.settings.nativePreview)}
+                    description={t($ => $.settings.nativePreviewHint)}
+                    value={settings.nativePreview}
+                    onChange={(value) => updateSettings({ nativePreview: value })}
+                    labelPosition="start"
+                    labelSpacing="spread"
+                  />
+                </VStack>
+                <Divider />
+                <VStack style={rowPadding}>
+                  <Switch
                     label={t($ => $.settings.showYaml)}
                     description={settings.markdown.frontmatter
                       ? t($ => $.settings.showYamlHint)

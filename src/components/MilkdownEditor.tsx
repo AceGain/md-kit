@@ -1,6 +1,7 @@
 import 'katex/dist/katex.min.css';
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
+import frameDark from '@milkdown/crepe/theme/frame-dark.css?inline';
 import '../editors/milkdown.css';
 import { useTranslation } from 'react-i18next';
 import { updateCrepeLanguage, toolbarLabels, blockLabels, codeLabels, imageLabels } from '../i18n/crepe';
@@ -734,6 +735,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
   const [failure, setFailure] = useState<Error>();
   const showToast = useToast();
   const extensions = useEditorStore((s) => s.settings.markdown);
+  const nativePreview = useEditorStore((s) => s.settings.nativePreview);
   useLayoutEffect(() => {
     // Detached tabs can still have a parser built with the old settings.
     let session = sessions.get(props.docKey);
@@ -757,6 +759,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
     <section
       ref={host}
       className="mdkit-milkdown-host"
+      data-native-preview={nativePreview || undefined}
       data-theme={props.isDark ? 'dark' : 'light'}
       onKeyDownCapture={(event) => {
         // ProseMirror consumes Escape before Astryx's document listener.
@@ -773,6 +776,9 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
           void openExternalLink(href);
         }
       }}>
+      {nativePreview && props.isDark && (
+        <style>{`.mdkit-milkdown-host[data-native-preview][data-theme="dark"] { ${frameDark} }`}</style>
+      )}
       {hints.map(({ anchorRef, content }) => (
         <Tooltip key={hintVersion + content} anchorRef={anchorRef} content={content} />
       ))}

@@ -108,6 +108,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showOutline: true,
   autoCollapseOutline: true,
   showEditorToolbar: true,
+  nativePreview: false,
   showYamlInPreview: true,
   showSourceLineNumbers: true,
   splitScrollSync: true,
