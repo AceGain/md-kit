@@ -60,7 +60,7 @@ pnpm build
 - **共享核心** 由 Rust 实现文档和工作区操作，供 Tauri 桌面端、CLI 和 MCP 服务复用。
 - **桌面容器与后端**：[Tauri 2](https://tauri.app/) + Rust (Edition 2024)
 - **前端框架**：[React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Vite](https://vite.dev/)
-- **界面与主题**：[Meta Astryx](https://github.com/meta/astryx) (`Neutral` 主题) + [Heroicons](https://heroicons.com/) / [Lucide](https://lucide.dev/)
+- **界面与主题**：[Meta Astryx](https://github.com/meta/astryx) （Neutral、GitHub、Solarized） + [Heroicons](https://heroicons.com/) / [Lucide](https://lucide.dev/)
 - **编辑器引擎**：[Milkdown Crepe](https://milkdown.dev/)（所见即所得）+ [CodeMirror 6](https://codemirror.net/)（源码模式与代码高亮）
 - **扩展渲染**：[KaTeX](https://katex.org/)（数学公式）+ [Mermaid](https://mermaid.js.org/)（图表）+ [yaml](https://github.com/eemeli/yaml)（Frontmatter 解析）
 - **状态管理**：[Zustand](https://zustand.docs.pmnd.rs/)
@@ -87,9 +87,13 @@ pnpm build
 
 ### 检查主题对比度
 
-`pnpm test` 会同时检查 Neutral 浅色和深色主题。正文对比度的项目目标为 7:1，辅助文字和语法高亮为 4.5:1，必要图标、控件边界和状态标记为 3:1。装饰线和可操作控件使用不同的颜色变量。
+调整 `src/themes/` 下的主题定义或调色板后，运行 `pnpm build:themes` 重新生成 `neutral/mdkit.*`，并将生成文件一起提交。
 
-修改主题或升级 Astryx、Milkdown、CodeMirror、Mermaid 后，运行 `pnpm test:contrast`。脚本启动独立的本地 Vite 服务和无头 Chrome，检查两种主题下的编辑器、设置、搜索和命令面板。可用 `CHROMIUM_PATH` 指定本机 Chrome 或 Edge 可执行文件。
+`pnpm test:themes` 检查主题预览、设置恢复、首帧、分屏、撤销、Mermaid 和独立语法配色。设置 `THEME_SHOTS` 可保存截图。
+
+`pnpm test` 会检查三套主题的浅色和深色令牌。正文对比度的项目目标为 7:1，辅助文字和语法高亮为 4.5:1，必要图标、控件边界和状态标记为 3:1。装饰线和可操作控件使用不同的颜色变量。
+
+修改主题或升级 Astryx、Milkdown、CodeMirror、Mermaid 后，运行 `pnpm test:contrast`。脚本启动独立的本地 Vite 服务和无头 Chrome，检查三套主题在明暗两种模式下的编辑器、设置、搜索和命令面板。可用 `CHROMIUM_PATH` 指定本机 Chrome 或 Edge 可执行文件。
 
 脚本会在 Mermaid 渲染期间模拟连续切换主题、编辑、清空、改语言、删除和切换标签页，检查过期的图表或错误信息是否覆盖新内容。主题往返测试会等字体加载、过渡和布局稳定，核对节点文字、连线和实际配色，再比较恢复原主题后的图像。比对只忽略抗锯齿差异，以及两张图中同一边缘上每个 RGB 通道最多 1 级的取整误差。图片尺寸变化或其他像素差异都会触发失败。
 
@@ -146,7 +150,7 @@ md-kit/
 │   ├── editors/                # 编辑器及样式按需加载、失败重试
 │   ├── lib/                    # 工具库（Frontmatter 解析、Mermaid 渲染、Tauri 命令封装等）
 │   ├── store/                  # Zustand 状态管理与偏好持久化
-│   ├── themes/                 # Meta Astryx Neutral 主题配置
+│   ├── themes/                 # Astryx 主题、配色令牌和语法高亮
 │   ├── types/                  # TypeScript 类型定义
 │   ├── App.tsx                 # 应用主布局与快捷键注册
 │   └── main.tsx                # 前端入口
