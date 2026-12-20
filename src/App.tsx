@@ -33,7 +33,7 @@ import {
   FolderOpenIcon,
   DocumentTextIcon,
 } from '@heroicons/react/24/outline';
-import { neutralTheme } from './themes/neutral/neutral.js';
+import { themes, ThemeContext } from './themes/registry';
 import {
   SPLIT_RATIO_MAX,
   SPLIT_RATIO_MIN,
@@ -1838,12 +1838,18 @@ export function App() {
   const isDark =
     colorMode === 'dark' || (colorMode === 'system' && prefersDark);
 
+  const mode = isDark ? 'dark' : 'light';
+  const family = useEditorStore(s => s.themePreview ?? s.settings.theme);
+  const appearance = useMemo(() => ({ family, mode } as const), [family, mode]);
+
   return (
-    <Theme theme={neutralTheme} mode={colorMode}>
+    <Theme theme={themes[family]} mode={mode}>
       <InternationalizationProvider locale={i18n.language} messages={componentMessages}>
-        <LayerProvider>
-          <DesktopSession isDark={isDark} />
-        </LayerProvider>
+        <ThemeContext.Provider value={appearance}>
+          <LayerProvider>
+            <DesktopSession isDark={isDark} />
+          </LayerProvider>
+        </ThemeContext.Provider>
       </InternationalizationProvider>
     </Theme>
   );

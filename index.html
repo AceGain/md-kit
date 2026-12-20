@@ -63,8 +63,18 @@
         const native = window.__TAURI_INTERNALS__;
         const messages = __STARTUP_MESSAGES__;
         const resolve = __RESOLVE_LOCALE__;
-        let preference;
-        try { preference = JSON.parse(localStorage.getItem('mdkit.settings.v1'))?.language; } catch {}
+        let settings;
+        try { settings = JSON.parse(localStorage.getItem('mdkit.settings.v1')); } catch {}
+        const preference = settings?.language;
+        const surfaces = __STARTUP_SURFACES__;
+        const mode = ['light', 'dark'].includes(settings?.colorMode) ? settings.colorMode
+          : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        const pair = settings?.modeThemes;
+        const known = id => typeof id === 'string' && Object.hasOwn(surfaces, id);
+        const family = pair?.[mode] ?? settings?.theme;
+        const loading = document.getElementById('startup');
+        loading.style.colorScheme = mode;
+        loading.style.backgroundColor = surfaces[known(family) ? family : 'neutral'][Number(mode === 'dark')];
         const system = window.__MDKIT_SYSTEM_LOCALE__;
         document.documentElement.lang = Object.hasOwn(messages, preference) ? preference
           : resolve('system', system ? [system] : navigator.languages);

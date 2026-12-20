@@ -7,6 +7,7 @@ import startupEN from './src/i18n/locales/en/startup.json' with { type: 'json' }
 import startupCN from './src/i18n/locales/zh-CN/startup.json' with { type: 'json' };
 import startupTW from './src/i18n/locales/zh-TW/startup.json' with { type: 'json' };
 import { resolveLocale } from './src/i18n/languages.ts';
+import { startupSurfaces } from './src/themes/palette.ts';
 import { launchKeys } from './src/lib/launch.ts';
 
 const host = process.env.TAURI_DEV_HOST;
@@ -64,6 +65,7 @@ export default defineConfig(() => ({
       // Recovery must work even when the JS bundle fails to load.
       const messages = JSON.stringify({ en: startupEN, 'zh-CN': startupCN, 'zh-TW': startupTW });
       return html.replace('__STARTUP_MESSAGES__', () => messages.replace(/</g, '\\u003c'))
+        .replace('__STARTUP_SURFACES__', () => JSON.stringify(startupSurfaces))
         .replace('__RESOLVE_LOCALE__', () => resolveLocale.toString());
     },
   }],

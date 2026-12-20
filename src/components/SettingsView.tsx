@@ -13,6 +13,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Divider } from '@astryxdesign/core/Divider';
+import { ThemeSettings } from './ThemeSettings';
 import { ShortcutSettings } from './ShortcutSettings';
 import { AiSettings } from './AiSettings';
 import { UpdateSettings } from './UpdateSettings';
@@ -126,6 +127,8 @@ export function SettingsView() {
                     options={colorModeOptions}
                   />
                 </HStack>
+                <Divider />
+                <ThemeSettings />
                 <Divider />
 
                 <HStack hAlign="between" vAlign="center" style={rowPadding} gap={4}>

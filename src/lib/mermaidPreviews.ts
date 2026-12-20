@@ -3,20 +3,21 @@ import { ViewPlugin, type EditorView } from '@codemirror/view';
 import { CodeMirrorBlock } from '@milkdown/kit/component/code-block';
 import { nodeViewCtx, SchemaReady } from '@milkdown/kit/core';
 import type { MilkdownPlugin } from '@milkdown/kit/ctx';
+import type { Appearance } from '../themes/palette';
 import { renderMermaidDiagram } from './mermaidRenderer';
 
 type Preview = {
   block: CodeMirrorBlock;
   apply: (html: string) => void;
   revision: number;
-  renderedDark?: boolean;
+  renderedTheme?: Appearance;
 };
 
 // Crepe supplies a fresh apply callback for every change. Bind it to the
 // mounted CodeMirror instance, which also distinguishes identical fences.
 export function createMermaidPreviews(layout: () => void) {
   const previews = new Map<EditorView, Preview>();
-  let theme: boolean | undefined;
+  let theme: Appearance | undefined;
 
   // Milkdown destroys offscreen editors even when the ProseMirror node survives.
   const lifetime = ViewPlugin.define(view => ({
@@ -25,21 +26,21 @@ export function createMermaidPreviews(layout: () => void) {
 
   async function refresh(view: EditorView, preview: Preview) {
     const revision = ++preview.revision;
-    const dark = theme;
+    const appearance = theme;
     const { block, apply } = preview;
-    if (dark === undefined || preview.renderedDark === dark) return;
+    if (appearance === undefined || preview.renderedTheme === appearance) return;
     const source = block.node.textContent;
     const current = () => previews.get(view) === preview && revision === preview.revision &&
       block.node.textContent === source && block.node.attrs.language?.toLowerCase() === 'mermaid';
     if (!source.trim() || !current()) return;
-    const result = await renderMermaidDiagram(source, dark, current);
+    const result = await renderMermaidDiagram(source, appearance, current);
     if (!result || !current()) return;
-    preview.renderedDark = undefined;
+    preview.renderedTheme = undefined;
     apply(result.html);
     requestAnimationFrame(() => {
       if (!current()) return;
       result.afterMount?.();
-      preview.renderedDark = dark;
+      preview.renderedTheme = appearance;
       layout();
     });
   }
@@ -77,9 +78,9 @@ export function createMermaidPreviews(layout: () => void) {
     lifetime,
     // Detaching a tab invalidates pending work. Reuse completed previews if
     // the tab comes back in the same theme.
-    setTheme(dark: boolean | undefined) {
-      if (theme === dark) return;
-      theme = dark;
+    setTheme(appearance: Appearance | undefined) {
+      if (theme === appearance) return;
+      theme = appearance;
       previews.forEach((preview, view) => void refresh(view, preview));
     },
   };

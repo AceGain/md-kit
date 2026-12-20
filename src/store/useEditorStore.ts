@@ -1,3 +1,4 @@
+import { readThemePreferences, themeDefaults, type Family } from '../themes/preferences.ts';
 import { preloadEditors } from '../editors/editorLoader.ts';
 import {
   firstLaunch, STORAGE_SETTINGS_KEY, STORAGE_LAUNCHED_KEY,
@@ -95,6 +96,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     relativeImages: true,
     frontmatter: true,
   },
+  ...themeDefaults,
   colorMode: 'system',
   fontSize: 15,
   lineHeight: 1.75,
@@ -124,11 +126,19 @@ function loadStoredSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    // Ignore legacy preview bar preferences when loading existing settings.
-    const { showFrontmatter: _show, propertyDisplay: _display, ...stored } = JSON.parse(raw);
+    // Migrate separate light/dark choices to the currently visible family.
+    const { showFrontmatter: _show, propertyDisplay: _display, modeThemes,
+      accent: _accent, ...stored } = JSON.parse(raw);
+    if (modeThemes) {
+      const dark = stored.colorMode === 'dark' || (stored.colorMode !== 'light' &&
+        window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+      stored.theme = modeThemes[dark ? 'dark' : 'light'] ?? stored.theme;
+    }
     return {
       ...DEFAULT_SETTINGS,
       ...stored,
+      ...readThemePreferences(stored),
+      colorMode: stored.colorMode === 'light' || stored.colorMode === 'dark' ? stored.colorMode : 'system',
       language: languagePreference(stored.language),
       shortcuts: loadShortcuts(stored.shortcuts),
       markdown: { ...DEFAULT_SETTINGS.markdown, ...stored.markdown },
@@ -424,6 +434,7 @@ interface EditorStore {
   } | null;
   pendingRenameEntry: EntryTarget | null;
   pendingDeleteEntry: EntryTarget | null;
+  themePreview?: Family;
   settings: AppSettings;
 
   // Tab & document actions
@@ -1172,6 +1183,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // ignore
     }
     set({
+      themePreview: undefined,
       settings: DEFAULT_SETTINGS,
       sidebarManualWidth: null,
       splitRatio: SPLIT_RATIO_DEFAULT,

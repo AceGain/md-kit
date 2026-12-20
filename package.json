@@ -24,6 +24,7 @@
     "i18n:extract": "i18next-cli extract",
     "i18n:check": "i18next-cli extract --dry-run --ci && node --test tests/i18n.test.mjs",
     "test:i18n": "pnpm i18n:check && node tests/i18n.browser.mjs",
+    "build:themes": "pnpm exec astryx theme build --family --family-key mdkit src/themes/neutral/neutralTheme.ts src/themes/githubTheme.ts src/themes/solarizedTheme.ts",
     "test:contrast": "node tests/contrast.browser.mjs",
     "dev": "vite",
     "build": "tsc -p tsconfig.node.json && tsc && vite build",

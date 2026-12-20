@@ -35,7 +35,10 @@ import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { restoredPosition, trackPosition } from '../store/updateSession';
 import { languages } from '@codemirror/language-data';
 import { oneDarkTheme } from '@codemirror/theme-one-dark';
-import { editorHighlight } from '../themes/neutral/editorHighlight';
+import { editorHighlight } from '../themes/editorHighlight';
+import { syntaxStyle } from '../themes/syntax';
+import type { Appearance } from '../themes/palette';
+import { useAppearance } from '../themes/registry';
 import { configureMarkdownExtensions } from '../lib/markdownExtensions';
 import { createMermaidPreviews } from '../lib/mermaidPreviews';
 import {
@@ -451,9 +454,9 @@ function createSession(
     });
   });
 
-  function sync(next: MilkdownEditorProps) {
+  function sync(next: MilkdownEditorProps, appearance?: Appearance) {
     props = next;
-    if (attached) diagrams?.setTheme(props.isDark);
+    if (attached && appearance) diagrams?.setTheme(appearance);
     if (!ready) return;
     const languageChanged = language !== locale();
     if (languageChanged) {
@@ -519,11 +522,11 @@ function createSession(
     requestAnimationFrame(layout);
   })();
 
-  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void, dark: boolean,
+  function attach(host: HTMLElement, publishHints: (hints: ToolHint[]) => void, appearance: Appearance,
                   onFailure: (error: unknown) => void) {
     attached = true;
     host.appendChild(root);
-    diagrams?.setTheme(dark);
+    diagrams?.setTheme(appearance);
     let disposed = false;
     let disconnectHints: (() => void) | undefined;
     let stopWritingSpace: (() => void) | undefined;
@@ -735,6 +738,9 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
   const [failure, setFailure] = useState<Error>();
   const showToast = useToast();
   const extensions = useEditorStore((s) => s.settings.markdown);
+  const appearance = useAppearance();
+  const { family, mode } = appearance;
+  const syntax = useEditorStore(s => s.settings.syntaxTheme);
   const nativePreview = useEditorStore((s) => s.settings.nativePreview);
   useLayoutEffect(() => {
     // Detached tabs can still have a parser built with the old settings.
@@ -744,7 +750,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       session = createSession(props, showToast, extensions);
       sessions.set(props.docKey, session);
     }
-    return session.attach(host.current!, setHints, props.isDark, error => {
+    return session.attach(host.current!, setHints, appearance, error => {
       if (sessions.get(props.docKey) !== session) return;
       sessions.delete(props.docKey);
       void session.destroy();
@@ -752,7 +758,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
     });
   }, [props.docKey, showToast, extensions, i18n.language]);
 
-  useLayoutEffect(() => sessions.get(props.docKey)?.sync(props), [props, i18n.language]);
+  useLayoutEffect(() => sessions.get(props.docKey)?.sync(props, appearance), [props, appearance, i18n.language]);
   if (failure) throw failure;
 
   return (
@@ -760,6 +766,7 @@ export const MilkdownEditor = memo(function MilkdownEditor(props: MilkdownEditor
       ref={host}
       className="mdkit-milkdown-host"
       data-native-preview={nativePreview || undefined}
+      style={syntaxStyle(family, mode, syntax, false)}
       data-theme={props.isDark ? 'dark' : 'light'}
       onKeyDownCapture={(event) => {
         // ProseMirror consumes Escape before Astryx's document listener.

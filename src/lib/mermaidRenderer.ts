@@ -1,19 +1,34 @@
 import { t } from '../i18n/index.ts';
+import { palettes, type Appearance } from '../themes/palette.ts';
 import type Mermaid from 'mermaid';
 
-let currentTheme: 'default' | 'dark' | null = null;
+let currentTheme: string | undefined;
 let renderCounter = 0;
 
-function ensureMermaidInitialized(mermaid: typeof Mermaid, isDark: boolean) {
-  const nextTheme = isDark ? 'dark' : 'default';
-  if (currentTheme === nextTheme) return;
+function ensureMermaidInitialized(mermaid: typeof Mermaid, { family, mode }: Appearance) {
+  const key = family + '-' + mode;
+  if (currentTheme === key) return;
+  const dark = mode === 'dark';
+  const p = family === 'neutral' ? undefined : palettes[family];
+  const i = dark ? 1 : 0;
   mermaid.initialize({
     startOnLoad: false,
-    theme: nextTheme,
+    theme: p ? 'base' : dark ? 'dark' : 'default',
+    ...(p && { themeVariables: {
+      darkMode: dark,
+      background: p.surface[i],
+      primaryColor: p.selection[i],
+      primaryTextColor: p.text[i],
+      primaryBorderColor: p.accent[i],
+      secondaryColor: p.muted[i],
+      tertiaryColor: p.surface[i],
+      lineColor: p.secondary[i],
+      textColor: p.text[i],
+    } }),
     securityLevel: 'loose',
     fontFamily: 'inherit',
   });
-  currentTheme = nextTheme;
+  currentTheme = key;
 }
 
 function escapeHtml(text: string): string {
@@ -66,24 +81,24 @@ let renderTail = Promise.resolve();
 
 export function renderMermaidDiagram(
   source: string,
-  isDark: boolean,
+  appearance: Appearance,
   current: () => boolean,
 ) {
-  const result = renderTail.then(() => current() ? render(source, isDark, current) : undefined);
+  const result = renderTail.then(() => current() ? render(source, appearance, current) : undefined);
   renderTail = result.then(() => {}, () => {});
   return result;
 }
 
 async function render(
   source: string,
-  isDark: boolean,
+  appearance: Appearance,
   current: () => boolean,
 ): Promise<{ html: string; afterMount?: () => void } | undefined> {
   const id = `mdkit-mermaid-${++renderCounter}`;
   try {
     const { default: mermaid } = await import('mermaid');
     if (!current()) return;
-    ensureMermaidInitialized(mermaid, isDark);
+    ensureMermaidInitialized(mermaid, appearance);
     const { svg, diagramType } = await mermaid.render(id, source.trim());
     const html = `<div class="mdkit-mermaid-preview">${svg}</div>`;
     if (diagramType !== 'journey') return { html };

@@ -2,10 +2,10 @@ import { t } from './i18n/index.ts';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 
-// Astryx base reset, component styles, neutral theme and application shell.
+// Astryx base reset, component styles, theme family and application shell.
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
-import './themes/neutral/neutral.css';
+import './themes/neutral/mdkit.css';
 import './index.css';
 
 import App from './App';

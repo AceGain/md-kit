@@ -35,12 +35,13 @@ import {
 } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
-import { githubLight, syntaxThemeStyle } from '@astryxdesign/core/theme/syntax';
+import { syntaxStyle } from '../themes/syntax';
+import { useAppearance } from '../themes/registry';
 import { Strikethrough, Table } from '@lezer/markdown';
 import { styleTags, tags } from '@lezer/highlight';
 import { languages } from '@codemirror/language-data';
 import { syntaxTree } from '@codemirror/language';
-import { listMarker, quoteMarker, sourceHighlight } from '../themes/neutral/editorHighlight';
+import { listMarker, quoteMarker, sourceHighlight } from '../themes/editorHighlight';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { restoredPosition, trackPosition } from '../store/updateSession';
 import type { CursorInfo } from '../types/editor';
@@ -206,12 +207,10 @@ const baseEditorTheme = EditorView.theme({
   },
 });
 
-// Local to the source view so fenced editors in the preview keep their theme.
 const lightSurfaceTheme = EditorView.theme({
   '&.cm-editor': {
-    ...syntaxThemeStyle(githubLight),
     color: 'var(--color-syntax-variable)',
-    backgroundColor: 'var(--color-syntax-background)',
+    backgroundColor: 'var(--color-background-surface)',
   },
 }, { dark: false });
 const darkSurfaceTheme = EditorView.theme(
@@ -260,6 +259,8 @@ export const SourceEditor = memo(function SourceEditor({
   onScrollElementReady,
 }: SourceEditorProps) {
   const { i18n } = useTranslation();
+  const { family, mode } = useAppearance();
+  const syntax = useEditorStore(s => s.settings.syntaxTheme);
   const phrases = useRef(new Compartment());
   const codeHighlight = useEditorStore((s) => s.settings.markdown.codeHighlight);
   const hostRef = useRef<HTMLElement | null>(null);
@@ -685,6 +686,7 @@ export const SourceEditor = memo(function SourceEditor({
     <section
       ref={hostRef}
       className="mdkit-source-host"
+      style={syntaxStyle(family, mode, syntax, true)}
       data-line-numbers={showLineNumbers ? 'true' : 'false'}
     />
   );

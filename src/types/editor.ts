@@ -1,3 +1,4 @@
+import type { ThemePreferences } from '../themes/preferences';
 import type { Shortcuts } from '../lib/shortcuts';
 
 export interface FileNode {
@@ -81,7 +82,7 @@ export interface MarkdownExtensions {
   frontmatter: boolean;
 }
 
-export interface AppSettings {
+export interface AppSettings extends ThemePreferences {
   language: import('../i18n/languages').Language;
   shortcuts: Shortcuts;
   markdown: MarkdownExtensions;

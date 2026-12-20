@@ -37,9 +37,9 @@ export const editorHighlight = syntaxHighlighting(HighlightStyle.define([
 export const listMarker = Tag.define(tags.separator);
 export const quoteMarker = Tag.define(tags.separator);
 
-// Match GitHub Light's markup roles to the source editor's syntax tokens.
+// Map Markdown to semantic syntax roles shared by all light palettes.
 // https://github.com/primer/github-vscode-theme/blob/main/src/theme-syntax.js
-const githubLightHighlight = HighlightStyle.define([
+const lightSourceHighlight = HighlightStyle.define([
   { tag: tags.quote, color: 'var(--color-syntax-tag)' },
   { tag: tags.link, color: 'var(--color-syntax-constant)' },
   ...codeStyles,
@@ -56,12 +56,12 @@ const darkSourceHighlight = HighlightStyle.define([
   { tag: tags.link, color: 'var(--color-syntax-function)' },
   ...codeStyles,
   { tag: [tags.contentSeparator, tags.separator], color: 'var(--color-syntax-function)' },
-  { tag: tags.heading, color: 'var(--color-text-error)', fontWeight: 'bold' },
+  { tag: tags.heading, color: 'var(--mdkit-source-heading, var(--color-text-error))', fontWeight: 'bold' },
   { tag: tags.monospace, color: 'var(--color-syntax-property)' },
   ...emphasis,
 ], { themeType: 'dark' });
 
 export const sourceHighlight = [
-  syntaxHighlighting(githubLightHighlight),
+  syntaxHighlighting(lightSourceHighlight),
   syntaxHighlighting(darkSourceHighlight),
 ];

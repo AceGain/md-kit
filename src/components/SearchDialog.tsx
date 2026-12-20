@@ -1,3 +1,4 @@
+import { families, isFamily } from '../themes/preferences';
 import { languages } from '../i18n/languages';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -123,6 +124,10 @@ export const SearchDialog = memo(function SearchDialog({
         label: isDark ? t($ => $.commands.light) : t($ => $.commands.dark),
         auxiliaryData: { group: t($ => $.commands.view) },
       },
+      ...Object.entries(families).map(([id, name]) => ({
+        id: 'theme:' + id, label: t($ => $.settings.theme) + ' · ' + name,
+        auxiliaryData: { group: t($ => $.commands.view) },
+      })),
       { id: 'cmd:settings', label: withShortcut(t($ => $.commands.settings), shortcuts.settings), auxiliaryData: { group: t($ => $.commands.system) } },
       { id: 'cmd:toggle-toolbar', label: settings.showEditorToolbar ? t($ => $.editor.hideToolbar) : t($ => $.commands.showToolbar), auxiliaryData: { group: t($ => $.commands.view) } },
     ];
@@ -193,7 +198,10 @@ export const SearchDialog = memo(function SearchDialog({
       updateSettings({ splitScrollSync: !settings.splitScrollSync });
     else if (id === 'cmd:toggle-theme')
       updateSettings({ colorMode: isDark ? 'light' : 'dark' });
-    else if (id === 'cmd:settings') setActiveView('settings');
+    else if (id.startsWith('theme:')) {
+      const family = id.slice(6);
+      if (isFamily(family)) updateSettings({ theme: family });
+    } else if (id === 'cmd:settings') setActiveView('settings');
     else if (id === 'cmd:toggle-toolbar') updateSettings({ showEditorToolbar: !settings.showEditorToolbar });
     else if (id.startsWith('tab:')) selectTab(id.slice(4));
     else if (id.startsWith('recent:')) {
