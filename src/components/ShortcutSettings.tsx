@@ -3,7 +3,8 @@ import { useState, type KeyboardEvent } from 'react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Divider } from '@astryxdesign/core/Divider';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { SettingsGroup } from './SettingsGroup';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Kbd } from '@astryxdesign/core/Kbd';
@@ -24,6 +25,19 @@ export function ShortcutSettings() {
   const [editing, setEditing] = useState<ShortcutId | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const groups: { title: string; actions: ShortcutId[] }[] = [
+    { title: t($ => $.settings.shortcutApp), actions: ['palette', 'search', 'settings'] },
+    { title: t($ => $.settings.shortcutFiles), actions: ['new', 'openFile', 'openFolder', 'save', 'saveAs'] },
+    { title: t($ => $.settings.shortcutTabs), actions: ['cycleView', 'recentTab', 'reverseRecentTab', 'close'] },
+    { title: t($ => $.settings.shortcutEdit), actions: ['bold', 'italic', 'strikethrough', 'properties'] },
+  ];
+  const filter = query.trim().toLowerCase().replace(/\s/g, '');
+  const visible = groups.map(({ title, actions }) => ({
+    title,
+    actions: actions.filter(id => [title, SHORTCUT_LABELS[id], shortcuts[id] || t($ => $.settings.unbound)]
+      .some(text => text.toLowerCase().replace(/\s/g, '').includes(filter))),
+  })).filter(group => group.actions.length);
   const customized = SHORTCUT_IDS.some((id) => shortcuts[id] !== DEFAULT_SHORTCUTS[id]);
   const error = draft === null
     ? t($ => $.settings.shortcutHint)
@@ -65,10 +79,14 @@ export function ShortcutSettings() {
           onClick={() => setResetOpen(true)}
         />
       </HStack>
-      <VStack gap={0}>
-        {SHORTCUT_IDS.map((id) => (
-          <VStack key={id} gap={0}>
-            <HStack hAlign="between" vAlign="center" gap={2} paddingBlock={2}>
+      <TextInput label={t($ => $.settings.shortcutSearch)} isLabelHidden
+        placeholder={t($ => $.settings.shortcutSearch)} value={query} onChange={setQuery}
+        hasClear width="100%" />
+      {visible.length === 0 && <Text color="secondary">{t($ => $.settings.noMatch)}</Text>}
+      {visible.map(({ title, actions }) => (
+        <SettingsGroup key={title} title={title}>
+          {actions.map(id => (
+            <HStack hAlign="between" vAlign="center" gap={2} key={id}>
               <Text type="body">{SHORTCUT_LABELS[id]}</Text>
               <HStack vAlign="center" gap={2}>
                 {shortcuts[id] ? <Kbd keys={shortcuts[id]} /> : <Text color="secondary">{t($ => $.settings.unbound)}</Text>}
@@ -85,10 +103,9 @@ export function ShortcutSettings() {
                 />
               </HStack>
             </HStack>
-            <Divider />
-          </VStack>
-        ))}
-      </VStack>
+          ))}
+        </SettingsGroup>
+      ))}
       <Dialog
         isOpen={editing !== null}
         onOpenChange={(open) => { if (!open) setEditing(null); }}

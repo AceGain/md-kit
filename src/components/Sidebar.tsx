@@ -38,6 +38,8 @@ import {
   ArrowDownTrayIcon,
   ArrowLeftIcon,
   SwatchIcon,
+  WindowIcon,
+  CodeBracketIcon,
   PencilSquareIcon,
   CommandLineIcon,
   SparklesIcon,
@@ -86,10 +88,22 @@ function SettingsNavigation() {
         t($ => $.settings.appearanceKeywords),
     },
     {
+      key: 'layout',
+      label: t($ => $.settings.layout),
+      icon: WindowIcon,
+      keywords: t($ => $.settings.layoutKeywords),
+    },
+    {
       key: 'editor',
       label: t($ => $.settings.editor),
       icon: PencilSquareIcon,
       keywords: t($ => $.settings.editorKeywords),
+    },
+    {
+      key: 'markdown',
+      label: 'Markdown',
+      icon: CodeBracketIcon,
+      keywords: t($ => $.settings.markdownKeywords),
     },
     {
       key: 'workspace',

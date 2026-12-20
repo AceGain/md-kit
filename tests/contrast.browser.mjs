@@ -116,10 +116,12 @@ async function checkBackdrop(page, mode) {
   assert.deepEqual(await sample(), fallback);
 }
 
-async function run(browser, url, mode) {
+async function run(browser, url, mode, family) {
+  const label = family + '-' + mode;
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1600, height: 960 }, colorScheme: mode });
   page.setDefaultTimeout(10000);
   page.on('pageerror', error => failures.add(error.message));
+  await page.addInitScript(theme => localStorage.setItem('mdkit.settings.v1', JSON.stringify({ theme, showWelcomeOnStartup: true })), family);
   await page.goto(url);
   await page.locator('.milkdown-list-item-block .ordered').first().waitFor();
   await checkBackdrop(page, mode);
@@ -155,7 +157,7 @@ async function run(browser, url, mode) {
       }
     }
   }
-  await audit(page, mode + '-welcome');
+  await audit(page, label + '-welcome');
   await page.mouse.move(0, 0);
   if (shots) {
     await page.locator('.milkdown .checked').first().locator('xpath=ancestor::ul[1]').screenshot({
@@ -170,7 +172,7 @@ async function run(browser, url, mode) {
   const properties = page.getByRole('dialog', { name: '编辑属性' });
   const value = properties.getByRole('textbox', { name: '属性值' });
   await value.fill('New author');
-  await audit(page, mode + '-properties');
+  await audit(page, label + '-properties');
   await check(page, 'dialog[open] .astryx-text-input input');
   await check(page, 'dialog[open] .astryx-button:has-text("应用")');
   // A real Enter press also exercises the browser's default button activation
@@ -217,34 +219,36 @@ async function run(browser, url, mode) {
       await check(page, '.mdkit-source-host .cm-focused .cm-lineNumbers .cm-activeLineGutter');
       await check(page, '.mdkit-source-host .cm-line span');
     }
-    await audit(page, mode + '-' + view);
+    await audit(page, label + '-' + view);
   }
-  for (const section of ['appearance', 'editor', 'workspace', 'shortcuts', 'updates']) {
+  for (const section of ['appearance', 'layout', 'editor', 'markdown', 'workspace', 'shortcuts', 'ai', 'updates']) {
     await page.evaluate(section => window.editor().setActiveSettingsSection(section), section);
     await page.getByPlaceholder('搜索设置…').waitFor();
     if (section === 'appearance') {
       await check(page, '.astryx-text-input input', 'color', 4.5, '::placeholder');
       await check(page, '.astryx-selector', 'borderTopColor', 3);
+    }
+    if (section === 'layout') {
       for (const state of [':not([data-checked])', '[data-checked]']) {
-        const track = '.astryx-switch' + state;
+        const track = '.astryx-switch:visible' + state;
         await check(page, track, 'backgroundColor', 3);
         await check(page, track + ' .astryx-switch-thumb', 'backgroundColor', 3);
       }
     }
-    await audit(page, mode + '-' + section);
+    await audit(page, label + '-' + section);
   }
   await page.evaluate(() => {
     window.editor().setActiveView('editor');
     window.editor().setSearchOpen(true);
   });
   await page.getByPlaceholder('输入关键字搜索 Markdown 内容…').waitFor();
-  await audit(page, mode + '-search');
+  await audit(page, label + '-search');
   await check(page, 'input[placeholder="输入关键字搜索 Markdown 内容…"]', 'color', 4.5, '::placeholder');
   await page.keyboard.press('Escape');
   await page.getByPlaceholder('输入关键字搜索 Markdown 内容…').waitFor({ state: 'hidden' });
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('搜索命令、文档或正文…').waitFor();
-  await audit(page, mode + '-commands');
+  await audit(page, label + '-commands');
   await check(page, 'input[placeholder="搜索命令、文档或正文…"]', 'color', 4.5, '::placeholder');
   await page.close();
 }
@@ -262,7 +266,9 @@ try {
   const url = server.resolvedUrls.local[0];
   await checkNavigation(browser, url, check);
   await checkMermaidRaces(browser, url);
-  for (const mode of ['light', 'dark']) await run(browser, url, mode);
+  for (const family of ['github', 'solarized', 'neutral']) {
+    for (const mode of ['light', 'dark']) await run(browser, url, mode, family);
+  }
   assert.equal(failures.size, 0, [...failures].join('\n'));
   console.log(checks, 'contrast checks passed');
 } finally {

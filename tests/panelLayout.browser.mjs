@@ -144,6 +144,7 @@ try {
   await toggle.click();
   await expectSidebar(true);
   await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '界面布局', exact: true }).click();
   for (const label of ['自动收起和展开左侧菜单栏', '自动收起和展开大纲']) {
     await page.getByText(label, { exact: true }).click();
   }
@@ -278,7 +279,7 @@ try {
   const palette = githubLight.tokens;
   assert.deepEqual(light, [palette.constant, palette.constant, palette.string, palette.constant,
     palette.punctuation, palette.tag, palette.type]);
-  await page.evaluate(() => editor().setActiveSettingsSection('editor'));
+  await page.evaluate(() => editor().setActiveSettingsSection('markdown'));
   const nativePreview = page.getByRole('switch', { name: '原生预览' });
   assert.equal(await nativePreview.isChecked(), false);
   await page.getByText('原生预览', { exact: true }).click();
