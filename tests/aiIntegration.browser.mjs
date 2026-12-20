@@ -25,11 +25,12 @@ try {
   await page.evaluate(async ({ executable, root }) => {
     const { mockIPC, mockWindows } = await import('/node_modules/@tauri-apps/api/mocks.js');
     window.isTauri = true;
-    window.info = { installed: true, onPath: true, executable, skillDir: 'C:\\Users\\Name\\.codex\\skills\\md-kit', skillInstalled: false };
+    window.info = { installed: true, onPath: true, executable: '\\\\?\\' + executable,
+      skillDir: 'C:\\Users\\Name\\.codex\\skills/md-kit', skillInstalled: false };
     mockWindows('main');
     mockIPC(cmd => {
       if (cmd === 'ai_integration') return { ...window.info };
-      if (cmd === 'plugin:dialog|open') return root;
+      if (cmd === 'plugin:dialog|open') return '\\\\?\\' + root;
       if (cmd === 'install_mdkit_skill') window.info.skillInstalled = true;
     }, { shouldMockEvents: true });
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: text => { window.copied = text; } } });
@@ -38,6 +39,12 @@ try {
   await page.getByPlaceholder('搜索设置…').fill('快捷键');
   await page.getByText('恢复全部默认快捷键', { exact: true }).first().waitFor();
   await page.getByPlaceholder('搜索设置…').fill('cli');
+  await page.getByText(executable, { exact: true }).waitFor();
+  await page.getByText('C:\\Users\\Name\\.codex\\skills\\md-kit', { exact: true }).waitFor();
+  if (process.env.AI_SCREENSHOT) {
+    await page.getByPlaceholder('搜索设置…').fill('');
+    await page.screenshot({ path: process.env.AI_SCREENSHOT });
+  }
   await click('复制 CLI 路径');
   assert.equal(await page.evaluate(() => window.copied), executable);
   await click('选择文件夹');
@@ -45,7 +52,6 @@ try {
   assert.deepEqual(JSON.parse(await page.evaluate(() => window.copied)), {
     mcpServers: { mdkit: { command: executable, args: ['mcp', 'serve', '--root', root] } },
   });
-  if (process.env.AI_SCREENSHOT) await page.screenshot({ path: process.env.AI_SCREENSHOT });
   await click('安装 Skill');
   await page.getByText('已安装', { exact: true }).waitFor();
   await page.evaluate(() => { window.info.installed = false; });

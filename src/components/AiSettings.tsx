@@ -8,6 +8,7 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { isTauriRuntime, openFolderDialog } from '../lib/tauri';
+import { integrationPath } from '../lib/integrationPath';
 import { useEditorStore } from '../store/useEditorStore';
 
 interface Integration {
@@ -34,7 +35,13 @@ export function AiSettings() {
     let active = true;
     setFailed(false);
     void invoke<Integration>('ai_integration').then(
-      result => { if (active) setStatus(result); },
+      result => {
+        if (active) setStatus({
+          ...result,
+          executable: integrationPath(result.executable),
+          skillDir: integrationPath(result.skillDir),
+        });
+      },
       () => { if (active) setFailed(true); },
     );
     return () => { active = false; };
@@ -72,7 +79,7 @@ export function AiSettings() {
   }
 
   const config = status?.installed && root ? JSON.stringify({
-    mcpServers: { mdkit: { command: status.executable, args: ['mcp', 'serve', '--root', root] } },
+    mcpServers: { mdkit: { command: status.executable, args: ['mcp', 'serve', '--root', integrationPath(root)] } },
   }, null, 2) : null;
 
   return (

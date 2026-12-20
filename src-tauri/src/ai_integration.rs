@@ -21,7 +21,7 @@ fn skill_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| env::home_dir().map(|home| home.join(".codex")))?;
-    Some(home.join("skills/md-kit"))
+    Some(home.join("skills").join("md-kit"))
 }
 
 fn status(cli: &Path, skill_dir: PathBuf, paths: impl Iterator<Item = PathBuf>) -> Integration {
