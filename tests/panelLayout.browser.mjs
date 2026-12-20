@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { githubLight } from '@astryxdesign/core/theme/syntax';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
@@ -265,6 +266,18 @@ try {
   const heading = prose.locator('h1');
   const font = () => heading.evaluate(h => getComputedStyle(h).fontFamily);
   const originalFont = await font();
+  const colors = () => page.locator('.mdkit-source-host .cm-content').evaluate(el => {
+    const tokens = [...el.querySelectorAll('span')];
+    const ctx = document.createElement('canvas').getContext('2d');
+    return ['Guide', 'Docs', './docs.md', 'tokens.json', '|', 'Note with', '-'].map(text => {
+      ctx.fillStyle = getComputedStyle(tokens.find(node => node.textContent.trim() === text)).color;
+      return ctx.fillStyle;
+    });
+  });
+  const light = await colors();
+  const palette = githubLight.tokens;
+  assert.deepEqual(light, [palette.constant, palette.constant, palette.string, palette.constant,
+    palette.punctuation, palette.tag, palette.type]);
   await page.evaluate(() => editor().setActiveSettingsSection('editor'));
   const nativePreview = page.getByRole('switch', { name: '原生预览' });
   assert.equal(await nativePreview.isChecked(), false);
@@ -274,11 +287,13 @@ try {
   await quote.waitFor();
   assert.notEqual(await font(), originalFont);
   assert.equal(await indent(), 16);
+  assert.deepEqual(await colors(), light);
   const inline = () => quote.locator('code').evaluate(node => getComputedStyle(node).color);
   const lightCode = await inline();
   await page.evaluate(() => editor().updateSettings({ colorMode: 'dark' }));
   await page.locator('.mdkit-milkdown-host[data-theme="dark"]').waitFor();
   assert.notEqual(await inline(), lightCode);
+  assert.notDeepEqual(await colors(), light);
   await page.evaluate(() => editor().resetSettings());
   await page.locator('.mdkit-milkdown-host:not([data-native-preview])').waitFor();
   assert.equal(await font(), originalFont);

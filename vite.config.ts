@@ -79,7 +79,7 @@ export default defineConfig(() => ({
     exclude: ["elkjs/lib/elk.bundled.js"],
     include: [
       "elkjs/lib/elk-api.js", "fflate", "@astryxdesign/core/ContextMenu", "@astryxdesign/core/CodeBlock",
-      "@astryxdesign/core/i18n", "@astryxdesign/core/locales/zh-CN.generated.js",
+      "@astryxdesign/core/theme/syntax", "@astryxdesign/core/i18n", "@astryxdesign/core/locales/zh-CN.generated.js",
       "@astryxdesign/core/locales/zh-TW.generated.js", "react-i18next", "@vue/reactivity",
     ],
   },

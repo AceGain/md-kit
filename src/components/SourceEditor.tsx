@@ -35,10 +35,12 @@ import {
 } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
-import { Strikethrough } from '@lezer/markdown';
+import { githubLight, syntaxThemeStyle } from '@astryxdesign/core/theme/syntax';
+import { Strikethrough, Table } from '@lezer/markdown';
+import { styleTags, tags } from '@lezer/highlight';
 import { languages } from '@codemirror/language-data';
 import { syntaxTree } from '@codemirror/language';
-import { editorHighlight } from '../themes/neutral/editorHighlight';
+import { listMarker, quoteMarker, sourceHighlight } from '../themes/neutral/editorHighlight';
 import { registerEditor, useEditorStore } from '../store/useEditorStore';
 import { restoredPosition, trackPosition } from '../store/updateSession';
 import type { CursorInfo } from '../types/editor';
@@ -204,7 +206,14 @@ const baseEditorTheme = EditorView.theme({
   },
 });
 
-const lightSurfaceTheme = EditorView.theme({}, { dark: false });
+// Local to the source view so fenced editors in the preview keep their theme.
+const lightSurfaceTheme = EditorView.theme({
+  '&.cm-editor': {
+    ...syntaxThemeStyle(githubLight),
+    color: 'var(--color-syntax-variable)',
+    backgroundColor: 'var(--color-syntax-background)',
+  },
+}, { dark: false });
 const darkSurfaceTheme = EditorView.theme(
   {
     '&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
@@ -225,9 +234,19 @@ function buildLineNumbersExtension(show: boolean) {
   return show ? [lineNumbers(), highlightActiveLineGutter()] : [];
 }
 
-function buildThemeExtension(isDark: boolean) {
-  return [isDark ? darkSurfaceTheme : lightSurfaceTheme, editorHighlight];
-}
+// Distinguish Markdown delimiters from prose without scanning the document
+// or treating the contents of fenced code blocks as Markdown.
+const markdownStyles = {
+  props: [styleTags({
+    HeaderMark: tags.heading,
+    'TableHeader/...': tags.strong,
+    ListMark: listMarker,
+    QuoteMark: quoteMarker,
+    'TableDelimiter LinkMark CodeMark': tags.separator,
+    'InlineCode/...': tags.monospace,
+    URL: tags.string,
+  })],
+};
 
 export const SourceEditor = memo(function SourceEditor({
   ref,
@@ -380,9 +399,10 @@ export const SourceEditor = memo(function SourceEditor({
       isSplit ? [] : scrollPastEnd(),
       history(),
       EditorView.lineWrapping,
-      markdown({ codeLanguages: codeHighlight ? languages : [], extensions: [Strikethrough] }),
+      markdown({ codeLanguages: codeHighlight ? languages : [], extensions: [Strikethrough, Table, markdownStyles] }),
+      sourceHighlight,
       phrases.current.of(codePhrases()),
-      themeCompartment.of(buildThemeExtension(initialIsDarkRef.current)),
+      themeCompartment.of(initialIsDarkRef.current ? darkSurfaceTheme : lightSurfaceTheme),
       baseEditorTheme,
       flashLineField,
       keymap.of([
@@ -600,7 +620,7 @@ export const SourceEditor = memo(function SourceEditor({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: themeCompartmentRef.current.reconfigure(buildThemeExtension(isDark)),
+      effects: themeCompartmentRef.current.reconfigure(isDark ? darkSurfaceTheme : lightSurfaceTheme),
     });
   }, [isDark]);
 
