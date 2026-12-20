@@ -28,6 +28,12 @@ export function isTauriRuntime(): boolean {
   }
 }
 
+// Only an early intent hint. Paths still come from the native queue after
+// update recovery, with the listener installed before the first drain.
+export function isDocumentLaunch() {
+  return isTauriRuntime() && '__MDKIT_OPEN_ON_START__' in window;
+}
+
 export async function setWallpaperBackdrop(dark: boolean): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>('set_wallpaper_backdrop', { dark }).catch(() => false);

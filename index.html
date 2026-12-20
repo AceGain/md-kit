@@ -5,8 +5,19 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MD Kit</title>
+    <script>
+      // WebView2 can keep the first painted surface throughout the Windows
+      // opening animation. Save this frame for the requested document.
+      if (window.__TAURI_INTERNALS__ && window.__MDKIT_OPEN_ON_START__) {
+        document.documentElement.setAttribute('data-mdkit-opening', '');
+        // Keep recovery independent of the app bundle. Show the loading
+        // surface before the native monitor exposes a stalled window at 800 ms.
+        setTimeout(() => document.documentElement.removeAttribute('data-mdkit-opening'), 500);
+      }
+    </script>
     <style>
       /* This surface must work even if the application bundle fails to load. */
+      html[data-mdkit-opening] { display: none; }
       #startup, #startup [hidden] { display: none; }
       #startup nav { display: flex; align-items: center; gap: 1rem; }
       #startup a, #startup button {
@@ -84,6 +95,7 @@
           if (!ready && actions.hidden) message.textContent = text().slow;
         };
         const failure = (event, text) => {
+          document.documentElement.removeAttribute('data-mdkit-opening');
           message.textContent = text;
           actions.hidden = false;
           report(event);

@@ -44,6 +44,7 @@ export const StatusBar = memo(function StatusBar() {
   const { t } = useTranslation();
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
+  const openingFile = useEditorStore((s) => s.openingFile);
   const workspaces = useEditorStore((s) => s.workspaces);
   const cursorInfo = useEditorStore((s) => s.cursorInfo);
 
@@ -75,7 +76,11 @@ export const StatusBar = memo(function StatusBar() {
   }, [workspaces, activeTab?.filePath]);
 
   if (!activeTab) {
-    return null;
+    return openingFile && (
+      <footer className="mdkit-statusbar" aria-label={t($ => $.editor.status)}>
+        <Text type="supporting" color="secondary" maxLines={1}>{openingFile.path}</Text>
+      </footer>
+    );
   }
 
   const isDirty = needsSave(activeTab);

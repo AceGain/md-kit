@@ -24,9 +24,140 @@ async function emptyWorkspace() {
   return { page, requests };
 }
 
+// Exercise the real startup path. A final screenshot would miss an empty
+// workspace that mounted and disappeared while the native file was in flight.
+async function documentLaunch(scenario) {
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1320, height: 860 } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(scenario => {
+    window.isTauri = true;
+    window.__MDKIT_OPEN_ON_START__ = true;
+    localStorage.setItem('mdkit.launched.v1', '1');
+    localStorage.setItem('mdkit.settings.v1', JSON.stringify({
+      integratedTitleBar: scenario === 'slow', showWelcomeOnStartup: scenario === 'fast',
+    }));
+    const queue = Promise.withResolvers();
+    const read = Promise.withResolvers();
+    window.deliverPaths = queue.resolve;
+    window.finishRead = read.resolve;
+    window.trace = { empty: false, ready: [], reads: 0, firstWidth: null, visibleWidth: null };
+    let editorFrame = false;
+    const layout = new ResizeObserver(entries => {
+      if (document.documentElement.hasAttribute('data-mdkit-opening')) return;
+      window.trace.firstWidth ??= entries[0].target.getBoundingClientRect().width;
+      if (entries.some(entry => entry.contentRect.width > 0)) editorFrame = true;
+    });
+    const observer = new MutationObserver(() => {
+      const editor = document.querySelector('.ProseMirror[contenteditable=true]');
+      if (editor && !editorFrame) layout.observe(editor);
+      if (document.querySelector('.mdkit-document-stage')?.textContent.includes('没有打开的 Markdown 文档')) {
+        window.trace.empty = true;
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true, characterData: true });
+    window.addEventListener('mdkit:ready', () => {
+      // The native window is hidden during layout. From this point on the
+      // document should keep its width and the sidebar should stay in place.
+      const editor = document.querySelector('.ProseMirror[contenteditable=true]');
+      if (editor) window.trace.visibleWidth = editor.getBoundingClientRect().width;
+      window.trace.ready.push(editorFrame);
+    });
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      transformCallback: () => 1, unregisterCallback() {}, convertFileSrc: path => path,
+      async invoke(command) {
+        if (command === 'plugin:store|get') return [null, false];
+        if (command === 'plugin:store|load' || command === 'plugin:event|listen') return 1;
+        if (command === 'document_stamps') return ['unchanged'];
+        if (command === 'take_open_files') {
+          if (scenario === 'slow') await queue.promise;
+          return scenario === 'stale' ? [] : ['C:/docs/文档 1.md'];
+        }
+        if (command === 'read_text_file') {
+          window.trace.reads++;
+          if (scenario === 'slow') await read.promise;
+          if (scenario === 'retry' && window.trace.reads === 1) throw Error('Read failed');
+          return scenario === 'blank' ? '' : '# Launch test';
+        }
+        return null;
+      },
+    };
+  }, scenario);
+  await page.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
+  const stage = page.locator('.mdkit-document-stage');
+  if (scenario === 'stale') {
+    await stage.getByText('没有打开的 Markdown 文档').waitFor();
+    await page.waitForFunction(() => window.trace.ready.length === 1);
+    assert.equal(await page.evaluate(() => window.trace.reads), 0);
+  } else {
+    let before;
+    if (scenario === 'slow') {
+      await page.locator('.mdkit-editor-header').waitFor();
+      assert.equal(await page.evaluate(() => window.trace.reads), 0);
+      await page.evaluate(() => window.deliverPaths());
+      await stage.getByText('正在打开文档…').waitFor();
+      await page.locator('.mdkit-editor-tab').filter({ hasText: '文档 1.md' }).waitFor();
+      assert.equal(await page.locator('.mdkit-editor-header').evaluate(el => el.inert), true);
+      assert.equal(await page.locator('.mdkit-statusbar').textContent(), 'C:/docs/文档 1.md');
+      assert.deepEqual(await page.evaluate(() => window.trace.ready), []);
+      assert.equal(await page.locator('.ProseMirror').count(), 0);
+      before = await stage.boundingBox();
+      await page.evaluate(() => window.finishRead());
+    }
+    if (scenario === 'retry') {
+      await stage.getByText(/Read failed/).waitFor();
+      await page.waitForFunction(() => window.trace.ready.length === 1);
+      await stage.getByRole('button', { name: '重试' }).click();
+    }
+    const editor = stage.locator('.ProseMirror[contenteditable=true]');
+    if (scenario === 'blank') await editor.waitFor();
+    else await editor.getByText('Launch test').waitFor();
+    await page.waitForFunction(() => window.trace.ready.length > 0);
+    const trace = await page.evaluate(() => window.trace);
+    assert.equal(trace.empty, false, scenario);
+    assert.equal(trace.reads, scenario === 'retry' ? 2 : 1);
+    assert.deepEqual(trace.ready, [scenario !== 'retry']);
+    if (trace.visibleWidth !== null) {
+      assert.equal(trace.firstWidth, trace.visibleWidth, scenario);
+      assert.equal(trace.visibleWidth, (await editor.boundingBox()).width, scenario);
+    }
+    if (before) assert.deepEqual(await stage.boundingBox(), before);
+    await page.keyboard.press('Control+w');
+    await stage.getByText('没有打开的 Markdown 文档').waitFor();
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 try {
   browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' });
+
+  for (const scenario of ['fast', 'blank', 'slow', 'retry', 'stale']) await documentLaunch(scenario);
+  console.log('File launch, blank file, slow queue and read, retry and stale startup hint passed');
+
+  // Even if the main module never runs, a file launch must still expose
+  // the standalone loading and recovery UI.
+  const stalled = await browser.newPage({ locale: 'zh-CN' });
+  await stalled.addInitScript(() => {
+    window.__MDKIT_OPEN_ON_START__ = true;
+    window.__TAURI_INTERNALS__ = { invoke: async () => null };
+  });
+  const releaseEntry = Promise.withResolvers();
+  await stalled.route(/\/assets\/index-[^/]+\.js$/, async route => {
+    await releaseEntry.promise;
+    await route.abort();
+  });
+  await stalled.goto(server.resolvedUrls.local[0], { waitUntil: 'commit' });
+  try {
+    await stalled.locator('#startup').getByText('正在启动 MD Kit…').waitFor({ timeout: 3000 });
+  } finally {
+    releaseEntry.resolve();
+  }
+  await stalled.locator('#startup').getByText('MD Kit 界面加载失败').waitFor({ timeout: 3000 });
+  await stalled.close();
 
   // A document launch can begin fetching preview assets before React even
   // executes. Hold the entry to distinguish this from a post-mount import.

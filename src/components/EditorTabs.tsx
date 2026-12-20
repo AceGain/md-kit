@@ -23,6 +23,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { selectTabLabels, useEditorStore } from '../store/useEditorStore';
 import { withShortcut } from '../lib/shortcuts';
+import { getFileNameFromPath } from '../lib/tauri';
 import { fitTabs } from '../lib/tabOverflow';
 import { workspaceForFile } from '../lib/workspaceFiles';
 import { locationItems } from './FileMenus';
@@ -32,6 +33,7 @@ import { TabSwitcher } from './TabSwitcher';
 export const EditorTabs = memo(function EditorTabs() {
   const { t } = useTranslation();
   const tabs = useEditorStore(selectTabLabels);
+  const openingPath = useEditorStore((s) => !s.tabs.length && s.openingFile?.path);
   const showToast = useToast();
   const shortcuts = useEditorStore((s) => s.settings.shortcuts);
   const activeTabId = useEditorStore((s) => s.activeTabId);
@@ -90,7 +92,7 @@ export const EditorTabs = memo(function EditorTabs() {
     const row = rowRef.current;
     const add = addRef.current;
     const list = row?.querySelector('.mdkit-editor-tabs');
-    if (!row || !add || !list) return;
+    if (!row || !add || !list || !tabs.length) return;
     const buttons = Array.from(list.querySelectorAll('.mdkit-editor-tab'));
     const measure = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -121,6 +123,13 @@ export const EditorTabs = memo(function EditorTabs() {
   let previousInactive = false;
   return (
     <HStack ref={rowRef} gap={1} vAlign="center" className="mdkit-title-tabs">
+      {openingPath && (
+        <TabList className="mdkit-editor-tabs" aria-label={t($ => $.editor.openTabs)}
+          value="opening" onChange={() => {}} size="sm" inert>
+          <Tab className="mdkit-editor-tab" value="opening" label={getFileNameFromPath(openingPath)}
+            icon={<Icon icon={DocumentTextIcon} size="xsm" />} />
+        </TabList>
+      )}
       {tabs.length > 0 && (
         <RowContextMenu scope="tabs" itemsFor={tabMenu}>
           <TabList

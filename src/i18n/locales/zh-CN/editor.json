@@ -1,5 +1,6 @@
 {
   "loadingEditor": "正在加载编辑器…",
+  "openingFile": "正在打开文档…",
   "loadFailed": "编辑器加载失败。",
   "retry": "重试",
   "closeTab": "关闭标签页",

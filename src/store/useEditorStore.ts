@@ -18,6 +18,7 @@ import {
   deleteEntry,
   duplicateEntry,
   getFileNameFromPath,
+  isDocumentLaunch,
   moveEntryTo,
   openFolderDialog,
   openMarkdownFileDialog,
@@ -385,8 +386,12 @@ type EntryTarget = {
   workspaceRoot: string | null;
 };
 
+export type OpeningFile = { path: string | null; error?: never } | { path: string; error: string };
+
 interface EditorStore {
   tabs: DocumentTab[];
+  // Presentation only. Never expose a not-yet-read file to save or the CLI.
+  openingFile: OpeningFile | null;
   activeTabId: string | null;
   recentTabIds: string[];
   viewMode: EditorViewMode;
@@ -512,14 +517,35 @@ export function initializeStartupTabs(hasStartupFiles: boolean) {
   // Launching through a document counts as first use, even if the read fails.
   const first = firstLaunch();
   try { localStorage.setItem(STORAGE_LAUNCHED_KEY, '1'); } catch { /* Storage unavailable */ }
-  const { tabs, settings } = useEditorStore.getState();
-  if (hasStartupFiles || tabs.length || (!first && !settings.showWelcomeOnStartup)) return;
-  const tab = createWelcomeTab();
-  useEditorStore.setState(tabSelection([tab], tab.id, []));
+  const { tabs, settings, openingFile } = useEditorStore.getState();
+  if (hasStartupFiles) return;
+  if (!tabs.length && (first || settings.showWelcomeOnStartup)) {
+    const tab = createWelcomeTab();
+    useEditorStore.setState({ ...tabSelection([tab], tab.id, []), openingFile: null });
+  } else if (openingFile?.path === null) {
+    // The WebView may have reloaded after the native queue was consumed.
+    useEditorStore.setState({ openingFile: null });
+  }
+}
+
+// Explorer requests are serialized by subscribeOpenFiles. Leave an existing
+// editor usable until its replacement has actually been read.
+export async function openExplorerFile(path: string) {
+  const { activeTabId, openFileByPath } = useEditorStore.getState();
+  if (activeTabId) return openFileByPath(path);
+  const openingFile = { path };
+  useEditorStore.setState({ openingFile });
+  try {
+    await openFileByPath(path);
+  } catch (error) {
+    if (useEditorStore.getState().openingFile !== openingFile) throw error;
+    useEditorStore.setState({ openingFile: { path, error: String(error) } });
+  }
 }
 
 export const useEditorStore = create<EditorStore>((set, get) => ({
   tabs: [],
+  openingFile: isDocumentLaunch() ? { path: null } : null,
   activeTabId: null,
   recentTabIds: [],
   viewMode: 'wysiwyg',
@@ -567,6 +593,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     };
     set((state) => ({
       ...tabSelection([...state.tabs, tab], tab.id, state.recentTabIds),
+      openingFile: null,
       activeView: 'editor',
       cursorInfo: { line: 1, column: 1, selectedChars: 0 },
     }));
@@ -577,6 +604,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     flushEditors(get().activeTabId);
     set((state) => ({
       ...tabSelection(state.tabs, tabId, cycleOrder ?? state.recentTabIds),
+      openingFile: null,
       activeView: 'editor',
       cursorInfo: { line: 1, column: 1, selectedChars: 0 },
     }));
@@ -668,6 +696,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
     set((state) => ({
       ...tabSelection([...state.tabs, tab], tab.id, state.recentTabIds),
+      openingFile: null,
       activeView: 'editor',
       recentFiles: recordRecent(state.recentFiles, filePath, tab.title),
     }));

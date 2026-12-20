@@ -10,7 +10,8 @@ import './index.css';
 
 import App from './App';
 import { confirm } from '@tauri-apps/plugin-dialog';
-import { destroyWindow, guardWindowClose } from './lib/tauri';
+import { destroyWindow, guardWindowClose, isDocumentLaunch } from './lib/tauri';
+import { STARTUP_RENDER_BUDGET_MS } from './lib/launch';
 import { dirtyTabs, finishWrites, preloadStartupEditor } from './store/useEditorStore';
 
 // Remount just the React tree. Reloading the webview would discard the
@@ -66,10 +67,10 @@ function mount() {
   );
 }
 
-// When a document is already known, coalesce the initial editor and shell
-// renders. A stalled download must still expose the normal loading/retry UI.
+// On file launches, mount immediately so session recovery and reading the
+// file can overlap the editor import. Keep the welcome page's existing budget.
 const initialEditor = preloadStartupEditor();
-if (initialEditor) {
-  const deadline = new Promise<void>(resolve => setTimeout(resolve, 150));
+if (initialEditor && !isDocumentLaunch()) {
+  const deadline = new Promise<void>(resolve => setTimeout(resolve, STARTUP_RENDER_BUDGET_MS));
   void Promise.race([initialEditor, deadline]).then(mount);
 } else mount();

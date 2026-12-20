@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { subscribeOpenFiles } from '../src/lib/tauri.ts';
-import { initializeStartupTabs, useEditorStore } from '../src/store/useEditorStore.ts';
+import { initializeStartupTabs, openExplorerFile, useEditorStore } from '../src/store/useEditorStore.ts';
 
 globalThis.window = globalThis;
 globalThis.isTauri = true;
@@ -86,17 +86,20 @@ test('welcome opens once by default, and can be enabled for later launches', () 
   assert.deepEqual(editor().tabs, []);
 });
 
-test('document launch consumes first use even when the file cannot be read', async () => {
+test('a failed first launch offers an inline retry without opening the welcome tab', async () => {
   const errors = [];
   mockIPC(cmd => {
     if (cmd === 'take_open_files') return ['missing.md'];
     if (cmd === 'read_text_file') throw Error('missing');
   }, { shouldMockEvents: true });
-  const stop = subscribeOpenFiles(editor().openFileByPath, e => errors.push(e.message), initializeStartupTabs);
+  const stop = subscribeOpenFiles(openExplorerFile, e => errors.push(e.message), initializeStartupTabs);
   await setImmediate();
   stop();
-  assert.deepEqual(errors, ['missing']);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(editor().openingFile, { path: 'missing.md', error: 'Error: missing' });
   assert.deepEqual(editor().tabs, []);
+  assert.deepEqual(editor().recentFiles, []);
+  useEditorStore.setState({ openingFile: null });
   initializeStartupTabs(false);
   assert.deepEqual(editor().tabs, []);
 });
@@ -118,6 +121,25 @@ test('an empty startup queue shows welcome only once and respects existing tabs'
   assert.equal(editor().tabs, tabs);
 });
 
+test('a pending Explorer file is not an editable tab or a recent file', async () => {
+  const path = 'C:/docs/blank.md';
+  const read = Promise.withResolvers();
+  mockIPC(command => {
+    assert.equal(command, 'read_text_file');
+    return read.promise;
+  });
+  const opened = openExplorerFile(path);
+  assert.equal(editor().openingFile.path, path);
+  assert.deepEqual(editor().tabs, []);
+  assert.deepEqual(editor().recentFiles, []);
+  assert.equal(await editor().saveActiveFile(), null);
+  read.resolve('');
+  await opened;
+  assert.equal(editor().openingFile, null);
+  assert.equal(editor().tabs[0].filePath, path);
+  assert.equal(editor().recentFiles[0].path, path);
+});
+
 test('Explorer requests open in order, retain unsaved work and select an already open file', async () => {
   const first = 'C:/docs/说明 文档.md';
   const second = 'C:/docs/other.markdown';
@@ -134,7 +156,7 @@ test('Explorer requests open in order, retain unsaved work and select an already
     }
     throw new Error(cmd);
   }, { shouldMockEvents: true });
-  const stop = subscribeOpenFiles(editor().openFileByPath, e => errors.push(e.message), initializeStartupTabs);
+  const stop = subscribeOpenFiles(openExplorerFile, e => errors.push(e.message), initializeStartupTabs);
   await setImmediate();
   assert.deepEqual(editor().tabs.map(t => t.filePath), [first]);
   const tab = editor().tabs.find(t => t.id === editor().activeTabId);

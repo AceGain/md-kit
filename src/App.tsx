@@ -40,6 +40,7 @@ import {
   useEditorStore,
   flushEditors,
   initializeStartupTabs,
+  openExplorerFile,
   watchAutoSave,
 } from './store/useEditorStore';
 import {
@@ -78,14 +79,16 @@ import { useWorkspaceLayout } from './lib/useWorkspaceLayout';
 import { trackPreviewPosition } from './lib/previewPosition';
 import { useFloatingSidebar } from './lib/useFloatingSidebar';
 import { useScrollbarHover } from './lib/useScrollbarHover';
-import { isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
+import { STARTUP_RENDER_BUDGET_MS } from './lib/launch';
+import { isDocumentLaunch, isTauriRuntime, openExternalLink, setWallpaperBackdrop, subscribeOpenFiles } from './lib/tauri';
 import { restoreUpdateSession } from './store/updateSession';
 import { subscribeAppBridge } from './store/appBridge';
 import { version } from '../package.json';
-import { getEditorActionTarget } from './lib/editorActions';
+import { getEditorActionTarget, subscribeEditorActions } from './lib/editorActions';
 import { DocumentProperties, YamlPreview, type PropertyRequest } from './components/DocumentProperties';
 import type { SourceEditorHandle } from './components/SourceEditor';
-import { MilkdownEditor, SourceEditor } from './editors/EditorHost';
+import { FileOpening, MilkdownEditor, SourceEditor } from './editors/EditorHost';
+import { preloadEditors } from './editors/editorLoader';
 import { OutlinePanel } from './components/OutlinePanel';
 import { SearchDialog } from './components/SearchDialog';
 import { ConfirmDialogs } from './components/ConfirmDialogs';
@@ -130,7 +133,74 @@ function useScrollCallback<Args extends unknown[], Result>(fn: (...args: Args) =
   return useCallback((...args: Args) => latest.current(...args), []);
 }
 
+function DesktopSession({ isDark }: { isDark: boolean }) {
+  const { t } = useTranslation();
+  const showToast = useToast();
+  // Let fast reads finish before laying out the workspace. A slow read must
+  // never block the title bar, retry UI or the native loading fallback.
+  const [deferWorkspace, setDeferWorkspace] = useState(isDocumentLaunch);
+  useEffect(() => {
+    if (!deferWorkspace) return;
+    const show = () => setDeferWorkspace(false);
+    const deadline = setTimeout(show, STARTUP_RENDER_BUDGET_MS);
+    function check() {
+      const { openingFile, activeTabId, viewMode } = useEditorStore.getState();
+      if (openingFile && openingFile.error === undefined) return;
+      stop();
+      // Reuse the import started in main, including after update recovery.
+      if (activeTabId) void preloadEditors(viewMode)?.then(show);
+      else show();
+    }
+    const stop = useEditorStore.subscribe(check);
+    check();
+    return () => { stop(); clearTimeout(deadline); };
+  }, [deferWorkspace]);
+
+  const notifyOpenFailure = useEffectEvent((error: unknown) => {
+    // A failed subscription or queue read must also release the startup hint.
+    if (useEditorStore.getState().openingFile?.path === null) useEditorStore.setState({ openingFile: null });
+    showToast({ type: 'error', body: t($ => $.common.openFailed, { error: String(error) }) });
+  });
+  const restart = useRef<ReturnType<typeof restoreUpdateSession> | null>(null);
+  const notifyStartup = useEffectEvent((message: Parameters<typeof showToast>[0]) => showToast(message));
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      initializeStartupTabs(false);
+      return;
+    }
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    // Consume the saved session once, before draining requests from Explorer.
+    restart.current ??= restoreUpdateSession();
+    void restart.current.then(result => {
+      if (disposed || !result) return;
+      if (result.version === version) {
+        notifyStartup({
+          body: t($ => $.common.updated, { version }),
+          uniqueID: 'update-complete',
+          endContent: <Button label={t($ => $.common.whatsNew)} size="sm" variant="secondary"
+            onClick={() => void openExternalLink(releaseUrl(version))} />,
+        });
+      }
+      if (result.missing.length) {
+        notifyStartup({ type: 'error', body: t($ => $.common.reopenFailed, { count: result.missing.length }) });
+      }
+    }).catch(() => {
+      if (!disposed) notifyStartup({ type: 'error', body: t($ => $.common.restoreFailed) });
+    }).finally(() => {
+      if (disposed) return;
+      const stopBridge = subscribeAppBridge();
+      const stopOpenFiles = subscribeOpenFiles(openExplorerFile, notifyOpenFailure, initializeStartupTabs);
+      stop = () => { stopBridge?.(); stopOpenFiles?.(); };
+    });
+    return () => { disposed = true; stop?.(); };
+  }, []);
+
+  return deferWorkspace ? null : <WorkspaceApp isDark={isDark} />;
+}
+
 function WorkspaceApp({ isDark }: { isDark: boolean }) {
+  const layoutReady = useWindowAppearance(isDark);
   const { t } = useTranslation();
   const showToast = useToast();
   const [scrollContainerEl, setScrollContainerEl] =
@@ -195,7 +265,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   // of toolbar props so React's previous render doesn't keep an editor alive.
   const getCanvasViewport = useCallback(
     () => viewMode === 'source' ? sourceScrollRef.current : scrollContainerEl,
-    [viewMode, sourceMount, scrollContainerEl],
+    [viewMode, sourceMount, scrollContainerEl, layoutReady],
   );
   const activeView = useEditorStore((s) => s.activeView);
   const searchTarget = useEditorStore((s) => s.searchTarget);
@@ -213,7 +283,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const requestCloseTab = useEditorStore((s) => s.requestCloseTab);
   const updateTabContent = useEditorStore((s) => s.updateTabContent);
   const openFileViaDialog = useEditorStore((s) => s.openFileViaDialog);
-  const openFileByPath = useEditorStore((s) => s.openFileByPath);
+  const openingFile = useEditorStore((s) => s.openingFile);
   const openWorkspaceFolder = useEditorStore((s) => s.openWorkspaceFolder);
   const loadAllWorkspaces = useEditorStore((s) => s.loadAllWorkspaces);
   const saveActiveFile = useEditorStore((s) => s.saveActiveFile);
@@ -238,7 +308,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [viewMode, activeView, splitPreviewScrollEl]);
+  }, [viewMode, activeView, splitPreviewScrollEl, layoutReady]);
   const split = splitLayout(splitStageRem, splitRatio, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX);
   const moveSplit = (position: number) => setSplitRatio(Math.max(split.min, Math.min(split.max, position)));
 
@@ -269,27 +339,30 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   const splitScrollSyncRef = useRef(settings.splitScrollSync);
   splitScrollSyncRef.current = settings.splitScrollSync;
   const hasOpenDocument = Boolean(activeTab && parsedDoc);
+  const showDocument = hasOpenDocument || !!openingFile;
   const inEditor = activeView === 'editor' && hasOpenDocument;
+  const showEditorFrame = activeView === 'editor' && showDocument;
   // Sample headings on tab activation. Typing or deleting a heading should
   // never move the editor; an explicit request can still show the outline.
   const [outlineTab, setOutlineTab] = useState({ id: activeTabId, enabled: !!effectiveHeadings.length });
   const outlineEnabled = outlineTab.id === activeTabId ? outlineTab.enabled : !!effectiveHeadings.length;
   if (outlineTab.id !== activeTabId) setOutlineTab({ id: activeTabId, enabled: outlineEnabled });
 
-  const pinnedOutline = inEditor && !settings.autoCollapseOutline && settings.showOutline;
+  const pinnedOutline = showEditorFrame && !settings.autoCollapseOutline && settings.showOutline;
   const layout = useWorkspaceLayout({
     workspace: widths.workspace, rem: widths.rem, sash: widths.sash,
-    preset: inEditor ? settings.contentWidth : null,
+    preset: showEditorFrame ? settings.contentWidth : null,
     split: viewMode === 'split',
     sidebar: sidebarHidden ? 'hidden'
       : keepSidebarOpen || isResizingSidebar || !settings.autoCollapseSidebar ? 'fixed' : 'auto',
+    // Budget for the outline during slow opens, before headings are known.
     outline: pinnedOutline ? 'fixed'
-      : settings.showOutline && outlineEnabled ? 'auto' : 'hidden',
+      : settings.showOutline && (outlineEnabled || openingFile) ? 'auto' : 'hidden',
     autoResize: settings.autoResizeSidebar,
     manualWidth: sidebarManualWidth,
   }, isResizingSidebar);
   const isSidebarCollapsed = !layout.sidebar;
-  const outlineDocked = layout.outline;
+  const outlineDocked = layout.outline && hasOpenDocument;
   const canDockOutline = !settings.autoCollapseOutline || layout.canDock;
   useLayoutEffect(() => {
     if (sidebarHidden || (layout.fitsSidebar && !isResizingSidebar)) setKeepSidebarOpen(false);
@@ -345,6 +418,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
     const row = workspaceRowRef.current!;
     const sash = sidebarSashRef.current!;
     const measure = () => {
+      if (!row.clientWidth) return;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const style = getComputedStyle(row);
       const workspace = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -368,7 +442,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [layoutReady]);
 
   useEffect(() => {
     closeFloatingOutline();
@@ -386,44 +460,6 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   useEffect(() => {
     void loadAllWorkspaces();
   }, [loadAllWorkspaces, settings.showOtherFiles]);
-
-  const notifyOpenFailure = useEffectEvent((error: unknown) => {
-    showToast({ type: 'error', body: t($ => $.common.openFailed, { error: String(error) }) });
-  });
-  const restart = useRef<ReturnType<typeof restoreUpdateSession> | null>(null);
-  const notifyStartup = useEffectEvent((message: Parameters<typeof showToast>[0]) => showToast(message));
-  useEffect(() => {
-    if (!isTauriRuntime()) {
-      initializeStartupTabs(false);
-      return;
-    }
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    // Consume the saved session once, before draining requests from Explorer.
-    restart.current ??= restoreUpdateSession();
-    void restart.current.then(result => {
-      if (disposed || !result) return;
-      if (result.version === version) {
-        notifyStartup({
-          body: t($ => $.common.updated, { version }),
-          uniqueID: 'update-complete',
-          endContent: <Button label={t($ => $.common.whatsNew)} size="sm" variant="secondary"
-            onClick={() => void openExternalLink(releaseUrl(version))} />,
-        });
-      }
-      if (result.missing.length) {
-        notifyStartup({ type: 'error', body: t($ => $.common.reopenFailed, { count: result.missing.length }) });
-      }
-    }).catch(() => {
-      if (!disposed) notifyStartup({ type: 'error', body: t($ => $.common.restoreFailed) });
-    }).finally(() => {
-      if (disposed) return;
-      const stopBridge = subscribeAppBridge();
-      const stopOpenFiles = subscribeOpenFiles(openFileByPath, notifyOpenFailure, initializeStartupTabs);
-      stop = () => { stopBridge?.(); stopOpenFiles?.(); };
-    });
-    return () => { disposed = true; stop?.(); };
-  }, [openFileByPath]);
 
   // Publish active heading ID to Zustand ONLY when it actually changes
   const publishActiveHeading = useCallback(
@@ -1365,7 +1401,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
   const isFixedScrollStage =
     hasOpenDocument && (viewMode === 'split' || viewMode === 'source');
-  const canvas = inEditor && viewMode !== 'split'
+  const canvas = showEditorFrame && viewMode !== 'split'
     ? canvasLayoutRem(mainWidthRem, settings.contentWidth)
     : null;
   const dockWidth = outlineDocked ? layout.outlineWidth
@@ -1381,8 +1417,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
   ) : null;
 
   const outlineLabel = floatingOutline.isHovering ? t($ => $.common.pinOutline) : outlineOpen ? t($ => $.common.hideOutline) : t($ => $.common.showOutline);
-  const outlineButton = inEditor && (
+  const outlineButton = showEditorFrame && (
     <IconButton {...outlineTrigger}
+      isDisabled={!hasOpenDocument}
       label={outlineLabel}
       tooltip={outlineLabel}
       variant={outlineOpen ? 'secondary' : 'ghost'}
@@ -1533,8 +1570,8 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
             ) : (
               <Layout
                 height="fill"
-                header={hasOpenDocument ? (
-                  <VStack gap={0} className="mdkit-editor-header">
+                header={showDocument ? (
+                  <VStack gap={0} className="mdkit-editor-header" inert={!hasOpenDocument}>
                     {!settings.integratedTitleBar && (
                       <LayoutHeader hasDivider padding={2}>
                         <EditorTabs />
@@ -1567,7 +1604,9 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
                       label={t($ => $.common.editor)}
                       padding={isFixedScrollStage ? 0 : 4}
                       isScrollable={!isFixedScrollStage}>
-                      {!activeTab || !parsedDoc ? (
+                      {openingFile && !activeTab ? (
+                        <FileOpening file={openingFile} />
+                      ) : !activeTab || !parsedDoc ? (
                         <Center height="100%">
                           <VStack gap={4} style={{ alignItems: 'center' }}>
                             <Icon
@@ -1714,7 +1753,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
               />
             )}
           </VStack>
-          {activeView === 'editor' && hasOpenDocument && <StatusBar />}
+          {showEditorFrame && <StatusBar />}
         </main>
         {!settings.showEditorToolbar && outlineOverlay}
       </HStack>
@@ -1730,6 +1769,68 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
 
 const componentMessages = { 'zh-CN': zhCN, 'zh-TW': zhTW };
 
+// On Windows the native startup monitor can still reveal the loading UI
+// after its normal deadline. Fast opens skip it as soon as the editor mounts.
+function revealWhenReady(prepareLayout: () => void) {
+  const reveal = () => {
+    document.documentElement.setAttribute('data-mdkit-ready', '');
+    window.dispatchEvent(new Event('mdkit:ready'));
+  };
+  if (!isDocumentLaunch()) {
+    reveal();
+    return;
+  }
+  let frame = 0;
+  let paint: PerformanceObserver | undefined;
+  const stopStore = useEditorStore.subscribe(check);
+  const stopEditor = subscribeEditorActions(check);
+  function stop() {
+    stopStore();
+    stopEditor();
+  }
+  function check() {
+    const { openingFile, activeTabId, viewMode, activeView } = useEditorStore.getState();
+    if (openingFile && openingFile.error === undefined) return;
+    if (activeView === 'editor' && activeTabId && !getEditorActionTarget(activeTabId, viewMode)) return;
+    stop();
+    // Measure the workspace before its first paint. Resize observers alone
+    // would let Windows snapshot a zero-width document first.
+    frame = requestAnimationFrame(() => {
+      // When startup is still hidden the first contentful paint is our
+      // document. A frame callback alone can precede WebView2's submission.
+      if (document.documentElement.hasAttribute('data-mdkit-opening') &&
+          PerformanceObserver.supportedEntryTypes.includes('paint')) {
+        paint = new PerformanceObserver(entries => {
+          if (!entries.getEntriesByName('first-contentful-paint').length) return;
+          paint?.disconnect();
+          reveal();
+        });
+        paint.observe({ type: 'paint', buffered: true });
+      }
+      document.documentElement.removeAttribute('data-mdkit-opening');
+      flushSync(prepareLayout);
+      if (!paint) frame = requestAnimationFrame(reveal);
+    });
+  }
+  check();
+  return () => { stop(); cancelAnimationFrame(frame); paint?.disconnect(); };
+}
+
+function useWindowAppearance(isDark: boolean) {
+  const [layoutReady, setLayoutReady] = useState(() => !document.documentElement.hasAttribute('data-mdkit-opening'));
+  useEffect(() => {
+    let current = true;
+    let stop: (() => void) | undefined;
+    void setWallpaperBackdrop(isDark).then((enabled) => {
+      if (!current) return;
+      document.documentElement.toggleAttribute('data-mdkit-mica', enabled);
+      stop = revealWhenReady(() => setLayoutReady(true));
+    });
+    return () => { current = false; stop?.(); };
+  }, [isDark]);
+  return layoutReady;
+}
+
 export function App() {
   const { i18n } = useTranslation();
   const colorMode = useEditorStore((s) => s.settings.colorMode);
@@ -1737,21 +1838,11 @@ export function App() {
   const isDark =
     colorMode === 'dark' || (colorMode === 'system' && prefersDark);
 
-  useEffect(() => {
-    let current = true;
-    void setWallpaperBackdrop(isDark).then((enabled) => {
-      if (!current) return;
-      document.documentElement.toggleAttribute('data-mdkit-mica', enabled);
-      window.dispatchEvent(new Event('mdkit:ready'));
-    });
-    return () => { current = false; };
-  }, [isDark]);
-
   return (
     <Theme theme={neutralTheme} mode={colorMode}>
       <InternationalizationProvider locale={i18n.language} messages={componentMessages}>
         <LayerProvider>
-          <WorkspaceApp isDark={isDark} />
+          <DesktopSession isDark={isDark} />
         </LayerProvider>
       </InternationalizationProvider>
     </Theme>

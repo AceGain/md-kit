@@ -199,7 +199,8 @@ body,
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .mdkit-shell:not([data-resizing]) {
+  /* The first measured layout must not animate from an unmeasured width. */
+  :where(html[data-mdkit-ready]) .mdkit-shell:not([data-resizing]) {
     transition: --mdkit-sidebar-collapse var(--mdkit-panel-motion);
 
     .mdkit-main-panel {

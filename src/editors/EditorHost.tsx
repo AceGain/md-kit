@@ -1,10 +1,44 @@
-import { Component, type ComponentProps, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@astryxdesign/core/Button';
 import { Center } from '@astryxdesign/core/Center';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
+import { useToast } from '@astryxdesign/core/Toast';
 import { preview, source } from './editorLoader';
+import { openExplorerFile, useEditorStore, type OpeningFile } from '../store/useEditorStore';
+
+function OpeningProgress() {
+  const { t } = useTranslation();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 1000);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  const label = t($ => $.editor.openingFile);
+  return <Center height="100%"><Spinner label={label} aria-label={label} /></Center>;
+}
+
+export function FileOpening({ file }: { file: OpeningFile }) {
+  const { t } = useTranslation();
+  const showToast = useToast();
+  if (file.error === undefined) return <OpeningProgress />;
+  const retry = () => openExplorerFile(file.path).catch(error => {
+    showToast({ type: 'error', body: t($ => $.common.openFailed, { error: String(error) }) });
+  });
+  return (
+    <Center height="100%">
+      <VStack gap={2} style={{ alignItems: 'center' }}>
+        <Text role="alert" wordBreak="break-word">{t($ => $.common.openFailed, { error: file.error })}</Text>
+        <Button label={t($ => $.editor.retry)} size="sm" onClick={retry} />
+        <Button label={t($ => $.dialogs.close)} size="sm" variant="ghost"
+          onClick={() => useEditorStore.setState({ openingFile: null })} />
+      </VStack>
+    </Center>
+  );
+}
 
 function EditorStatus({ retry }: { retry?: () => void }) {
   const { t } = useTranslation();

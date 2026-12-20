@@ -1,5 +1,6 @@
 {
   "loadingEditor": "正在載入編輯器…",
+  "openingFile": "正在開啟文件…",
   "loadFailed": "編輯器載入失敗。",
   "retry": "重試",
   "closeTab": "關閉分頁",

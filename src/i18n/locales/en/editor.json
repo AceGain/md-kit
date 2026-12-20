@@ -1,5 +1,6 @@
 {
   "loadingEditor": "Loading editor…",
+  "openingFile": "Opening document…",
   "loadFailed": "The editor could not be loaded.",
   "retry": "Retry",
   "closeTab": "Close tab",
