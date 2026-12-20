@@ -103,6 +103,10 @@
   border-radius: var(--radius-inner);
 }
 
+.mdkit-milkdown-host .milkdown .ProseMirror blockquote:not(.mdkit-mermaid-preview *) {
+  padding-inline-start: var(--spacing-4);
+}
+
 .mdkit-milkdown-host .milkdown .ProseMirror blockquote:not(.mdkit-mermaid-preview *)::before {
   background-color: var(--color-border-control);
 }
