@@ -1,0 +1,13 @@
+name: Release test and verification tools
+description: Install locked dependencies on the Linux test and verification runners
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+        rustup toolchain install 1.100.1 --profile minimal
+        rustup default 1.100.1
+        npm install --global pnpm@12.28.0
+        pnpm install --frozen-lockfile --ignore-scripts

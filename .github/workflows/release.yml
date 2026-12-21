@@ -1,0 +1,187 @@
+name: Desktop release
+run-name: "${{ inputs.mode }} MD Kit ${{ inputs.version }} • ${{ github.ref_name }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Rehearse with disposable keys or publish after approval
+        type: choice
+        options: [rehearse, publish]
+        default: rehearse
+        required: true
+      version:
+        description: Exact version on main without v (required to publish)
+        type: string
+      notes:
+        description: Release notes for GitHub and the app (required to publish)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.mode }}
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ inputs.mode }}
+  MD_KIT_VERSION: ${{ inputs.version }}
+  MD_KIT_UPDATE_NOTES: ${{ inputs.notes }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      windows: ${{ steps.signing.outputs.windows }}
+      mac: ${{ steps.signing.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - name: Require main and a new version for publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/release.mjs check
+      - id: signing
+        run: |
+          echo 'windows=${{ inputs.mode == 'publish' && vars.WINDOWS_SIGN == 'true' }}' >> "$GITHUB_OUTPUT"
+          echo 'mac=${{ inputs.mode == 'publish' && vars.MAC_SIGN == 'true' }}' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    uses: ./.github/workflows/package.yml
+    with:
+      windows_sign: ${{ needs.check.outputs.windows == 'true' }}
+      mac_sign: ${{ needs.check.outputs.mac == 'true' }}
+
+  test:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: ./.github/actions/release-tools
+      - run: pnpm test
+      - run: pnpm test:cli
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+  review:
+    needs: [build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: downloads
+      - run: node scripts/release/assets.mjs prepare
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: candidate/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: review
+    if: >-
+      inputs.mode == 'rehearse' ||
+      (github.ref == 'refs/heads/main' && github.actor_id == '143204077' && github.triggering_actor == 'AceGain')
+    environment: ${{ inputs.mode == 'publish' && 'production' || 'rehearsal' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.finalize.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: ./.github/actions/release-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.review.outputs.artifact }}
+          path: candidate
+          merge-multiple: true
+      - name: Recheck version and main after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/release.mjs check
+      - name: Sign using disposable keys
+        if: inputs.mode == 'rehearse'
+        run: node scripts/release/sign.mjs rehearse
+      - name: Sign the approved packages
+        if: inputs.mode == 'publish'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/release/sign.mjs publish
+      - name: Verify signatures, versions and updater compatibility
+        run: node scripts/release/manifest.mjs "$MODE"
+      - id: finalize
+        run: node scripts/release/assets.mjs finalize
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.mode }}-verified-${{ github.run_attempt }}
+          path: target/release/bundle/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [check, sign]
+    if: >-
+      inputs.mode == 'publish' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '143204077' && github.triggering_actor == 'AceGain'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          path: release
+          merge-multiple: true
+      - name: Verify draft, publish and verify public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DIGEST: ${{ needs.sign.outputs.digest }}
+          WINDOWS_SIGNED: ${{ needs.check.outputs.windows }}
+          MAC_SIGNED: ${{ needs.check.outputs.mac }}
+        run: node scripts/release/release.mjs publish
