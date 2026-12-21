@@ -1,0 +1,122 @@
+name: Complete existing v1.0.0
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: desktop-release-publish
+env:
+  MD_KIT_UPDATE_NOTES: 'MD Kit 1.0.0 首个正式版，提供 Windows、macOS、Linux 的 x64 和 ARM64 安装包。支持所见即所得、源码与分屏编辑、工作区全文搜索、Mermaid 图表、KaTeX 公式和 YAML 属性，内含 mdkit-cli 与 MCP 服务。'
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '143204077' && github.triggering_actor == 'AceGain'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50753511923
+          artifact-ids: '17417889912'
+          merge-multiple: true
+          path: candidate
+      - run: node scripts/release/complete-v1.mjs prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v1-candidate-${{ github.run_attempt }}
+          path: |
+            candidate/*
+            original/*.sig
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  sign:
+    needs: review
+    if: github.ref == 'refs/heads/main' && github.actor_id == '143204077' && github.triggering_actor == 'AceGain'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.finalize.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: ./.github/actions/release-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.review.outputs.artifact }}
+          merge-multiple: true
+          path: incoming
+      - name: Recheck immutable inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release/complete-v1.mjs check
+          mv incoming/candidate candidate
+      - name: Sign approved release files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/release/sign.mjs publish
+      - name: Retain original Windows signatures and verify all 12 updates
+        run: |
+          cp incoming/original/*.sig candidate/
+          node scripts/release/manifest.mjs publish
+      - id: finalize
+        run: node scripts/release/assets.mjs finalize
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v1-approved-${{ github.run_attempt }}
+          path: target/release/bundle/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  complete:
+    needs: sign
+    if: github.ref == 'refs/heads/main' && github.actor_id == '143204077' && github.triggering_actor == 'AceGain'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          path: release
+          merge-multiple: true
+      - name: Add missing assets and switch the verified manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DIGEST: ${{ needs.sign.outputs.digest }}
+        run: node scripts/release/complete-v1.mjs publish
