@@ -15,7 +15,7 @@
 
 ## 正式发布步骤
 
-1. 同步更新 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 中的应用版本。在仓库根目录执行 `cargo test --manifest-path src-tauri/Cargo.toml` 同步 `Cargo.lock`，再执行 `pnpm test`。将版本和锁文件一起合入 `main`。新版本须高于历史正式版，不能已有同名标签、草稿或 Release。不要提前打标签。
+1. 同步更新 `package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml` 中的应用版本。在仓库根目录执行 `cargo test -p md-kit` 同步 `Cargo.lock`，再执行 `pnpm test`。将版本和锁文件一起合入 `main`。新版本须高于历史正式版，不能已有同名标签、草稿或 Release。不要提前打标签。
 2. 使用 `AceGain` 账号在上方页面发起 `publish`。也可以在 Windows 使用下面的命令，按提示输入真实版本和说明。
 
 ```powershell
@@ -28,7 +28,7 @@ mise.exe exec -- gh workflow run release.yml --repo AceGain/md-kit --ref main -f
 
 3. 等待测试与六个构建任务完成。若启用了平台证书，先在 **Review deployments** 中核对提交并批准 `platform-signing`。构建工作流会同时编译桌面程序和对应架构的 `mdkit-cli`，执行 CLI 冒烟测试和 Astryx 检查。
 4. 在运行摘要中核对发布页预览、提交、12 个候选文件的 SHA-256、`candidate-<尝试次数>` 附件和测试结果。检查本次变更中的工作流、签名脚本、依赖锁文件和更新公钥。确认后由 `AceGain` 在 **Review deployments** 中选择 `production` 并批准。**这一次批准会授权签名及后续自动公开发布。** 如有疑问请拒绝。若等待期间 `main` 发生变化，请从最新提交重新发起。
-5. `sign` 为 10 个更新包签名，使用项目的 [Rust 验签及清单工具](../src-tauri/examples/updater_manifest.rs) 核对公钥、包内容和签名中的版本。`publish` 单独获取仓库写权限，比对校验值，上传草稿，重新下载所有附件核验后公开发布。最后确认 [Latest](https://github.com/AceGain/md-kit/releases/latest) 和[客户端更新清单](https://github.com/AceGain/md-kit/releases/latest/download/latest.json)，用已安装的旧版本测试更新、重启和 CLI。
+5. `sign` 为 10 个更新包签名，使用项目的 [Rust 验签及清单工具](../apps/desktop/src-tauri/examples/updater_manifest.rs) 核对公钥、包内容和签名中的版本。`publish` 单独获取仓库写权限，比对校验值，上传草稿，重新下载所有附件核验后公开发布。最后确认 [Latest](https://github.com/AceGain/md-kit/releases/latest) 和[客户端更新清单](https://github.com/AceGain/md-kit/releases/latest/download/latest.json)，用已安装的旧版本测试更新、重启和 CLI。
 
 ## 产物和更新方式
 

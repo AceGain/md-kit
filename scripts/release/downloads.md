@@ -31,7 +31,7 @@
 - **Windows** — {windowsSimplified}此前使用 MSI 安装的用户，请手动切换到 EXE，以便继续接收更新。
 - **macOS** — {macSimplified}
 
-[使用指南]({docs}/docs/guide.zh-CN.md) · [CLI 与 MCP]({docs}/cli/README.md)
+[使用指南]({docs}/docs/guide.zh-CN.md) · [CLI 与 MCP]({docs}/apps/cli/README.md)
 
 </details>
 
@@ -47,6 +47,6 @@
 - **Windows** — {windowsTraditional}先前使用 MSI 安裝的使用者，請手動切換至 EXE，以繼續接收更新。
 - **macOS** — {macTraditional}
 
-[使用說明]({docs}/README.zh-TW.md)
+[使用說明]({docs}/docs/README.zh-TW.md)
 
 </details>

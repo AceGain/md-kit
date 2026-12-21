@@ -1,6 +1,6 @@
 # MD Kit 使用指南
 
-[返回项目首页](../README.zh-CN.md) · [开发指南](./development.zh-CN.md)
+[返回项目首页](./README.zh-CN.md) · [开发指南](./development.zh-CN.md)
 
 ## 编辑与文件同步
 

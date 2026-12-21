@@ -5,7 +5,7 @@ Our goal is for people to write, review and save Markdown using the keyboard and
 - Open the command palette with `Ctrl+K` (`Cmd+K` on macOS). You can change key bindings in **Settings → Keyboard shortcuts**.
 - Choose Neutral, GitHub or Solarized in light, dark or system mode. Adjust the editor font size, line height and line width in Settings.
 
-The [contrast checks](./docs/development.zh-CN.md#检查主题对比度) cover all three themes in both color modes in Chromium. Native windows, keyboard focus and screen reader behavior need separate testing on each platform. We have not verified every combination of operating system and assistive technology.
+The [contrast checks](./development.zh-CN.md#检查主题对比度) cover all three themes in both color modes in Chromium. Native windows, keyboard focus and screen reader behavior need separate testing on each platform. We have not verified every combination of operating system and assistive technology.
 
 ## Report a barrier
 

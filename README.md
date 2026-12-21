@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./src-tauri/icons/128x128.png" alt="MD Kit" width="96" height="96">
+  <img src="./apps/desktop/src-tauri/icons/128x128.png" alt="MD Kit" width="96" height="96">
 </p>
 
 <h1 align="center">MD Kit</h1>
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a>
+  <strong>English</strong> · <a href="./docs/README.zh-CN.md">简体中文</a> · <a href="./docs/README.zh-TW.md">繁體中文</a>
 </p>
 
 **MD Kit** is a desktop Markdown editor for local notes and project documentation. Open a file or an entire folder without importing anything. Write in the visual editor, edit the Markdown source, or keep both in view.
@@ -39,7 +39,7 @@ Download the installer for your operating system and CPU from the [latest releas
 
 `mdkit-cli` edits sections, updates YAML properties and checks local links without launching the desktop app. Use `mdkit-cli app` to work with unsaved text or a selection in the running editor.
 
-The same executable runs an MCP server with `mdkit-cli mcp`. See the [CLI and MCP guide](./cli/README.md) and [MD Kit Skill](./skills/md-kit/SKILL.md) (Simplified Chinese).
+The same executable runs an MCP server with `mdkit-cli mcp`. See the [CLI and MCP guide](./apps/cli/README.md) and [MD Kit Skill](./skills/md-kit/SKILL.md) (Simplified Chinese).
 
 ## Local development
 
@@ -61,8 +61,8 @@ Run `pnpm test` for the app tests and `pnpm test:cli` for the CLI and MCP tests.
 MD Kit is maintained by [@AceGain](https://github.com/AceGain). See the [contributors](https://github.com/AceGain/md-kit/graphs/contributors) on GitHub.
 
 - Ask questions in [GitHub Issues](https://github.com/AceGain/md-kit/issues) or [report a bug or suggest a feature](https://github.com/AceGain/md-kit/issues/new/choose).
-- Read the [contributing guide](./CONTRIBUTING.md) and [code of conduct](./CODE_OF_CONDUCT.md) before opening a pull request. The [development guide](./docs/development.zh-CN.md) is available in Simplified Chinese.
-- Follow the [security policy](./SECURITY.md) to report vulnerabilities privately. See [Accessibility](./ACCESSIBILITY.md) for keyboard controls and how to report a barrier.
+- Read the [contributing guide](./.github/CONTRIBUTING.md) and [code of conduct](./.github/CODE_OF_CONDUCT.md) before opening a pull request. The [development guide](./docs/development.zh-CN.md) is available in Simplified Chinese.
+- Follow the [security policy](./.github/SECURITY.md) to report vulnerabilities privately. See [Accessibility](./docs/ACCESSIBILITY.md) for keyboard controls and how to report a barrier.
 
 ## License
 

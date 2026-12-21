@@ -1,6 +1,6 @@
 # MD Kit 开发指南
 
-[返回项目首页](../README.zh-CN.md) · [使用指南](./guide.zh-CN.md) · [命令行与 MCP](../cli/README.md)
+[返回项目首页](./README.zh-CN.md) · [使用指南](./guide.zh-CN.md) · [命令行与 MCP](../apps/cli/README.md)
 
 ## 快速开始
 
@@ -43,7 +43,7 @@ pnpm build:cli
 pnpm test:cli
 ```
 
-在桌面开发版中检查「设置 → AI 集成」前，请先构建 CLI。使用 `mdkit-cli mcp` 启动 MCP 服务，工作区和权限配置见 [CLI 与 MCP 指南](../cli/README.md)。
+在桌面开发版中检查「设置 → AI 集成」前，请先构建 CLI。使用 `mdkit-cli mcp` 启动 MCP 服务，工作区和权限配置见 [CLI 与 MCP 指南](../apps/cli/README.md)。
 
 ### 生产构建
 
@@ -69,17 +69,17 @@ pnpm build
 
 ### 检查启动与恢复
 
-运行 `node tests/startup.browser.mjs` 检查入口加载失败、超时后继续启动和渲染异常后的草稿恢复。测试会主动触发一次渲染异常。
+运行 `pnpm --dir apps/desktop exec node tests/browser/startup.browser.mjs` 检查入口加载失败、超时后继续启动和渲染异常后的草稿恢复。测试会主动触发一次渲染异常。
 
-先运行 `pnpm build`，再运行 `node tests/lazyEditors.browser.mjs`。测试使用生产构建验证空工作区不会加载编辑器，检查分屏并行加载、关闭标签时的清理，以及加载失败后重试能否恢复草稿。
+运行 `pnpm test:lazy`。测试使用生产构建验证空工作区不会加载编辑器，检查分屏并行加载、关闭标签时的清理，以及加载失败后重试能否恢复草稿。
 
 ### 检查面板布局
 
-运行 `node tests/panelLayout.browser.mjs`，在无头 Chrome 中检查左右面板收展、设置保存、动画过渡和分屏操作。可用 `CHROMIUM_PATH` 指定浏览器可执行文件。
+运行 `pnpm --dir apps/desktop exec node tests/browser/panelLayout.browser.mjs`，在无头 Chrome 中检查左右面板收展、设置保存、动画过渡和分屏操作。可用 `CHROMIUM_PATH` 指定浏览器可执行文件。
 
 ### 检查界面翻译
 
-翻译资源在 [src/i18n/locales](../src/i18n/locales)。React 组件使用 `useTranslation()`，普通模块从 `src/i18n/index.ts` 导入 `t`，例如 `t($ => $.editor.save)`。类型直接从英文资源推导。使用完整句子和具名参数，数量通过 `count` 传入。原生错误码对应 `native.json`，启动和恢复提示共用 `startup.json`。
+翻译资源在 [apps/desktop/src/i18n/locales](../apps/desktop/src/i18n/locales)。React 组件使用 `useTranslation()`，普通模块从 `apps/desktop/src/i18n/index.ts` 导入 `t`，例如 `t($ => $.editor.save)`。类型直接从英文资源推导。使用完整句子和具名参数，数量通过 `count` 传入。原生错误码对应 `native.json`，启动和恢复提示共用 `startup.json`。
 
 - `pnpm i18n:extract` 提取新增的翻译键，保留动态键。请补全三种语言的文案。
 - `pnpm i18n:check` 核对翻译键、参数、复数规则和语言回退，不改写资源文件。
@@ -87,7 +87,7 @@ pnpm build
 
 ### 检查主题对比度
 
-调整 `src/themes/` 下的主题定义或调色板后，运行 `pnpm build:themes` 重新生成 `neutral/mdkit.*`，并将生成文件一起提交。
+调整 `apps/desktop/src/themes/` 下的主题定义或调色板后，运行 `pnpm build:themes` 重新生成 `neutral/mdkit.*`，并将生成文件一起提交。
 
 `pnpm test:themes` 检查主题预览、设置恢复、首帧、分屏、撤销、Mermaid 和独立语法配色。设置 `THEME_SHOTS` 可保存截图。
 
@@ -114,9 +114,9 @@ pnpm test:contrast
 
 项目脚本 `pnpm tauri build` 和 `pnpm build:updater` 默认使用与正式发布一致的安装格式。Windows 生成多语言 EXE，macOS 生成 DMG，Linux 生成 AppImage、DEB 和 RPM。
 
-普通 `pnpm tauri build` 无需更新私钥。发布自动更新时使用 `pnpm build:updater`，它会加载 `src-tauri/tauri.updater.conf.json`，为安装包生成同名的 `.sig` 文件。更新签名与操作系统的代码签名相互独立。
+普通 `pnpm tauri build` 无需更新私钥。发布自动更新时使用 `pnpm build:updater`，它会加载 `apps/desktop/src-tauri/tauri.updater.conf.json`，为安装包生成同名的 `.sig` 文件。更新签名与操作系统的代码签名相互独立。
 
-发布前同步修改 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml` 的版本，运行 `cargo test --manifest-path src-tauri/Cargo.toml` 同步锁文件，再运行 `pnpm test` 检查版本一致性。
+发布前同步修改 `package.json`、`apps/desktop/src-tauri/tauri.conf.json` 和 `apps/desktop/src-tauri/Cargo.toml` 的版本，运行 `cargo test -p md-kit` 同步锁文件，再运行 `pnpm test` 检查版本一致性。
 
 以 Windows x64 的 NSIS 安装包为例，在项目根目录使用 PowerShell 执行以下命令。私钥路径按本机存放位置设置，如有密码，请通过安全的环境变量提供 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
 
@@ -124,7 +124,7 @@ pnpm test:contrast
 $env:TAURI_SIGNING_PRIVATE_KEY = Join-Path $HOME '.tauri/md-kit/updater.key'
 pnpm build:updater --bundles nsis --ci
 if ($LASTEXITCODE -ne 0) { throw '更新包构建失败' }
-pnpm exec astryx doctor --built dist
+pnpm check:build
 if ($LASTEXITCODE -ne 0) { throw '前端构建检查失败' }
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $env:MD_KIT_UPDATE_NOTES = "MD Kit $version 正式版"
@@ -141,33 +141,29 @@ pnpm updater:manifest "windows-x86_64-nsis=target/release/bundle/nsis/MD Kit_${v
 
 ```text
 md-kit/
-├── Cargo.toml                  # Rust 工作区配置
+├── apps/
+│   ├── desktop/                # 桌面应用，前端构建输出到 dist/
+│   │   ├── src/                # React 界面、编辑器、状态管理、主题和翻译
+│   │   ├── src-tauri/          # Tauri 原生端、安装器及更新配置
+│   │   ├── public/             # 静态资源
+│   │   ├── build/              # Vite 构建插件
+│   │   ├── tests/              # unit、browser 和 windows
+│   │   └── package.json        # 桌面端依赖和脚本
+│   └── cli/                    # Rust CLI、MCP、翻译、测试与打包脚本
 ├── crates/
 │   ├── mdkit-core/             # 文档和工作区共享逻辑
-│   ├── mdkit-protocol/         # 桌面端与 CLI 的通信协议
-│   └── mdkit-cli/              # Rust CLI 和 MCP 服务
-├── cli/                        # CLI 使用指南和兼容性测试
+│   └── mdkit-protocol/         # 桌面端与 CLI 的通信协议
 ├── skills/md-kit/              # 配套 Skill
-├── public/                     # 静态资源
-├── src/
-│   ├── components/             # 界面组件（标题栏、侧边栏、标签页、编辑器、大纲、搜索、设置、状态栏等）
-│   ├── editors/                # 编辑器及样式按需加载、失败重试
-│   ├── lib/                    # 工具库（Frontmatter 解析、Mermaid 渲染、Tauri 命令封装等）
-│   ├── store/                  # Zustand 状态管理与偏好持久化
-│   ├── themes/                 # Astryx 主题、配色令牌和语法高亮
-│   ├── types/                  # TypeScript 类型定义
-│   ├── App.tsx                 # 应用主布局与快捷键注册
-│   └── main.tsx                # 前端入口
-├── src-tauri/
-│   ├── src/lib.rs              # Tauri 命令与桌面端集成
-│   ├── Cargo.toml              # Rust 依赖与构建配置
-│   └── tauri.conf.json         # Tauri 窗口、权限与打包配置
-├── LICENSE                     # GNU GPL-3.0 开源协议
-└── package.json                # 前端依赖与脚本
+├── scripts/release/            # 打包、签名、校验与发布
+├── tests/                      # 跨应用集成测试与发布流程测试
+├── docs/                       # 多语言说明、开发与发布指南
+├── Cargo.toml                  # Rust 工作区，统一输出到 target/
+├── pnpm-workspace.yaml         # pnpm 工作区
+└── package.json                # 应用版本和仓库级命令入口
 ```
 
 ## 参与贡献
 
-提交步骤和各类改动的检查命令见[贡献指南](../CONTRIBUTING.md)。参与讨论和评审时请遵守[社区行为准则](../CODE_OF_CONDUCT.md)。
+提交步骤和各类改动的检查命令见[贡献指南](../.github/CONTRIBUTING.md)。参与讨论和评审时请遵守[社区行为准则](../.github/CODE_OF_CONDUCT.md)。
 
-遇到 Bug 或有新需求，请使用[议题表单](https://github.com/AceGain/md-kit/issues/new/choose)。疑似漏洞请按[安全策略](../SECURITY.md)私下报告。
+遇到 Bug 或有新需求，请使用[议题表单](https://github.com/AceGain/md-kit/issues/new/choose)。疑似漏洞请按[安全策略](../.github/SECURITY.md)私下报告。

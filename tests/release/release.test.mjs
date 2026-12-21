@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -11,6 +11,9 @@ import { baseUrl, checksums, prepare, releaseNames, signedNames, verify, updateP
 test('desktop release covers six native targets, ten downloads and ten signed updates', () => {
   const matrix = readFileSync('.github/workflows/package.yml', 'utf8');
   const layout = readFileSync('scripts/release/downloads.md', 'utf8').replaceAll('{version}', version);
+  for (const [, file] of layout.matchAll(/\{docs\}\/([^)]+)/g)) {
+    assert.ok(existsSync(file), 'Missing release documentation: ' + file);
+  }
   const rows = [...matrix.matchAll(/target: ([\w-]+), bundles: '([^']+)'/g)];
   assert.deepEqual(rows.map(m => m[1]).sort(), Object.keys(targets).sort());
   assert.equal(rows.length, 6);

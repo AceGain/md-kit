@@ -77,7 +77,7 @@ MCP 默认提供 10 个工具，仅 `--allow-write` 为 16 个，仅 `--allow-ap
 | 两类安装器 | 升级后通过 `fsutil hardlink list` 验证旧 `mdkit.exe` 和新命令共用同一份文件，旧命令可调用。全新安装没有旧别名。均无 `mdkit-fs.exe`，Skill 脚本存在，能力列表为 23 项 |
 | 桌面联调 | 已安装的最终 NSIS 版本通过 7 项桌面命令联调，覆盖按行打开、切换视图、空选区拒绝、非空选区预演与替换、过期版本拒绝、撤销及保存。用 Windows UI Automation 在 CodeMirror 中选中文本并调用撤销，保存后核对文件时间和全部字节。Milkdown 的非空替换和撤销通过浏览器中的真实编辑器验证 |
 
-旧脚本和 MCP 客户端配置中使用的 `mdkit.exe` 需要改为 `mdkit-cli.exe` 或其完整路径。详见 [CLI 与 MCP 指南](../cli/README.md)。
+旧脚本和 MCP 客户端配置中使用的 `mdkit.exe` 需要改为 `mdkit-cli.exe` 或其完整路径。详见 [CLI 与 MCP 指南](../apps/cli/README.md)。
 
 ## 已知边界
 
@@ -88,7 +88,7 @@ MCP 默认提供 10 个工具，仅 `--allow-write` 为 16 个，仅 `--allow-ap
 
 ## 复测
 
-以下命令在仓库根目录通过 mise 提供的工具运行。`$old` 指向保留的旧版生产文件，包含 `dist/` 与 `cli/`。旧命令行与文件助手必须位于同一目录。
+以下复现命令已按当前仓库结构更新路径，使用 mise 提供的工具在仓库根目录运行。`$old` 指向保留的旧版生产文件，包含 `dist/` 与 `cli/`。旧命令行与文件助手必须位于同一目录。
 
 ```powershell
 $old = (Resolve-Path target/before-refactor-20261217).Path
@@ -99,22 +99,22 @@ cargo test --workspace --locked
 cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 pnpm tauri build --ci
-pnpm exec astryx doctor --built dist
-node tests/lazyEditors.browser.mjs
-node tests/nativeEdits.browser.mjs
-node tests/appBridge.browser.mjs
-node tests/aiIntegration.browser.mjs
-node tests/startup.browser.mjs
-node tests/panelLayout.browser.mjs
-node tests/i18n.browser.mjs
-node tests/contrast.browser.mjs
-./tests/cli-path.windows.ps1
-$env:MDKIT_TEST_BIN = (Resolve-Path cli/dist/mdkit-cli.exe).Path
-node --test cli/tests/*.test.mjs
-node cli/tests/parity.mjs "$old/cli/mdkit.exe" $env:MDKIT_TEST_BIN
+pnpm check:build
+pnpm --dir apps/desktop exec node tests/browser/lazyEditors.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/nativeEdits.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/appBridge.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/aiIntegration.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/startup.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/panelLayout.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/i18n.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/contrast.browser.mjs
+./apps/desktop/tests/windows/cli-path.windows.ps1
+$env:MDKIT_TEST_BIN = (Resolve-Path apps/cli/dist/mdkit-cli.exe).Path
+node --test apps/cli/tests/*.test.mjs
+node apps/cli/tests/parity.mjs "$old/cli/mdkit.exe" $env:MDKIT_TEST_BIN
 ```
 
-在独立的 Windows Sandbox 中安装新版 NSIS，将 `tests/appBridge.windows.ps1` 映射到 `C:\input`，将可写结果目录映射到 `C:\output`。在没有其他 MD Kit 实例时运行以下命令。
+在独立的 Windows Sandbox 中安装新版 NSIS，将 `tests/integration/appBridge.windows.ps1` 映射到 `C:\input`，将可写结果目录映射到 `C:\output`。在没有其他 MD Kit 实例时运行以下命令。
 
 ```powershell
 C:\input\appBridge.windows.ps1 -Dir "$env:LOCALAPPDATA\MD Kit" -ExerciseEdits
