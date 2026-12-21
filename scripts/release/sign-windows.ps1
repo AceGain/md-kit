@@ -19,6 +19,10 @@ try {
     & $tool.FullName sign /sha1 $cert.Thumbprint /fd SHA256 /tr $timestamp /td SHA256 $cli
     pnpm tauri bundle --ci --target $env:TARGET --bundles $env:BUNDLES --config $config
     $dir = "target/$env:TARGET/release"
+    # Embedding the language transforms changes the MSI after WiX has signed it.
+    $msi = @(Get-ChildItem -LiteralPath "$dir/bundle/msi" -Filter '*.msi')
+    if ($msi.Count -ne 1 -or $msi[0].Name -notmatch '_(x64|arm64)\.msi$') { throw 'Expected a single multilingual MSI' }
+    & $tool.FullName sign /sha1 $cert.Thumbprint /fd SHA256 /tr $timestamp /td SHA256 $msi[0].FullName
     $files = Get-Item $cli,"$dir/md-kit.exe","$dir/bundle/nsis/*.exe","$dir/bundle/msi/*.msi"
     foreach ($file in $files) {
         $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName

@@ -6,7 +6,8 @@ import { version } from './layout.mjs';
 import { checkFiles, names, updatePackages } from './assets.mjs';
 
 const mode = process.argv[2];
-checkFiles('candidate', names);
+const files = mode === 'replace-msi' ? updatePackages.filter(p => p.name.endsWith('.msi')) : updatePackages;
+checkFiles('candidate', mode === 'replace-msi' ? files.map(p => p.name) : names);
 const dir = mkdtempSync(join(tmpdir(), 'mdkit-sign-'));
 const key = join(dir, 'updater.key');
 const password = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '';
@@ -25,12 +26,12 @@ try {
     if (secret || password) throw Error('Rehearsal must not receive production secrets');
     signer('generate', '--ci', '--write-keys', key);
     writeFileSync('rehearsal.pub', readFileSync(key + '.pub'), { flag: 'wx' });
-  } else if (mode === 'publish' && secret) {
+  } else if ((mode === 'publish' || mode === 'replace-msi') && secret) {
     writeFileSync(key, secret, { mode: 0o600 });
   } else {
     throw Error('Missing production signing key or invalid mode');
   }
-  for (const { name } of updatePackages) {
+  for (const { name } of files) {
     signer('sign', '--private-key-path', key, '--app-version', version, join('candidate', name));
     console.log('Signed', name);
   }

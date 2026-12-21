@@ -10,7 +10,7 @@ for (const cpu of ['x86_64', 'aarch64']) {
   const base = 'MD-Kit_' + version + '_';
   targets[cpu + '-pc-windows-msvc'] = [
     { source: 'nsis/*-setup.exe', name: base + arch + '-setup.exe', platform: 'windows-' + cpu },
-    { source: 'msi/*_en-US.msi', name: base + arch + '_en-US.msi', platform: 'windows-' + cpu + '-msi' },
+    { source: 'msi/*_' + arch + '.msi', name: base + arch + '.msi', platform: 'windows-' + cpu + '-msi' },
   ];
   targets[cpu + '-apple-darwin'] = [
     { source: 'dmg/*.dmg', name: base + arch + '.dmg' },

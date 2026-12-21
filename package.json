@@ -20,7 +20,7 @@
     "test:cli": "cargo test --locked -p mdkit-core -p mdkit-protocol -p mdkit-cli && cargo build --locked -p mdkit-cli && node --test cli/tests/*.test.mjs",
     "test:lazy": "pnpm build && node tests/lazyEditors.browser.mjs",
     "build:cli": "node cli/build.mjs",
-    "build:desktop-cli": "tauri build",
+    "build:desktop-cli": "node scripts/release/tauri.mjs build",
     "i18n:extract": "i18next-cli extract",
     "i18n:check": "i18next-cli extract --dry-run --ci && node --test tests/i18n.test.mjs",
     "test:i18n": "pnpm i18n:check && node tests/i18n.browser.mjs",
@@ -29,10 +29,10 @@
     "test:contrast": "node tests/contrast.browser.mjs",
     "dev": "vite",
     "build": "tsc -p tsconfig.node.json && tsc && vite build",
-    "build:updater": "tauri build --config src-tauri/tauri.updater.conf.json",
+    "build:updater": "node scripts/release/tauri.mjs build --config src-tauri/tauri.updater.conf.json",
     "updater:manifest": "cargo run --locked --manifest-path src-tauri/Cargo.toml --example updater_manifest --",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "node scripts/release/tauri.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.22",

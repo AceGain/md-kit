@@ -1,4 +1,4 @@
-name: Complete existing v1.0.0
+name: Replace v1.0.0 English MSIs
 on: workflow_dispatch
 
 permissions:
@@ -12,7 +12,7 @@ env:
 jobs:
   review:
     if: github.ref == 'refs/heads/main' && github.actor_id == '143204077' && github.triggering_actor == 'AceGain'
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 15
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -20,28 +20,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26.15.0'
           package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50753511923
-          artifact-ids: '17417889912'
-          merge-multiple: true
-          path: candidate
-      - run: node scripts/release/complete-v1.mjs prepare
+      - name: Download and verify the two published MSI bases
+        run: node scripts/release/complete-v1.mjs download
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Generate localized WiX UI tables using the existing x64 payload
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --global pnpm@12.28.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          $inputMsi = (Resolve-Path 'original/MD-Kit_1.0.0_x64_en-US.msi').Path
+          $extract = Join-Path $PWD 'extracted'
+          $proc = Start-Process msiexec.exe -WindowStyle Hidden -Wait -PassThru -ArgumentList "/a `"$inputMsi`" /qn TARGETDIR=`"$extract`""
+          if ($proc.ExitCode -ne 0) { throw "MSI administrative extraction failed: $($proc.ExitCode)" }
+          $app = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter md-kit.exe)
+          if ($app.Count -ne 1) { throw 'Unexpected app payload' }
+          New-Item -ItemType Directory -Path target/release
+          Copy-Item -LiteralPath $app[0].FullName -Destination target/release
+          Copy-Item -LiteralPath (Join-Path $app[0].DirectoryName 'md_kit_lib.dll') -Destination target/release
+          Copy-Item -LiteralPath (Join-Path $app[0].DirectoryName 'cli') -Destination cli/dist -Recurse
+          pnpm exec tauri bundle --ci --bundles msi
+          New-Item -ItemType Directory -Path candidate
+          foreach ($arch in 'x64','arm64') {
+            pwsh -NoProfile -File scripts/release/multilingual-msi.ps1 -English 'target/release/bundle/msi/MD Kit_1.0.0_x64_en-US.msi' -BaseMsi "original/MD-Kit_1.0.0_${arch}_en-US.msi" -Output "candidate/MD-Kit_1.0.0_$arch.msi"
+          }
+          node scripts/release/complete-v1.mjs review
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: v1-candidate-${{ github.run_attempt }}
-          path: |
-            candidate/*
-            original/*.sig
+          path: candidate/*.msi
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
@@ -68,21 +81,22 @@ jobs:
         with:
           artifact-ids: ${{ needs.review.outputs.artifact }}
           merge-multiple: true
-          path: incoming
+          path: candidate
       - name: Recheck immutable inputs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          node scripts/release/complete-v1.mjs check
-          mv incoming/candidate candidate
+        run: node scripts/release/complete-v1.mjs check
       - name: Sign approved release files
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: node scripts/release/sign.mjs publish
-      - name: Retain original Windows signatures and verify all 12 updates
+        run: node scripts/release/sign.mjs replace-msi
+      - name: Retain all other packages and signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/complete-v1.mjs restore
+      - name: Verify all 12 updates
         run: |
-          cp incoming/original/*.sig candidate/
           node scripts/release/manifest.mjs publish
       - id: finalize
         run: node scripts/release/assets.mjs finalize
@@ -115,7 +129,7 @@ jobs:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
           path: release
           merge-multiple: true
-      - name: Add missing assets and switch the verified manifest
+      - name: Switch the verified manifest then remove English-only installers
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_DIGEST: ${{ needs.sign.outputs.digest }}

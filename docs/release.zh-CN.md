@@ -28,9 +28,11 @@ mise.exe exec -- gh workflow run release.yml --repo AceGain/md-kit --ref main -f
 
 | 系统 | 原生架构 | 每种架构的安装包 | Tauri 更新 |
 | --- | --- | --- | --- |
-| Windows | x64、ARM64 | NSIS EXE、en-US MSI | `windows-<arch>`、`windows-<arch>-msi` |
+| Windows | x64、ARM64 | 多语言 EXE（NSIS）、多语言 MSI | `windows-<arch>`、`windows-<arch>-msi` |
 | macOS | Intel、Apple Silicon | DMG | `darwin-<arch>` 使用 `.app.tar.gz` |
 | Linux | x64、ARM64 | AppImage、DEB、RPM | `linux-<arch>` 使用 AppImage，`linux-<arch>-deb` 和 `linux-<arch>-rpm` 使用对应的安装包 |
+
+Windows 每个架构只发布一个 EXE 和一个 MSI，均包含英文、简体中文和繁体中文。WiX 链接时生成的语言文件仅用于合并，打包脚本会在验证安装界面和产品标识后清除它们。只对最终的多语言 MSI 发布签名。可用 `msiexec /i "MD-Kit_1.0.0_x64.msi" TRANSFORMS=":2052"` 指定简体中文，繁体中文对应 `:1028`。
 
 清单中 `<arch>` 为 `x86_64` 或 `aarch64`。正式版本共 28 个附件，包含 12 个安装包、2 个 macOS 更新压缩包、12 个更新签名、`latest.json` 和 `SHA256SUMS`。GitHub 自动提供的源码压缩包不计入。文件名规则见 [layout.mjs](../scripts/release/layout.mjs)。在 Actions 中保存的构建附件保留 7 天。**演练生成的清单和签名仅用于测试，不要手动上传到 Release。**
 

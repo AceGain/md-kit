@@ -22,6 +22,11 @@ test('desktop release covers six native targets, 12 downloads and 12 signed upda
       assert.ok(file.name.endsWith('.' + file.platform.split('-').at(-1)));
     }
   }
+  for (const [cpu, arch] of [['x86_64', 'x64'], ['aarch64', 'arm64']]) {
+    const installers = targets[cpu + '-pc-windows-msvc'].filter(file => file.name.endsWith('.msi'));
+    assert.deepEqual(installers.map(file => file.name), ['MD-Kit_' + version + '_' + arch + '.msi']);
+    assert.equal(installers[0].source, 'msi/*_' + arch + '.msi');
+  }
   assert.equal(new Set(packages.map(p => p.name)).size, 14);
   const downloads = [...layout.matchAll(/\{base\}([^\)]+)/g)].map(m => m[1]);
   assert.deepEqual(downloads.sort(), [...packages.filter(p => !p.name.endsWith('.tar.gz')).map(p => p.name), 'SHA256SUMS'].sort());
