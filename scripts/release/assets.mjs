@@ -62,7 +62,7 @@ if (import.meta.main) {
   if (process.argv[2] === 'prepare') {
     const hashes = await prepare('downloads', 'candidate');
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## MD Kit ' + tag + ' • ' + process.env.GITHUB_SHA +
-      '\n\nReview these 12 installers and two macOS update archives before signing.\n\n~~~\n' + hashes + '~~~\n');
+      '\n\nReview these ten installers and two macOS update archives before signing.\n\n~~~\n' + hashes + '~~~\n');
   } else if (process.argv[2] === 'finalize') {
     const dir = 'target/release/bundle';
     for (const { name, platform } of packages) {

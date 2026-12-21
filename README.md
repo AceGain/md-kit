@@ -33,7 +33,7 @@ The interface supports English, Simplified Chinese and Traditional Chinese. See 
 
 ## Download and installation
 
-Download the installer for your operating system and CPU from the [latest release](https://github.com/AceGain/md-kit/releases/latest). On Windows, choose the setup EXE for interactive installation or the MSI for managed deployment. To build locally, follow the [development instructions](#local-development) and replace `pnpm tauri dev` with `pnpm tauri build`.
+Download the installer for your operating system and CPU from the [latest release](https://github.com/AceGain/md-kit/releases/latest). Choose EXE for Windows, DMG for macOS and AppImage, DEB or RPM for Linux. If you previously installed via MSI, switch manually to the Windows EXE to keep receiving updates. To build locally, follow the [development instructions](#local-development) and replace `pnpm tauri dev` with `pnpm tauri build`.
 
 ## CLI and AI integration
 

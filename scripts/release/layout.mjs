@@ -8,9 +8,9 @@ for (const cpu of ['x86_64', 'aarch64']) {
   const arch = cpu === 'x86_64' ? 'x64' : 'arm64';
   const deb = cpu === 'x86_64' ? 'amd64' : 'arm64';
   const base = 'MD-Kit_' + version + '_';
+  // A generic windows-<arch> fallback would also offer the EXE to legacy MSI installations.
   targets[cpu + '-pc-windows-msvc'] = [
-    { source: 'nsis/*-setup.exe', name: base + arch + '-setup.exe', platform: 'windows-' + cpu },
-    { source: 'msi/*_' + arch + '.msi', name: base + arch + '.msi', platform: 'windows-' + cpu + '-msi' },
+    { source: 'nsis/*-setup.exe', name: base + arch + '-setup.exe', platform: 'windows-' + cpu + '-nsis' },
   ];
   targets[cpu + '-apple-darwin'] = [
     { source: 'dmg/*.dmg', name: base + arch + '.dmg' },

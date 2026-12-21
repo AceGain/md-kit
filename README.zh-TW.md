@@ -33,7 +33,7 @@
 
 ## 下載與安裝
 
-在 [GitHub 最新版本](https://github.com/AceGain/md-kit/releases/latest) 中選擇符合系統和處理器的安裝程式。Windows 使用者可選擇 EXE 互動式安裝，集中部署可選擇 MSI。如需自行建置，請依照[本機開發](#本機開發)的步驟，將最後一行指令改為 `pnpm tauri build`。
+在 [GitHub 最新版本](https://github.com/AceGain/md-kit/releases/latest) 中選擇符合系統和處理器的安裝程式。Windows 下載 EXE，macOS 下載 DMG，Linux 可選擇 AppImage、DEB 或 RPM。先前使用 MSI 安裝的使用者，請手動切換到 Windows EXE，以繼續接收更新。如需自行建置，請依照[本機開發](#本機開發)的步驟，將最後一行指令改為 `pnpm tauri build`。
 
 ## 命令列與 AI 整合
 

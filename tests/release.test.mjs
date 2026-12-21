@@ -5,29 +5,37 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { packages, targets, version } from '../scripts/release/layout.mjs';
-import { baseUrl, checksums, prepare, signedNames, verify, updatePackages } from '../scripts/release/assets.mjs';
+import { baseUrl, checksums, prepare, releaseNames, signedNames, verify, updatePackages } from '../scripts/release/assets.mjs';
 
-test('desktop release covers six native targets, 12 downloads and 12 signed updates', () => {
+test('desktop release covers six native targets, ten downloads and ten signed updates', () => {
   const matrix = readFileSync('.github/workflows/package.yml', 'utf8');
   const layout = readFileSync('scripts/release/downloads.md', 'utf8').replaceAll('{version}', version);
-  assert.deepEqual([...matrix.matchAll(/target: ([\w-]+),/g)].map(m => m[1]).sort(), Object.keys(targets).sort());
+  const rows = [...matrix.matchAll(/target: ([\w-]+), bundles: '([^']+)'/g)];
+  assert.deepEqual(rows.map(m => m[1]).sort(), Object.keys(targets).sort());
+  assert.equal(rows.length, 6);
+  for (const [, target, bundles] of rows) {
+    const formats = target.includes('windows') ? 'nsis' : target.includes('linux') ? 'deb,rpm,appimage' : 'app,dmg';
+    assert.equal(bundles, formats);
+    const installers = targets[target].filter(p => !p.name.endsWith('.tar.gz'));
+    const suffixes = { nsis: ['-setup.exe'], 'deb,rpm,appimage': ['.AppImage', '.deb', '.rpm'], 'app,dmg': ['.dmg'] }[formats];
+    assert.equal(installers.length, suffixes.length);
+    for (const suffix of suffixes) assert.equal(installers.filter(f => f.name.endsWith(suffix)).length, 1);
+  }
   assert.deepEqual(updatePackages.map(p => p.platform).sort(), [
     'darwin-aarch64', 'darwin-x86_64',
     'linux-aarch64', 'linux-aarch64-deb', 'linux-aarch64-rpm',
     'linux-x86_64', 'linux-x86_64-deb', 'linux-x86_64-rpm',
-    'windows-aarch64', 'windows-aarch64-msi', 'windows-x86_64', 'windows-x86_64-msi',
+    'windows-aarch64-nsis', 'windows-x86_64-nsis',
   ]);
-  for (const file of updatePackages) {
-    if (/-(deb|rpm|msi)$/.test(file.platform)) {
-      assert.ok(file.name.endsWith('.' + file.platform.split('-').at(-1)));
-    }
+  for (const { platform, name } of updatePackages) {
+    const suffix = platform.endsWith('-deb') ? '.deb' : platform.endsWith('-rpm') ? '.rpm'
+      : platform.startsWith('linux-') ? '.AppImage' : platform.startsWith('darwin-') ? '.app.tar.gz' : '-setup.exe';
+    assert.ok(name.endsWith(suffix), platform);
   }
-  for (const [cpu, arch] of [['x86_64', 'x64'], ['aarch64', 'arm64']]) {
-    const installers = targets[cpu + '-pc-windows-msvc'].filter(file => file.name.endsWith('.msi'));
-    assert.deepEqual(installers.map(file => file.name), ['MD-Kit_' + version + '_' + arch + '.msi']);
-    assert.equal(installers[0].source, 'msi/*_' + arch + '.msi');
-  }
-  assert.equal(new Set(packages.map(p => p.name)).size, 14);
+  assert.equal(new Set(packages.map(p => p.name)).size, 12);
+  assert.equal(releaseNames.length, 24);
+  assert.equal(releaseNames.filter(n => n.endsWith('.sig')).length, 10);
+  assert.ok(releaseNames.every(n => !/\.msi(\.sig)?$|_[a-z]{2}-[A-Z]{2}\./.test(n)));
   const downloads = [...layout.matchAll(/\{base\}([^\)]+)/g)].map(m => m[1]);
   assert.deepEqual(downloads.sort(), [...packages.filter(p => !p.name.endsWith('.tar.gz')).map(p => p.name), 'SHA256SUMS'].sort());
 });

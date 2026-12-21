@@ -6,10 +6,15 @@ import { version } from './layout.mjs';
 
 const args = process.argv.slice(2);
 const cli = join(import.meta.dirname, '../../node_modules/@tauri-apps/cli/tauri.js');
-const bundles = args.join(' ').match(/(?:^|\s)(?:--bundles|-b)[= ]([^-]+)/)?.[1];
-const msi = process.platform === 'win32' && ['build', 'bundle'].includes(args[0]) &&
-  !args.some(arg => ['--no-bundle', '--help', '-h', '--version', '-V'].includes(arg)) &&
-  (!bundles || bundles.split(/[,\s]+/).some(b => ['msi', 'all'].includes(b)));
+const packaging = ['build', 'bundle'].includes(args[0]) &&
+  !args.some(arg => ['--no-bundle', '--help', '-h', '--version', '-V'].includes(arg));
+let bundles = args.join(' ').match(/(?:^|\s)(?:--bundles|-b)[= ]([^-]+)/)?.[1];
+if (packaging && process.platform === 'win32' && !bundles) {
+  bundles = 'nsis';
+  args.splice(1, 0, '--bundles', bundles);
+}
+const msi = packaging && process.platform === 'win32' &&
+  bundles.split(/[,\s]+/).some(b => ['msi', 'all'].includes(b));
 const target = args.join(' ').match(/(?:^|\s)(?:--target|-t)[= ](\S+)/)?.[1] || process.env.CARGO_BUILD_TARGET || '';
 const arch = target ? ({ x86_64: 'x64', aarch64: 'arm64', i686: 'x86' })[target.split('-')[0]] : process.arch;
 const profile = args.includes('--debug') || args.includes('-d') ? 'debug' : 'release';

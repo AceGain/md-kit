@@ -112,23 +112,23 @@ pnpm test:contrast
 
 正式发布请使用 [GitHub Actions 六平台发布指南](./release.zh-CN.md)。以下操作供本地 Windows 构建和验签使用。不要用单一平台的清单覆盖已发布的多平台清单。
 
-Windows 打包需要 PowerShell 7.3 或更高版本（`pwsh`）。使用项目脚本 `pnpm tauri build` 或 `pnpm build:updater`，以便合并并验证三语言 MSI。直接执行上游 `pnpm exec tauri build` 会跳过合并。
+项目脚本 `pnpm tauri build` 和 `pnpm build:updater` 默认使用与正式发布一致的安装格式。Windows 生成多语言 EXE，macOS 生成 DMG，Linux 生成 AppImage、DEB 和 RPM。
 
 普通 `pnpm tauri build` 无需更新私钥。发布自动更新时使用 `pnpm build:updater`，它会加载 `src-tauri/tauri.updater.conf.json`，为安装包生成同名的 `.sig` 文件。更新签名与操作系统的代码签名相互独立。
 
 发布前同步修改 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml` 的版本，运行 `cargo test --manifest-path src-tauri/Cargo.toml` 同步锁文件，再运行 `pnpm test` 检查版本一致性。
 
-以 Windows x64 的 NSIS 和 MSI 安装包为例，在项目根目录使用 PowerShell 执行以下命令。私钥路径按本机存放位置设置，如有密码，请通过安全的环境变量提供 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
+以 Windows x64 的 NSIS 安装包为例，在项目根目录使用 PowerShell 执行以下命令。私钥路径按本机存放位置设置，如有密码，请通过安全的环境变量提供 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY = Join-Path $HOME '.tauri/md-kit/updater.key'
-pnpm build:updater --bundles nsis msi --ci
+pnpm build:updater --bundles nsis --ci
 if ($LASTEXITCODE -ne 0) { throw '更新包构建失败' }
 pnpm exec astryx doctor --built dist
 if ($LASTEXITCODE -ne 0) { throw '前端构建检查失败' }
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
 $env:MD_KIT_UPDATE_NOTES = "MD Kit $version 正式版"
-pnpm updater:manifest "windows-x86_64=target/release/bundle/nsis/MD Kit_${version}_x64-setup.exe" "windows-x86_64-msi=target/release/bundle/msi/MD Kit_${version}_x64.msi"
+pnpm updater:manifest "windows-x86_64-nsis=target/release/bundle/nsis/MD Kit_${version}_x64-setup.exe"
 ```
 
 `pnpm updater:manifest` 使用应用内置公钥校验安装包及签名中的版本号，在 `target/release/bundle/` 下生成 `latest.json`，并把安装包和签名复制到同一目录，文件名中的空格替换为连字符。请上传这些副本。多个平台请在同一条命令中传入所有 `平台=文件路径` 参数。可通过 `MD_KIT_UPDATE_NOTES` 设置本次更新说明。
