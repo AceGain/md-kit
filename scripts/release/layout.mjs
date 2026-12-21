@@ -18,8 +18,8 @@ for (const cpu of ['x86_64', 'aarch64']) {
   ];
   targets[cpu + '-unknown-linux-gnu'] = [
     { source: 'appimage/*.AppImage', name: base + deb + '.AppImage', platform: 'linux-' + cpu },
-    { source: 'deb/*.deb', name: base + deb + '.deb' },
-    { source: 'rpm/*.rpm', name: 'MD-Kit-' + version + '-1.' + cpu + '.rpm' },
+    { source: 'deb/*.deb', name: base + deb + '.deb', platform: 'linux-' + cpu + '-deb' },
+    { source: 'rpm/*.rpm', name: 'MD-Kit-' + version + '-1.' + cpu + '.rpm', platform: 'linux-' + cpu + '-rpm' },
   ];
 }
 export const packages = Object.values(targets).flat();

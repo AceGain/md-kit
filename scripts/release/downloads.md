@@ -10,4 +10,4 @@ Windows · {windows}
 
 macOS · {mac}
 
-[SHA-256 checksums]({base}SHA256SUMS) cover all downloads. The app uses Tauri signatures for automatic updates. For DEB and RPM installations, use your package manager to install newer packages.
+[SHA-256 checksums]({base}SHA256SUMS) cover all downloads. Automatic updates use Tauri signatures and match the installed package format.

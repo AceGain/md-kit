@@ -7,14 +7,21 @@ import { spawnSync } from 'node:child_process';
 import { packages, targets, version } from '../scripts/release/layout.mjs';
 import { baseUrl, checksums, prepare, signedNames, verify, updatePackages } from '../scripts/release/assets.mjs';
 
-test('desktop release covers six native targets, 12 downloads and eight signed updates', () => {
+test('desktop release covers six native targets, 12 downloads and 12 signed updates', () => {
   const matrix = readFileSync('.github/workflows/package.yml', 'utf8');
   const layout = readFileSync('scripts/release/downloads.md', 'utf8').replaceAll('{version}', version);
   assert.deepEqual([...matrix.matchAll(/target: ([\w-]+),/g)].map(m => m[1]).sort(), Object.keys(targets).sort());
   assert.deepEqual(updatePackages.map(p => p.platform).sort(), [
-    'darwin-aarch64', 'darwin-x86_64', 'linux-aarch64', 'linux-x86_64',
+    'darwin-aarch64', 'darwin-x86_64',
+    'linux-aarch64', 'linux-aarch64-deb', 'linux-aarch64-rpm',
+    'linux-x86_64', 'linux-x86_64-deb', 'linux-x86_64-rpm',
     'windows-aarch64', 'windows-aarch64-msi', 'windows-x86_64', 'windows-x86_64-msi',
   ]);
+  for (const file of updatePackages) {
+    if (/-(deb|rpm|msi)$/.test(file.platform)) {
+      assert.ok(file.name.endsWith('.' + file.platform.split('-').at(-1)));
+    }
+  }
   assert.equal(new Set(packages.map(p => p.name)).size, 14);
   const downloads = [...layout.matchAll(/\{base\}([^\)]+)/g)].map(m => m[1]);
   assert.deepEqual(downloads.sort(), [...packages.filter(p => !p.name.endsWith('.tar.gz')).map(p => p.name), 'SHA256SUMS'].sort());
