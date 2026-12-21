@@ -55,9 +55,9 @@ macro_rules! catalog {
 
 pub fn catalog(lang: &str) -> &'static Value {
     match lang {
-        "zh-CN" => catalog!("cli/locales/zh-CN.json"),
-        "zh-TW" => catalog!("cli/locales/zh-TW.json"),
-        _ => catalog!("cli/locales/en.json"),
+        "zh-CN" => catalog!("apps/cli/locales/zh-CN.json"),
+        "zh-TW" => catalog!("apps/cli/locales/zh-TW.json"),
+        _ => catalog!("apps/cli/locales/en.json"),
     }
 }
 pub fn message<'a>(lang: &str, key: &'a str) -> &'a str {
@@ -66,12 +66,12 @@ pub fn message<'a>(lang: &str, key: &'a str) -> &'a str {
 
 pub(crate) fn yaml_message(lang: &str, key: &str) -> String {
     let data = match (lang, key) {
-        ("zh-CN", "renamed") => catalog!("src/i18n/locales/zh-CN/properties.json"),
-        ("zh-TW", "renamed") => catalog!("src/i18n/locales/zh-TW/properties.json"),
-        (_, "renamed") => catalog!("src/i18n/locales/en/properties.json"),
-        ("zh-CN", _) => catalog!("src/i18n/locales/zh-CN/errors.json"),
-        ("zh-TW", _) => catalog!("src/i18n/locales/zh-TW/errors.json"),
-        _ => catalog!("src/i18n/locales/en/errors.json"),
+        ("zh-CN", "renamed") => catalog!("apps/desktop/src/i18n/locales/zh-CN/properties.json"),
+        ("zh-TW", "renamed") => catalog!("apps/desktop/src/i18n/locales/zh-TW/properties.json"),
+        (_, "renamed") => catalog!("apps/desktop/src/i18n/locales/en/properties.json"),
+        ("zh-CN", _) => catalog!("apps/desktop/src/i18n/locales/zh-CN/errors.json"),
+        ("zh-TW", _) => catalog!("apps/desktop/src/i18n/locales/zh-TW/errors.json"),
+        _ => catalog!("apps/desktop/src/i18n/locales/en/errors.json"),
     };
     data[if key == "renamed" { "duplicate" } else { key }]
         .as_str()

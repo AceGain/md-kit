@@ -7,6 +7,24 @@ settings:
 importers:
 
   .:
+    devDependencies:
+      '@astryxdesign/cli':
+        specifier: ^0.7.22
+        version: 0.7.22(@astryxdesign/core@0.7.22(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
+      '@tauri-apps/cli':
+        specifier: ^2
+        version: 2.13.0
+      playwright-core:
+        specifier: 1.66.0
+        version: 1.66.0
+      vite:
+        specifier: ^8.0.16
+        version: 8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)
+
+  apps/desktop:
     dependencies:
       '@astryxdesign/core':
         specifier: ^0.7.22
@@ -123,12 +141,6 @@ importers:
       '@astryxdesign/cli':
         specifier: ^0.7.22
         version: 0.7.22(@astryxdesign/core@0.7.22(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.6.7)
-      '@tauri-apps/cli':
-        specifier: ^2
-        version: 2.13.0
       '@types/katex':
         specifier: ^0.16.8
         version: 0.16.8

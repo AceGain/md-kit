@@ -6,6 +6,7 @@ import { version } from './layout.mjs';
 
 const args = process.argv.slice(2);
 const cli = join(import.meta.dirname, '../../node_modules/@tauri-apps/cli/tauri.js');
+const desktop = resolve(import.meta.dirname, '../../apps/desktop');
 const packaging = ['build', 'bundle'].includes(args[0]) &&
   !args.some(arg => ['--no-bundle', '--help', '-h', '--version', '-V'].includes(arg));
 let bundles = args.join(' ').match(/(?:^|\s)(?:--bundles|-b)[= ]([^-]+)/)?.[1];
@@ -23,7 +24,22 @@ const inputs = ['en-US', 'zh-CN', 'zh-TW'].map(locale => prefix + '_' + locale +
 const stamp = file => statSync(file, { throwIfNoEntry: false, bigint: true })?.mtimeNs;
 const initial = msi && inputs.map(stamp);
 
-const result = spawnSync(process.execPath, [cli, ...args], { stdio: 'inherit' });
+// Resolve caller-supplied files before switching to the Tauri project directory.
+const childEnv = { ...process.env };
+if (childEnv.CARGO_TARGET_DIR) childEnv.CARGO_TARGET_DIR = resolve(childEnv.CARGO_TARGET_DIR);
+if (childEnv.TAURI_SIGNING_PRIVATE_KEY && existsSync(childEnv.TAURI_SIGNING_PRIVATE_KEY)) {
+  childEnv.TAURI_SIGNING_PRIVATE_KEY = resolve(childEnv.TAURI_SIGNING_PRIVATE_KEY);
+}
+for (const [index, arg] of args.entries()) {
+  if (!['--config', '-c'].includes(args[index - 1])) continue;
+  if (existsSync(arg)) args[index] = resolve(arg);
+  else if (existsSync(resolve(desktop, arg))) args[index] = resolve(desktop, arg);
+}
+const result = spawnSync(process.execPath, [cli, ...args], {
+  env: childEnv,
+  cwd: args[0] === 'signer' ? process.cwd() : desktop,
+  stdio: 'inherit',
+});
 if (result.status !== 0) process.exit(result.status ?? 1);
 if (msi) {
   if (inputs.some((file, i) => !existsSync(file) || stamp(file) === initial[i])) {
@@ -36,7 +52,7 @@ if (msi) {
   execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', 'scripts/release/multilingual-msi.ps1',
     '-English', inputs[0], '-Output', out], { stdio: 'inherit', env });
   rmSync(out + '.sig', { force: true });
-  if (args.includes('src-tauri/tauri.updater.conf.json')) {
+  if (args.includes(join(desktop, 'src-tauri/tauri.updater.conf.json'))) {
     const key = process.env.TAURI_SIGNING_PRIVATE_KEY;
     if (key && existsSync(key)) {
       env.TAURI_SIGNING_PRIVATE_KEY_PATH = key;

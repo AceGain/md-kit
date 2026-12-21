@@ -1,0 +1,49 @@
+[package]
+name = "md-kit"
+version = "1.0.0"
+description = "Modern Markdown Viewer & Editor powered by Tauri, React, Meta Astryx and Milkdown"
+authors = ["AceGain"]
+license = "GPL-3.0-only"
+repository = "https://github.com/AceGain/md-kit"
+edition = "2024"
+
+[lib]
+name = "md_kit_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+base64 = "0.23"
+minisign-verify = "0.3"
+
+[dependencies]
+mdkit-core = { path = "../../../crates/mdkit-core" }
+mdkit-protocol = { path = "../../../crates/mdkit-protocol" }
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-store = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+notify = "9.0.0"
+file-id = "0.2.3"
+sys-locale = "0.3.2"
+
+[target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2"
+tokio = { version = "1", features = ["io-util", "net", "sync", "time", "macros", "rt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
+webview2-com = "0.39.1"
+window-vibrancy = "0.8"
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security_Authorization"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }

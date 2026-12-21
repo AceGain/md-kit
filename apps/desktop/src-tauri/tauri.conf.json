@@ -1,0 +1,74 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MD Kit",
+  "version": "1.0.0",
+  "identifier": "com.acegain.mdkit",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build && pnpm --workspace-root run build:cli",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MD Kit",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 936,
+        "minHeight": 600,
+        "decorations": false,
+        "dragDropEnabled": false,
+        "center": true,
+        "visible": true,
+        "focus": true
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "requireSignedVersion": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDNkU0OENGMjMzMTNCQjMKUldTek96RWp6MGh1WEh4ZG5rV1hPb2NLcGRodUVhRmVEMEtoditUNjRLd2VWQ2NERlZ2YjRCM2MK",
+      "endpoints": ["https://github.com/AceGain/md-kit/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "resources": { "../../cli/dist/": "cli/" },
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/open-with.nsh",
+        "languages": ["English", "SimpChinese", "TradChinese"]
+      },
+      "wix": {
+        "language": {
+          "en-US": { "localePath": "windows/en-US.wxl" },
+          "zh-CN": { "localePath": "windows/zh-CN.wxl" },
+          "zh-TW": { "localePath": "windows/zh-TW.wxl" }
+        },
+        "fragmentPaths": ["./windows/open-with.wxs"],
+        "componentRefs": ["MDKitOpenWith", "MDKitCliPath"]
+      }
+    },
+    "license": "GPL-3.0-only",
+    "licenseFile": "../../../LICENSE",
+    "shortDescription": "Modern Markdown Viewer & Editor",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
