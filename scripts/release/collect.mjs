@@ -9,7 +9,7 @@ const host = execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: 
 if (host !== target) throw Error('Native build required: ' + host + ' vs ' + target);
 const release = join('target', target, 'release');
 const suffix = process.platform === 'win32' ? '.exe' : '';
-const cli = join('cli', 'dist', 'mdkit-cli' + suffix);
+const cli = join('apps', 'cli', 'dist', 'mdkit-cli' + suffix);
 JSON.parse(execFileSync(cli, ['capabilities', '--json'], { encoding: 'utf8' }));
 const bundle = join(release, 'bundle');
 const output = 'target/packages';

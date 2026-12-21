@@ -10,7 +10,7 @@ import { releasePage } from './page.mjs';
 
 const { GITHUB_SHA: sha, MD_KIT_VERSION: requested, MD_KIT_UPDATE_NOTES: notes, MODE: mode } = process.env;
 const latest = 'https://github.com/' + repo + '/releases/latest/download/latest.json';
-const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+const config = JSON.parse(readFileSync('apps/desktop/src-tauri/tauri.conf.json', 'utf8'));
 assert.match(version, /^\d+\.\d+\.\d+$/);
 assert.equal(config.version, version);
 assert.equal(config.plugins.updater.requireSignedVersion, true);

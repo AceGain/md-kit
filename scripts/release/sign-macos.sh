@@ -16,7 +16,7 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD password
 # The CLI is copied as a resource and must be signed before the enclosing bundle.
-codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" cli/dist/mdkit-cli
+codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" apps/cli/dist/mdkit-cli
 pnpm tauri bundle --ci --target "$TARGET" --bundles "$BUNDLES"
 app="target/$TARGET/release/bundle/macos/MD Kit.app"
 codesign --verify --deep --strict "$app"

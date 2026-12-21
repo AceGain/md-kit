@@ -83,7 +83,7 @@ jobs:
       - uses: ./.github/actions/release-tools
       - run: pnpm test
       - run: pnpm test:cli
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked -p md-kit
 
   review:
     needs: [check, build, test]

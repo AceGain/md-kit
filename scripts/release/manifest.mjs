@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { updatePackages } from './assets.mjs';
 
 // Use the same minisign verifier and version checks as a local release.
-const config = 'src-tauri/tauri.conf.json';
+const config = 'apps/desktop/src-tauri/tauri.conf.json';
 const original = readFileSync(config);
 const rehearsal = process.argv[2] === 'rehearse';
 if (!rehearsal && process.argv[2] !== 'publish') throw Error('Invalid mode');
@@ -16,7 +16,7 @@ try {
     cfg.plugins.updater.pubkey = readFileSync('rehearsal.pub', 'utf8').trim();
     writeFileSync(config, JSON.stringify(cfg));
   }
-  execFileSync('cargo', ['run', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--example', 'updater_manifest', '--',
+  execFileSync('cargo', ['run', '--locked', '-p', 'md-kit', '--example', 'updater_manifest', '--',
     ...updatePackages.map(({ name, platform }) => platform + '=' + join('candidate', name))], { stdio: 'inherit' });
 } finally {
   if (rehearsal) writeFileSync(config, original);

@@ -13,7 +13,7 @@ try {
     if (!$cert) { throw 'Missing code signing certificate' }
     $windows = @{ certificateThumbprint=$cert.Thumbprint; digestAlgorithm='sha256'; timestampUrl=$timestamp; tsp=$true }
     @{ bundle=@{ windows=$windows } } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
-    $cli = 'cli/dist/mdkit-cli.exe'
+    $cli = 'apps/cli/dist/mdkit-cli.exe'
     $tool = Get-ChildItem -Path 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' |
         Sort-Object FullName -Descending | Select-Object -First 1
     & $tool.FullName sign /sha1 $cert.Thumbprint /fd SHA256 /tr $timestamp /td SHA256 $cli
