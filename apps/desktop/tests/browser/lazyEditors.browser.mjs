@@ -36,7 +36,9 @@ async function documentLaunch(scenario) {
     window.__MDKIT_OPEN_ON_START__ = true;
     localStorage.setItem('mdkit.launched.v1', '1');
     localStorage.setItem('mdkit.settings.v1', JSON.stringify({
-      integratedTitleBar: scenario === 'slow', showWelcomeOnStartup: scenario === 'fast',
+      integratedTitleBar: scenario === 'fast' || scenario === 'slow',
+      autoCollapseSidebar: scenario !== 'fast',
+      showWelcomeOnStartup: scenario === 'fast',
     }));
     const queue = Promise.withResolvers();
     const read = Promise.withResolvers();
@@ -122,6 +124,13 @@ async function documentLaunch(scenario) {
     if (trace.visibleWidth !== null) {
       assert.equal(trace.firstWidth, trace.visibleWidth, scenario);
       assert.equal(trace.visibleWidth, (await editor.boundingBox()).width, scenario);
+    }
+    if (scenario === 'fast') {
+      // A pinned sidebar mounts the search button while the page is hidden.
+      // At this width the label fits next to the tabs, but the shortcut does not.
+      const search = page.locator('.mdkit-titlebar-search');
+      assert.equal(await search.textContent(), '命令 / 搜索');
+      assert.ok(await search.evaluate(button => button.scrollWidth <= button.clientWidth));
     }
     if (before) assert.deepEqual(await stage.boundingBox(), before);
     await page.keyboard.press('Control+w');

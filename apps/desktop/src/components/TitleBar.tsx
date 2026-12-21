@@ -66,13 +66,14 @@ function SidebarToggleIcon({ isOpen }: { isOpen: boolean }) {
 
 interface TitleBarProps {
   outlineButton: ReactNode;
+  sidebarWidth: number;
   isSidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   sidebarTrigger: FloatingTriggerProps;
 }
 
 export const TitleBar = memo(function TitleBar({
-  outlineButton, isSidebarCollapsed, onToggleSidebar, sidebarTrigger,
+  outlineButton, sidebarWidth, isSidebarCollapsed, onToggleSidebar, sidebarTrigger,
 }: TitleBarProps) {
   const { t } = useTranslation();
   const themeModes = {
@@ -95,48 +96,55 @@ export const TitleBar = memo(function TitleBar({
   const hasTitleTabs = inEditor && integratedTitleBar;
   const shortcut = settings.shortcuts.palette;
   const searchLabel = t($ => $.common.commandSearch);
-  const [searchFit, setSearchFit] = useState<{
+  // A file launch can mount a pinned sidebar before the workspace is visible.
+  const isSearchExpanded = !isSidebarCollapsed && sidebarWidth > 0;
+  const [searchSize, setSearchSize] = useState<{
     shortcut: string;
     label: string;
-    layout: ReturnType<typeof fitTitleSearch>;
+    inset: number;
+    maxWidth: number;
+    labelWidth: number;
+    shortcutWidth: number;
   } | null>(null);
-  const searchLayout = searchFit?.shortcut === shortcut && searchFit.label === searchLabel ? searchFit.layout : undefined;
+  // Fit in the same render that resizes the sidebar, even on a large drag.
+  const searchLayout = searchSize?.shortcut === shortcut && searchSize.label === searchLabel
+    ? fitTitleSearch(
+      Math.min(sidebarWidth - searchSize.inset, searchSize.maxWidth),
+      searchSize.labelWidth,
+      searchSize.shortcutWidth,
+    )
+    : undefined;
   const startRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
   const shortcutRef = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
-    if (isSidebarCollapsed) {
-      setSearchFit(null);
+    if (!isSearchExpanded) {
+      setSearchSize(null);
       return;
     }
-    // Measure the full button before fitting it within the sidebar and search width cap.
-    // Keep these widths while resizing so hiding the keys cannot change the threshold.
-    const sidebar = document.getElementById('mdkit-sidebar');
+    // Measure the full button once so hiding the keys cannot change the threshold.
     const start = startRef.current;
     const search = searchRef.current;
-    if (!sidebar || !start || !search) return;
+    if (!start || !search) return;
     const keys = shortcutRef.current;
+    const bounds = search.getBoundingClientRect();
     const searchStyle = getComputedStyle(search);
     const gap = parseFloat(searchStyle.columnGap);
     const shortcutWidth = keys ? keys.getBoundingClientRect().width + gap : 0;
-    const labelWidth = search.getBoundingClientRect().width - shortcutWidth;
-    const measure = () => {
-      // The sidebar slides offscreen at full width. Its right edge moves during the transition.
-      const left = search.getBoundingClientRect().left - parseFloat(searchStyle.marginInlineStart);
-      const available = sidebar.getBoundingClientRect().width - (left - start.getBoundingClientRect().left);
-      const layout = fitTitleSearch(Math.min(available, parseFloat(searchStyle.maxWidth)), labelWidth, shortcutWidth);
-      setSearchFit(prev => prev?.shortcut === shortcut && prev.label === searchLabel && prev.layout === layout
-        ? prev : { shortcut, label: searchLabel, layout });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(sidebar);
-    return () => observer.disconnect();
-  }, [isSidebarCollapsed, shortcut, searchLabel]);
+    setSearchSize({
+      shortcut,
+      label: searchLabel,
+      // Exclude the menu slot that slides out as the sidebar opens.
+      inset: bounds.left - start.getBoundingClientRect().left - parseFloat(searchStyle.marginInlineStart),
+      maxWidth: parseFloat(searchStyle.maxWidth),
+      labelWidth: bounds.width - shortcutWidth,
+      shortcutWidth,
+    });
+  }, [isSearchExpanded, shortcut, searchLabel]);
 
   useLayoutEffect(() => {
-    if (isSidebarCollapsed || !searchLayout) return;
+    if (!isSearchExpanded || !searchLayout) return;
     // Keep the magnifier on the same path when the label and keys unmount.
     const search = searchRef.current;
     const content = search?.firstElementChild;
@@ -144,7 +152,7 @@ export const TitleBar = memo(function TitleBar({
     if (!search || !content || !icon) return;
     const offset = (content.getBoundingClientRect().width - icon.getBoundingClientRect().width) / 2;
     search.style.setProperty('--mdkit-search-offset', `${offset}px`);
-  }, [isSidebarCollapsed, searchLayout, shortcut, searchLabel]);
+  }, [isSearchExpanded, searchLayout, shortcut, searchLabel]);
 
   const theme = themeModes[settings.colorMode] ?? themeModes.system;
   const nextTheme = themeModes[theme.next].label;
@@ -231,10 +239,10 @@ export const TitleBar = memo(function TitleBar({
           <Button
             ref={searchRef}
             label={searchLabel}
-            isIconOnly={isSidebarCollapsed}
-            className={isSidebarCollapsed ? 'mdkit-titlebar-search-icon' : 'mdkit-titlebar-search'}
-            style={!isSidebarCollapsed && !searchLayout ? { flex: 'none', minWidth: 'max-content' } : undefined}
-            endContent={!isSidebarCollapsed && (!searchLayout || searchLayout === 'full') && shortcut
+            isIconOnly={!isSearchExpanded}
+            className={isSearchExpanded ? 'mdkit-titlebar-search' : 'mdkit-titlebar-search-icon'}
+            style={isSearchExpanded && !searchLayout ? { flex: 'none', minWidth: 'max-content' } : undefined}
+            endContent={isSearchExpanded && (!searchLayout || searchLayout === 'full') && shortcut
               ? <Kbd ref={shortcutRef} keys={shortcut} /> : undefined}
             tooltip={withShortcut(searchLabel, shortcut)}
             variant="ghost"

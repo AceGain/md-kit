@@ -1499,6 +1499,7 @@ function WorkspaceApp({ isDark }: { isDark: boolean }) {
       {/* Layer 1A: 顶部标题栏 */}
       <header className="mdkit-topbar">
         <TitleBar
+          sidebarWidth={widths.workspace > 0 ? layout.sidebarWidth : 0}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={toggleSidebar}
           outlineButton={settings.showEditorToolbar ? null : outlineButton}

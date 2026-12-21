@@ -29,6 +29,7 @@ try {
   await page.locator('#startup').waitFor({ state: 'hidden' });
   const viewport = width => page.setViewportSize({ width, height: 850 });
   const sidebar = page.locator('#mdkit-sidebar');
+  const search = page.locator('.mdkit-titlebar-search');
   const toggle = page.locator('#mdkit-sidebar-toggle');
   const trigger = page.locator('#mdkit-sidebar-trigger');
   const dock = page.locator('.mdkit-outline-dock:not([inert])');
@@ -73,10 +74,12 @@ try {
   assert.equal(await page.evaluate(() => editor().sidebarManualWidth), 306);
   await resize(1450, true, true);
   assert.equal(await sidebar.evaluate(el => el.offsetWidth), 306);
+  assert.ok(await search.locator('kbd').first().isVisible());
   await leftSash.dblclick();
   await page.waitForFunction(() => editor().sidebarManualWidth === null);
   await resize(1264, true, true);
   assert.equal(await sidebar.evaluate(el => el.offsetWidth), 180);
+  assert.equal(await search.textContent(), '搜索');
   await resize(1263, false, true);
   await resize(1287, false, true);
   await resize(1288, true, true);
