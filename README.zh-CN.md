@@ -33,7 +33,7 @@
 
 ## 下载安装
 
-[GitHub Releases](https://github.com/AceGain/md-kit/releases) 暂无公开安装包。如需自行构建，请按[本地开发](#本地开发)的步骤操作，将最后一条命令换成 `pnpm tauri build`，构建完成后按终端显示的路径运行安装程序。
+在 [GitHub 最新版本](https://github.com/AceGain/md-kit/releases/latest) 中选择与你的系统和处理器匹配的安装包。Windows 用户可选择 EXE 交互安装，集中部署可选择 MSI。如需自行构建，请按[本地开发](#本地开发)的步骤操作，将最后一条命令换成 `pnpm tauri build`。
 
 ## 命令行与 AI 集成
 

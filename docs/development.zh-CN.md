@@ -110,6 +110,8 @@ pnpm test:contrast
 
 ## 构建自动更新包
 
+正式发布请使用 [GitHub Actions 六平台发布指南](./release.zh-CN.md)。以下操作供本地 Windows 构建和验签使用。不要用单一平台的清单覆盖已发布的多平台清单。
+
 普通 `pnpm tauri build` 无需更新私钥。发布自动更新时使用 `pnpm build:updater`，它会加载 `src-tauri/tauri.updater.conf.json`，为安装包生成同名的 `.sig` 文件。更新签名与操作系统的代码签名相互独立。
 
 发布前同步修改 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml` 的版本，运行 `cargo test --manifest-path src-tauri/Cargo.toml` 同步锁文件，再运行 `pnpm test` 检查版本一致性。
