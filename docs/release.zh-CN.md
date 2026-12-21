@@ -5,9 +5,13 @@
 | 输入 | 演练 `rehearse`（默认） | 正式 `publish` |
 | --- | --- | --- |
 | `version` | 可留空，使用源码版本 | 必填，格式如 `1.0.1`，不带 `v` |
-| `notes` | 可留空 | 必填，作为客户端更新说明及 Release 正文，使用公开信息 |
+| `notes` | 可留空 | 必填，简体中文更新内容，同时写入客户端的 `latest.json` |
+| `notes_en` | 可留空 | 必填，英文更新内容，显示在发布页的 What's New 下 |
+| `notes_zh_tw` | 可留空 | 必填，繁体中文更新内容 |
 | 密钥 | 每次生成临时密钥，签名不能用于真实客户端 | 经审批后使用 `production` 的更新密钥 |
 | 结果 | 检查、构建、临时签名和验签，跳过发布 | 创建草稿，校验后自动发布为 Latest，再验证公开下载 |
+
+三种语言分别填写本版本的变化。可以使用 Markdown 列表。工作流自动生成共用下载表、安装说明和文档链接，简繁中文各自折叠显示。无需重复填写标题、下载链接或折叠标签。演练时留空的语言会显示预览占位文字，正式发布缺少任何一份说明都会在构建前停止。
 
 ## 正式发布步骤
 
@@ -16,12 +20,14 @@
 
 ```powershell
 $version = Read-Host '已合入 main 的版本号，不带 v'
-$notes = Read-Host '公开更新说明'
-mise.exe exec -- gh workflow run release.yml --repo AceGain/md-kit --ref main -f mode=publish -f "version=$version" -f "notes=$notes"
+$notes = Read-Host '简体中文更新内容（也用于客户端）'
+$english = Read-Host '英文更新内容'
+$traditional = Read-Host '繁体中文更新内容'
+mise.exe exec -- gh workflow run release.yml --repo AceGain/md-kit --ref main -f mode=publish -f "version=$version" -f "notes=$notes" -f "notes_en=$english" -f "notes_zh_tw=$traditional"
 ```
 
 3. 等待测试与六个构建任务完成。若启用了平台证书，先在 **Review deployments** 中核对提交并批准 `platform-signing`。构建工作流会同时编译桌面程序和对应架构的 `mdkit-cli`，执行 CLI 冒烟测试和 Astryx 检查。
-4. 查看运行摘要中的提交、12 个候选文件的 SHA-256、`candidate-<尝试次数>` 附件和测试结果。检查本次变更中的工作流、签名脚本、依赖锁文件和更新公钥。确认后由 `AceGain` 在 **Review deployments** 中选择 `production` 并批准。**这一次批准会授权签名及后续自动公开发布。** 如有疑问请拒绝。若等待期间 `main` 发生变化，请从最新提交重新发起。
+4. 在运行摘要中核对发布页预览、提交、12 个候选文件的 SHA-256、`candidate-<尝试次数>` 附件和测试结果。检查本次变更中的工作流、签名脚本、依赖锁文件和更新公钥。确认后由 `AceGain` 在 **Review deployments** 中选择 `production` 并批准。**这一次批准会授权签名及后续自动公开发布。** 如有疑问请拒绝。若等待期间 `main` 发生变化，请从最新提交重新发起。
 5. `sign` 为 10 个更新包签名，使用项目的 [Rust 验签及清单工具](../src-tauri/examples/updater_manifest.rs) 核对公钥、包内容和签名中的版本。`publish` 单独获取仓库写权限，比对校验值，上传草稿，重新下载所有附件核验后公开发布。最后确认 [Latest](https://github.com/AceGain/md-kit/releases/latest) 和[客户端更新清单](https://github.com/AceGain/md-kit/releases/latest/download/latest.json)，用已安装的旧版本测试更新、重启和 CLI。
 
 ## 产物和更新方式

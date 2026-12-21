@@ -14,7 +14,13 @@ on:
         description: Exact version on main without v (required to publish)
         type: string
       notes:
-        description: Release notes for GitHub and the app (required to publish)
+        description: 简体中文更新说明（同时用于客户端，发布时必填）
+        type: string
+      notes_en:
+        description: English release notes (required to publish)
+        type: string
+      notes_zh_tw:
+        description: 繁體中文更新說明（發佈時必填）
         type: string
 
 permissions:
@@ -28,6 +34,8 @@ env:
   MODE: ${{ inputs.mode }}
   MD_KIT_VERSION: ${{ inputs.version }}
   MD_KIT_UPDATE_NOTES: ${{ inputs.notes }}
+  MD_KIT_NOTES_EN: ${{ inputs.notes_en }}
+  MD_KIT_NOTES_ZH_TW: ${{ inputs.notes_zh_tw }}
 
 jobs:
   check:
@@ -78,7 +86,7 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   review:
-    needs: [build, test]
+    needs: [check, build, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -96,6 +104,11 @@ jobs:
           pattern: desktop-*
           path: downloads
       - run: node scripts/release/assets.mjs prepare
+      - name: Preview the release page before approval
+        env:
+          WINDOWS_SIGNED: ${{ needs.check.outputs.windows }}
+          MAC_SIGNED: ${{ needs.check.outputs.mac }}
+        run: node scripts/release/release.mjs preview
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

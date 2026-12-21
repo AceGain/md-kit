@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { repo, tag, version } from './layout.mjs';
 import { baseUrl, checksums, releaseNames, verify } from './assets.mjs';
+import { releasePage } from './page.mjs';
 
 const { GITHUB_SHA: sha, MD_KIT_VERSION: requested, MD_KIT_UPDATE_NOTES: notes, MODE: mode } = process.env;
 const latest = 'https://github.com/' + repo + '/releases/latest/download/latest.json';
@@ -19,6 +20,7 @@ assert.equal(process.env.GITHUB_REPOSITORY, repo);
 assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
 assert.ok(['publish', 'rehearse'].includes(mode));
 if (requested || mode === 'publish') assert.equal(requested, version);
+const body = releasePage();
 
 function gh(...args) {
   return execFileSync('gh', args, { encoding: 'utf8', timeout: 300_000 }).trim();
@@ -29,7 +31,6 @@ function preflight() {
   assert.equal(mode, 'publish');
   assert.equal(process.env.GITHUB_ACTOR_ID, '143204077');
   assert.equal(process.env.GITHUB_TRIGGERING_ACTOR, 'AceGain');
-  assert.ok(notes?.trim(), 'Release notes required');
   assert.equal(api('commits/main').sha, sha, 'main moved');
   assert.equal(api('git/matching-refs/tags/' + tag).some(ref => ref.ref === 'refs/tags/' + tag), false, 'Tag exists');
   const releases = JSON.parse(gh('api', '--paginate', '--slurp', 'repos/' + repo + '/releases?per_page=100')).flat();
@@ -45,6 +46,8 @@ function preflight() {
 if (process.argv[2] === 'check') {
   if (mode === 'publish') preflight();
   console.log(mode, tag, sha);
+} else if (process.argv[2] === 'preview') {
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n---\n\n# MD Kit ' + tag + '\n\n' + body);
 } else {
   assert.equal(process.argv[2], 'publish');
   preflight();
@@ -56,10 +59,6 @@ if (process.argv[2] === 'check') {
   assert.equal(feed.notes, notes);
   const temp = mkdtempSync(join(tmpdir(), 'mdkit-verify-'));
   const file = join(temp, 'notes.md');
-  const body = notes + '\n\n' + readFileSync('scripts/release/downloads.md', 'utf8')
-    .replaceAll('{version}', version).replaceAll('{base}', baseUrl)
-    .replace('{windows}', process.env.WINDOWS_SIGNED === 'true' ? 'Authenticode' : 'No Authenticode signature')
-    .replace('{mac}', process.env.MAC_SIGNED === 'true' ? 'Developer ID + notarization' : 'No Apple notarization');
   writeFileSync(file, body);
   console.log(gh('release', 'create', tag, '--repo', repo, '--target', sha, '--draft', '--title', 'MD Kit ' + tag,
     '--notes-file', file, ...releaseNames.map(name => join(dir, name))));
@@ -69,6 +68,7 @@ if (process.argv[2] === 'check') {
     return info;
   };
   const draft = view();
+  assert.equal(draft.body.replaceAll('\r\n', '\n').trim(), body.replaceAll('\r\n', '\n').trim(), 'Draft notes changed');
   assert.ok(draft.isDraft && !draft.isPrerelease && draft.targetCommitish === sha && draft.tagName === tag);
   assert.deepEqual(draft.assets.map(asset => asset.name).sort(), releaseNames);
   const downloaded = join(temp, 'draft');

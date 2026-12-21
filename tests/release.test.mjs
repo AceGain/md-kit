@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { packages, targets, version } from '../scripts/release/layout.mjs';
+import { releasePage } from '../scripts/release/page.mjs';
 import { baseUrl, checksums, prepare, releaseNames, signedNames, verify, updatePackages } from '../scripts/release/assets.mjs';
 
 test('desktop release covers six native targets, ten downloads and ten signed updates', () => {
@@ -38,6 +39,34 @@ test('desktop release covers six native targets, ten downloads and ten signed up
   assert.ok(releaseNames.every(n => !/\.msi(\.sig)?$|_[a-z]{2}-[A-Z]{2}\./.test(n)));
   const downloads = [...layout.matchAll(/\{base\}([^\)]+)/g)].map(m => m[1]);
   assert.deepEqual(downloads.sort(), [...packages.filter(p => !p.name.endsWith('.tar.gz')).map(p => p.name), 'SHA256SUMS'].sort());
+});
+
+test('release page shares downloads across three languages and keeps localized notes separate', () => {
+  const input = {
+    MODE: 'publish', MD_KIT_NOTES_EN: 'Fixed $& and {base}', MD_KIT_UPDATE_NOTES: '改进搜索', MD_KIT_NOTES_ZH_TW: '改善搜尋',
+  };
+  const page = releasePage(input);
+  const [english, simplified, traditional] = page.split('<details>');
+  assert.equal(page.match(/<details>/g).length, 2);
+  assert.equal(page.match(/<\/details>/g).length, 2);
+  assert.deepEqual([...page.matchAll(/<summary><strong>(.+?)<\/strong><\/summary>/g)].map(m => m[1]), ['简体中文', '繁體中文']);
+  assert.equal(page.split('| Platform |').length, 2);
+  assert.equal(english.split(baseUrl).length - 1, 11);
+  assert.ok(english.includes(input.MD_KIT_NOTES_EN));
+  assert.doesNotMatch(english, /\p{Script=Han}/u);
+  assert.match(simplified, /改进搜索/);
+  assert.match(traditional, /改善搜尋/);
+  assert.ok(!simplified.includes(baseUrl) && !traditional.includes(baseUrl));
+  assert.match(page, /no Authenticode signature/);
+  assert.match(page, /未经 Apple 公证/);
+  assert.match(page, /未經 Apple 公證/);
+  const signed = releasePage({ ...input, WINDOWS_SIGNED: 'true', MAC_SIGNED: 'true' });
+  assert.doesNotMatch(signed, /no Authenticode signature|not been notarized|未进行|未经|未經/);
+  assert.match(signed, /notarized by Apple/);
+  assert.match(signed, /通過 Apple 公證/);
+  assert.match(signed, /通过 Apple 公证/);
+  assert.throws(() => releasePage({ ...input, MD_KIT_NOTES_EN: '</details>' }));
+  assert.doesNotThrow(() => releasePage({ MODE: 'rehearse' }));
 });
 
 test('release integrity rejects unexpected files, tampered packages, swapped URLs and mismatched signatures', async t => {
@@ -85,7 +114,7 @@ test('preflight rejects a different version, actor, branch or re-run initiator b
   const env = {
     GITHUB_ACTOR_ID: '143204077', GITHUB_TRIGGERING_ACTOR: 'AceGain', GITHUB_REF: 'refs/heads/main',
     GITHUB_REPOSITORY: 'AceGain/md-kit', GITHUB_SHA: 'a'.repeat(40), MODE: 'publish', MD_KIT_VERSION: version,
-    MD_KIT_UPDATE_NOTES: 'test',
+    MD_KIT_UPDATE_NOTES: '简体', MD_KIT_NOTES_EN: 'English', MD_KIT_NOTES_ZH_TW: '繁體',
   };
   function run(overrides) {
     return spawnSync(process.execPath, ['scripts/release/release.mjs', 'check'], {
@@ -94,7 +123,7 @@ test('preflight rejects a different version, actor, branch or re-run initiator b
   }
   assert.equal(run({ MODE: 'rehearse' }).status, 0);
   for (const change of [{ MD_KIT_VERSION: 'v' + version }, { GITHUB_ACTOR_ID: '1' }, { GITHUB_TRIGGERING_ACTOR: 'other' },
-    { GITHUB_REF: 'refs/heads/feature' }, { MD_KIT_UPDATE_NOTES: '' }]) {
+    { GITHUB_REF: 'refs/heads/feature' }, { MD_KIT_UPDATE_NOTES: '' }, { MD_KIT_NOTES_EN: '' }, { MD_KIT_NOTES_ZH_TW: ' ' }]) {
     assert.match(run(change).stderr, /AssertionError/);
   }
 });
