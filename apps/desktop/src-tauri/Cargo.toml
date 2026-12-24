@@ -1,6 +1,6 @@
 [package]
 name = "md-kit"
-version = "1.0.0"
+version = "1.0.1"
 description = "Modern Markdown Viewer & Editor powered by Tauri, React, Meta Astryx and Milkdown"
 authors = ["AceGain"]
 license = "GPL-3.0-only"
