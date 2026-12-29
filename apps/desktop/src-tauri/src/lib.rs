@@ -24,9 +24,14 @@ pub use workspace_files::SearchHit;
 use workspace_files::{is_markdown_file, store_image};
 
 #[tauri::command]
-async fn read_text_file(path: String) -> Result<String, FileError> {
+async fn read_text_file(
+    path: String,
+    snapshot: Option<bool>,
+) -> Result<document_edits::ReadResult, FileError> {
     tauri::async_runtime::spawn_blocking(move || {
-        fs::read_to_string(&path).map_err(|e| FileError::io("READ", e).path(&path))
+        fs::read_to_string(&path)
+            .map(|raw| document_edits::read_result(raw, snapshot.unwrap_or_default()))
+            .map_err(|e| FileError::io("READ", e).path(&path))
     })
     .await
     .map_err(|e| FileError::io("IO", e))?
@@ -58,8 +63,10 @@ fn write_text_file(
     path: String,
     content: String,
     expected: Option<String>,
+    encoding: Option<document_edits::Encoding>,
     watcher: tauri::State<'_, DocumentWatcher>,
-) -> Result<(), FileError> {
+) -> Result<Option<document_edits::WriteResult>, FileError> {
+    let (content, expected, result) = document_edits::prepare_write(content, expected, encoding)?;
     // The desktop editor can open a symlink explicitly. Keep this policy out
     // of the shared writer, where a CLI request must never follow a new link.
     let target = Path::new(&path);
@@ -76,7 +83,7 @@ fn write_text_file(
     )
     .map_err(|e| FileError::write(&path, e))?;
     watcher.saved(path.into(), id);
-    Ok(())
+    Ok(result)
 }
 
 fn validate_entry_name(raw: &str) -> Result<String, FileError> {

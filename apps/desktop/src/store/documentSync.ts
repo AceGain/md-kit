@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.ts';
 import {
-  documentStamps, getFileNameFromPath, isTauriRuntime, listenDocumentChanges, readTextFile,
+  documentStamps, getFileNameFromPath, isTauriRuntime, listenDocumentChanges, readDocument,
   setDocumentWatches, type DocumentChange,
 } from '../lib/tauri.ts';
 import { normalizeFsPath } from '../lib/workspaceFiles.ts';
@@ -12,7 +12,7 @@ import {
 function currentTab(snapshot: DocumentTab) {
   const tab = useEditorStore.getState().tabs.find(t => t.id === snapshot.id);
   if (tab && !isWriting(tab.id) && tab.filePath === snapshot.filePath &&
-      tab.savedDisk === snapshot.savedDisk) return tab;
+      tab.savedDisk === snapshot.savedDisk && tab.nativeFormat === snapshot.nativeFormat) return tab;
 }
 
 function replaceTab(tab: DocumentTab, changes: Partial<DocumentTab>) {
@@ -30,7 +30,7 @@ function loadSnapshot(tab: DocumentTab, disk: ReturnType<typeof diskSnapshot>) {
 // Only discard the exact revision for which the user confirmed a reload.
 export async function reloadFromDisk(snapshot: DocumentTab) {
   if (!snapshot.filePath) return;
-  const disk = diskSnapshot(await readTextFile(snapshot.filePath));
+  const disk = diskSnapshot(await readDocument(snapshot.filePath));
   flushEditors(snapshot.id);
   const tab = currentTab(snapshot);
   if (!tab || tab.revision !== snapshot.revision) {
@@ -50,14 +50,19 @@ export function createDocumentChecker(notify: (message: string) => void) {
     if (stamp && !force && !reverted && last?.path === filePath && last.stamp === stamp) return;
     if (!currentTab(snapshot)) return;
 
-    let raw: string | undefined;
+    let raw: Awaited<ReturnType<typeof readDocument>> | undefined;
     if (stamp !== 'missing' && stamp !== 'unreadable') {
-      raw = await readTextFile(filePath).catch(() => undefined);
+      raw = await readDocument(filePath).catch(() => undefined);
       if (raw === undefined && !signal?.aborted) [stamp] = await documentStamps([filePath]);
     }
     if (signal?.aborted || !currentTab(snapshot)) return;
     // A rich-text edit may still be waiting for its debounced serialization.
-    if (raw !== undefined && raw !== snapshot.savedDisk) flushEditors(id);
+    const changed = raw !== undefined && (typeof raw === 'string'
+      ? raw !== snapshot.savedDisk
+      : raw.content !== snapshot.savedContent || raw.format.bom !== snapshot.nativeFormat?.bom ||
+        raw.format.separators !== snapshot.nativeFormat.separators ||
+        (raw.content.includes('\n') && raw.format.eol !== snapshot.eol));
+    if (changed) flushEditors(id);
     const tab = currentTab(snapshot);
     if (!tab) return;
     if (!stamp || stamp === 'unknown' || raw === undefined) known.delete(id);
@@ -66,7 +71,7 @@ export function createDocumentChecker(notify: (message: string) => void) {
     let diskChange: DocumentTab['diskChange'];
     if (raw === undefined) {
       diskChange = stamp === 'missing' ? 'missing' : 'unreadable';
-    } else if (raw !== tab.savedDisk) {
+    } else if (changed) {
       const disk = diskSnapshot(raw);
       if (tab.content === tab.savedContent || tab.content === disk.content) {
         loadSnapshot(tab, disk);

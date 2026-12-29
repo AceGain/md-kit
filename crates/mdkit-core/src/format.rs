@@ -15,6 +15,129 @@ pub fn normalize(raw: &str) -> String {
         .replace('\r', "\n")
 }
 
+/// Compact, reversible description of a UTF-8 document. Only mixed files need
+/// a separator map. Keeping it alongside LF text avoids a second copy over IPC.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskFormat {
+    pub bom: bool,
+    pub eol: Eol,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub separators: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Eol {
+    #[serde(rename = "\n")]
+    Lf,
+    #[serde(rename = "\r\n")]
+    Crlf,
+    #[serde(rename = "\r")]
+    Cr,
+}
+
+impl Eol {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Lf => "\n",
+            Self::Crlf => "\r\n",
+            Self::Cr => "\r",
+        }
+    }
+
+    fn code(self) -> char {
+        match self {
+            Self::Lf => 'n',
+            Self::Crlf => 'b',
+            Self::Cr => 'r',
+        }
+    }
+}
+
+fn endings(raw: &str) -> impl Iterator<Item = Eol> + '_ {
+    let mut bytes = raw.bytes().peekable();
+    std::iter::from_fn(move || {
+        while let Some(b) = bytes.next() {
+            match b {
+                b'\r' if bytes.next_if_eq(&b'\n').is_some() => return Some(Eol::Crlf),
+                b'\r' => return Some(Eol::Cr),
+                b'\n' => return Some(Eol::Lf),
+                _ => {}
+            }
+        }
+        None
+    })
+}
+
+impl DiskFormat {
+    pub fn detect(raw: &str, fallback: Eol) -> Self {
+        let mut lines = endings(raw);
+        let eol = lines.next().unwrap_or(fallback);
+        let separators = lines
+            .any(|next| next != eol)
+            .then(|| endings(raw).map(Eol::code).collect());
+        Self {
+            bom: raw.starts_with('\u{feff}'),
+            eol,
+            separators,
+        }
+    }
+
+    /// Rebuild the exact original for the atomic writer's byte comparison.
+    /// Uniform files can also encode an arbitrary new buffer directly.
+    pub fn restore(&self, text: &str) -> Option<String> {
+        let mut output = String::with_capacity(text.len());
+        if self.bom {
+            output.push('\u{feff}');
+        }
+        let mut codes = self.separators.as_deref().map(str::bytes);
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                output.push_str(match &mut codes {
+                    None => self.eol.text(),
+                    Some(codes) => match codes.next()? {
+                        b'n' => "\n",
+                        b'b' => "\r\n",
+                        b'r' => "\r",
+                        _ => return None,
+                    },
+                });
+            }
+            output.push_str(line);
+        }
+        if codes.is_some_and(|mut codes| codes.next().is_some()) {
+            return None;
+        }
+        Some(output)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn reversible_disk_format() {
+    for raw in [
+        "",
+        "\u{feff}",
+        "a\r\nb",
+        "a\rb\r",
+        "a\nb",
+        "\u{feff}一\r\n二\n三\r",
+        "\n\r\r\n",
+    ] {
+        let format = DiskFormat::detect(raw, Eol::Cr);
+        assert_eq!(format.restore(&normalize(raw)).unwrap(), raw);
+        assert_eq!(
+            serde_json::from_value::<DiskFormat>(serde_json::to_value(&format).unwrap()).unwrap(),
+            format
+        );
+    }
+    let empty = DiskFormat::detect("\u{feff}", Eol::Crlf);
+    assert_eq!(empty.restore("a\nb").unwrap(), "\u{feff}a\r\nb");
+    let mixed = DiskFormat::detect("a\nb\rc", Eol::Lf);
+    assert!(mixed.restore("a\nb").is_none());
+    assert!(mixed.restore("a\nb\nc\n").is_none());
+}
+
 // Myers shortest edit path. As in the editor, prefer deletion on ties,
 // preserve repeated lines by position when possible and bound the trace.
 fn edits(a: &[&str], b: &[&str]) -> Option<Vec<char>> {
@@ -67,16 +190,7 @@ pub fn encode(original: &str, normalized: &str) -> String {
     if original.starts_with('\u{feff}') {
         result.push('\u{feff}');
     }
-    let mut separators = Vec::new();
-    let mut iter = original.bytes().peekable();
-    while let Some(b) = iter.next() {
-        match b {
-            b'\r' if iter.next_if_eq(&b'\n').is_some() => separators.push("\r\n"),
-            b'\r' => separators.push("\r"),
-            b'\n' => separators.push("\n"),
-            _ => {}
-        }
-    }
+    let separators: Vec<_> = endings(original).map(Eol::text).collect();
     let default = separators.first().copied().unwrap_or("\n");
     if separators.iter().all(|s| *s == default) {
         result.push_str(&normalized.replace('\n', default));

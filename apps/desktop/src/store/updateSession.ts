@@ -1,6 +1,6 @@
 import { preloadEditors } from '../editors/editorLoader.ts';
 import { LazyStore } from '@tauri-apps/plugin-store';
-import { readTextFile } from '../lib/tauri.ts';
+import { readDocument } from '../lib/tauri.ts';
 import { normalizeFsPath } from '../lib/workspaceFiles.ts';
 import type { DocumentTab, EditorViewMode } from '../types/editor.ts';
 import { diskTab, tabSelection, useEditorStore } from './useEditorStore.ts';
@@ -94,7 +94,7 @@ export async function restoreUpdateSession() {
     if (seen.has(key)) continue;
     seen.add(key);
     try {
-      const tab = diskTab(file.path, await readTextFile(file.path));
+      const tab = diskTab(file.path, await readDocument(file.path));
       tabs.push(tab);
       restored.set(tab.id, file.positions ?? {});
     } catch {

@@ -47,7 +47,7 @@ export async function run({ root, original, single, large, renamed }) {
   await state().openFileByPath(single);
   edit('');
   await state().saveActiveFile();
-  check(current().eol === '\r\n' && current().savedDisk === '\uFEFF', 'empty retains BOM and preferred EOL');
+  check(current().eol === '\r\n' && await readTextFile(single) === '\uFEFF', 'empty retains BOM and preferred EOL');
   edit('a\nb\n');
   await state().saveActiveFile();
   check(!dirtyTabs().length, 'saved');

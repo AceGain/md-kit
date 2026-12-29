@@ -4,7 +4,8 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import type { DirectoryListing, SearchHit } from '../types/editor';
+import type { DocumentRead } from './lineEndings.ts';
+import type { DirectoryListing, SearchHit, DiskFormat, DocumentTab } from '../types/editor';
 import { resources } from '../i18n/resources.ts';
 
 export function fileError(error: unknown) {
@@ -139,6 +140,24 @@ export async function readTextFile(path: string): Promise<string> {
     throw new Error('Not running inside Tauri desktop runtime');
   }
   return invoke<string>('read_text_file', { path });
+}
+
+export function readDocument(path: string) {
+  if (!isTauriRuntime()) throw new Error('Not running inside Tauri desktop runtime');
+  return invoke<DocumentRead>('read_text_file', { path, snapshot: true });
+}
+
+export function writeDocument(path: string, content: string, tab: DocumentTab, sameFile: boolean, text: string) {
+  if (!isTauriRuntime()) throw new Error(t($ => $.errors.write));
+  const source = tab.nativeFormat ?? (tab.savedDisk === undefined ? { bom: false, eol: tab.eol } : undefined);
+  const expected = sameFile ? tab.savedDisk ?? tab.savedContent : undefined;
+  const args = { path, content, expected };
+  return invoke<{ format: DiskFormat; savedDisk?: string } | null>('write_text_file', source ? {
+    ...args, encoding: {
+      source, encoded: !!tab.mixedEol && text !== tab.savedContent,
+      verbatim: text.includes('\r') || text.startsWith('\uFEFF'),
+    },
+  } : args);
 }
 
 export async function writeTextFile(path: string, content: string, expected?: string): Promise<void> {
