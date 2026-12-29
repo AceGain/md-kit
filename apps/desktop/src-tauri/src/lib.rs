@@ -696,6 +696,7 @@ pub fn run() {
             attachment_url,
             resolve_asset_path,
             save_image_asset,
+            workspace::search_documents,
             search_workspace,
         ])
         .build(context)

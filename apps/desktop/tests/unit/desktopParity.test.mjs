@@ -2,6 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
+import { workspaceSearch } from '../../src/lib/workspaceSearch.ts';
 import { diskSnapshot, diskText } from '../../src/lib/lineEndings.ts';
 
 globalThis.window = globalThis;
@@ -82,4 +83,25 @@ test('renaming a folder keeps unsaved descendants, active tab, history and unrel
   assert.equal(active().revision, revision);
   assert.equal(dirtyTabs()[0].content, 'draft');
   assert.deepEqual(state().recentFiles.map(file => file.path), ['C:/New/sub/a.md', 'C:/old2/keep.md']);
+});
+
+test('native search ignores stale responses and bounds open-text IPC', async t => {
+  globalThis.document = {};
+  t.after(() => { delete globalThis.document; });
+  const doc = { id: 'tab', title: 'X', filePath: null, content: 'first match' };
+  const initial = [doc];
+  const calls = [];
+  mockIPC((cmd, args) => {
+    calls.push(cmd);
+    assert.deepEqual(args.documents, [{ id: 'tab', name: 'X', path: null, content: doc.content }]);
+    return { hits: [{ path: 'tab', name: 'X', line: 1, snippet: doc.content }], openCount: 1 };
+  });
+  const search = latest => workspaceSearch('match', [], initial, latest);
+  assert.equal((await search(() => initial))[0].snippet, 'first match');
+  assert.equal(await search(() => undefined), undefined);
+  const updated = [{ ...doc, content: '\nlatest match' }];
+  assert.equal((await search(() => updated))[0].line, 2);
+  const large = [{ ...doc, content: 'x'.repeat(200000) + '\nmatch' }];
+  assert.equal((await workspaceSearch('match', [], large, () => large))[0].line, 2);
+  assert.deepEqual(calls, Array(3).fill('search_documents'));
 });

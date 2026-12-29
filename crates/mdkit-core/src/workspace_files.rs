@@ -1,5 +1,6 @@
 //! File operations shared with the headless CLI. Keep this module independent of Tauri.
-use serde::Serialize;
+use crate::paths;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::{fs, io};
@@ -139,6 +140,105 @@ pub struct SearchResults {
     pub truncated: bool,
 }
 
+const SEARCH_LIMIT: usize = 100;
+
+#[derive(Deserialize)]
+pub struct OpenDocument {
+    pub id: String,
+    pub path: Option<String>,
+    pub name: String,
+    pub content: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopResults {
+    pub hits: Vec<SearchHit>,
+    pub open_count: usize,
+}
+
+// ECMAScript trim includes the byte order mark and excludes next-line.
+fn editor_trim(s: &str) -> &str {
+    s.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
+}
+
+fn matches_line(text: &str, needle: &str) -> bool {
+    text.to_lowercase().contains(needle)
+}
+
+fn snippet(text: &str) -> String {
+    text.chars().take(120).collect()
+}
+
+/// Preserve tab order, then workspace order. Exclude open paths before each
+/// directory traversal consumes its limit (even tabs with no matching lines).
+pub fn search_documents(
+    roots: &[String],
+    query: &str,
+    documents: &[OpenDocument],
+) -> DesktopResults {
+    let mut hits = vec![];
+    let mut seen = HashSet::new();
+    let mut excluded = vec![];
+    let needle = editor_trim(query).to_lowercase();
+    if needle.is_empty() {
+        return DesktopResults {
+            hits,
+            open_count: 0,
+        };
+    }
+    for doc in documents {
+        if hits.len() == SEARCH_LIMIT {
+            break;
+        }
+        if !roots.is_empty()
+            && !doc
+                .path
+                .as_deref()
+                .is_some_and(|p| roots.iter().any(|root| paths::contains(root, p)))
+        {
+            continue;
+        }
+        let path = doc.path.as_ref().unwrap_or(&doc.id);
+        let key = paths::key(path);
+        if doc.path.is_some() {
+            excluded.push(path.clone());
+        }
+        for (i, line) in doc.content.split('\n').enumerate() {
+            if matches_line(line, &needle) && seen.insert((key.clone(), i + 1)) {
+                hits.push(SearchHit {
+                    path: path.clone(),
+                    name: doc.name.clone(),
+                    line: i + 1,
+                    snippet: snippet(editor_trim(line)),
+                });
+                if hits.len() == SEARCH_LIMIT {
+                    break;
+                }
+            }
+        }
+    }
+    let open_count = hits.len();
+    let open_paths: HashSet<_> = excluded.iter().map(|p| paths::key(p)).collect();
+    for root in roots {
+        if hits.len() == SEARCH_LIMIT {
+            break;
+        }
+        if let Ok(result) = search(Path::new(root), query, &excluded) {
+            for hit in result.hits {
+                let key = paths::key(&hit.path);
+                if !open_paths.contains(&key) && seen.insert((key, hit.line)) {
+                    hits.push(hit);
+                    if hits.len() == SEARCH_LIMIT {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    DesktopResults { hits, open_count }
+}
+
 fn search_key(path: &Path) -> String {
     let path = path.to_string_lossy();
     if cfg!(windows) {
@@ -165,13 +265,12 @@ fn search_dir(
     depth: usize,
     excluded: &HashSet<String>,
 ) -> io::Result<()> {
-    const LIMIT: usize = 100;
     if depth > MAX_DEPTH {
         result.truncated = true;
         return Ok(());
     }
     for entry in fs::read_dir(dir)? {
-        if result.hits.len() >= LIMIT {
+        if result.hits.len() >= SEARCH_LIMIT {
             result.truncated = true;
             break;
         }
@@ -212,15 +311,15 @@ fn search_dir(
                 text
             };
             for (idx, line) in text.lines().enumerate() {
-                if line.to_lowercase().contains(query_lower) {
-                    let snippet: String = line.trim().chars().take(120).collect();
+                if matches_line(line, query_lower) {
+                    let snippet = snippet(line.trim());
                     result.hits.push(SearchHit {
                         path: path.to_string_lossy().to_string(),
                         name: name.clone(),
                         line: idx + 1,
                         snippet,
                     });
-                    if result.hits.len() >= LIMIT {
+                    if result.hits.len() >= SEARCH_LIMIT {
                         result.truncated = true;
                         return Ok(());
                     }
@@ -302,6 +401,38 @@ pub fn store_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_merges_overlapping_roots_without_shadowing_a_draft() {
+        let temp = tempfile::tempdir().unwrap();
+        let sub = temp.path().join("nested");
+        fs::create_dir(&sub).unwrap();
+        let opened = sub.join("a.md");
+        fs::write(&opened, "match\n".repeat(150)).unwrap();
+        fs::write(sub.join("b.md"), "match\n".repeat(60)).unwrap();
+        let roots = [temp.path().display().to_string(), sub.display().to_string()];
+        let docs = [
+            OpenDocument {
+                path: Some(opened.display().to_string()),
+                id: "a".into(),
+                name: "a.md".into(),
+                content: "first\n  MaTch edited ".into(),
+            },
+            OpenDocument {
+                path: None,
+                id: "draft".into(),
+                name: "Untitled".into(),
+                content: "match\n".repeat(110),
+            },
+        ];
+        let result = search_documents(&roots, " match ", &docs);
+        assert_eq!((result.open_count, result.hits.len()), (1, 61));
+        assert_eq!(result.hits[0].line, 2);
+        assert_eq!(result.hits[0].snippet, "MaTch edited");
+        let all = search_documents(&[], " match ", &docs);
+        assert_eq!((all.open_count, all.hits.len()), (100, 100));
+        assert_eq!(all.hits[99].path, "draft");
+    }
 
     #[test]
     fn depth_limit_is_reported_to_the_workspace() {
