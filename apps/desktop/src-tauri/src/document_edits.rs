@@ -9,10 +9,14 @@ use serde_json::Value;
 #[serde(untagged)]
 pub(super) enum ReadResult {
     Plain(String),
-    Snapshot { content: String, format: DiskFormat },
+    Snapshot {
+        content: String,
+        format: DiskFormat,
+        key: String,
+    },
 }
 
-pub(super) fn read_result(raw: String, snapshot: bool) -> ReadResult {
+pub(super) fn read_result(path: &str, raw: String, snapshot: bool) -> ReadResult {
     if !snapshot {
         return ReadResult::Plain(raw);
     }
@@ -22,7 +26,11 @@ pub(super) fn read_result(raw: String, snapshot: bool) -> ReadResult {
     } else {
         raw
     };
-    ReadResult::Snapshot { content, format }
+    ReadResult::Snapshot {
+        content,
+        format,
+        key: mdkit_core::paths::key(path),
+    }
 }
 
 fn restore(source: &DiskFormat, text: &str) -> Result<String, FileError> {

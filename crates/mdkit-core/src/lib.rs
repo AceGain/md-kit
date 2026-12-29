@@ -4,4 +4,5 @@ pub mod format;
 pub mod frontmatter;
 mod links;
 pub mod markdown;
+pub mod paths;
 pub mod workspace_files;

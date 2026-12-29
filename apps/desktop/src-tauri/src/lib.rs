@@ -30,7 +30,7 @@ async fn read_text_file(
 ) -> Result<document_edits::ReadResult, FileError> {
     tauri::async_runtime::spawn_blocking(move || {
         fs::read_to_string(&path)
-            .map(|raw| document_edits::read_result(raw, snapshot.unwrap_or_default()))
+            .map(|raw| document_edits::read_result(&path, raw, snapshot.unwrap_or_default()))
             .map_err(|e| FileError::io("READ", e).path(&path))
     })
     .await
@@ -359,7 +359,13 @@ fn normalize_path(path: &Path) -> PathBuf {
 }
 
 #[tauri::command]
+fn attachment_url(document: String, file: String) -> Option<String> {
+    mdkit_core::paths::attachment_url(&document, &file)
+}
+
+#[tauri::command]
 fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, FileError> {
+    let src = mdkit_core::paths::decode_asset(&src);
     let trimmed = src.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
@@ -380,9 +386,14 @@ fn save_image_asset(
     app: tauri::AppHandle,
     doc_path: Option<String>,
     assets_dir: String,
-    filename: String,
+    filename: Option<String>,
+    original_name: Option<String>,
     bytes: Vec<u8>,
 ) -> Result<String, FileError> {
+    let filename = match original_name {
+        Some(name) => mdkit_core::paths::image_name(&name, &uuid::Uuid::new_v4().to_string()),
+        None => filename.ok_or_else(|| FileError::new("IMAGE_PATH"))?,
+    };
     if let Some(doc) = doc_path {
         let parent = Path::new(&doc)
             .parent()
@@ -524,8 +535,7 @@ mod tests {
         assert_eq!(fs::read(path).unwrap(), [1, 2]);
         let draft = store_image(&base, "sub/images", "draft.png", &[3], true).unwrap();
         assert!(draft.ends_with("/md-kit%20test/sub/images/draft.png"));
-        // resolveImageUrl decodes the Markdown link before invoking Rust.
-        let path = resolve_asset_path(doc, draft.replace("%20", " ")).unwrap();
+        let path = resolve_asset_path(doc, draft).unwrap();
         assert_eq!(fs::read(path).unwrap(), [3]);
         for invalid in ["", ".", "../other", "a/../b", "/tmp", "C:\\outside"] {
             assert!(store_image(&base, invalid, "a.png", &[0], false).is_err());
@@ -683,6 +693,7 @@ pub fn run() {
             duplicate_entry,
             copy_entry_to,
             move_entry_to,
+            attachment_url,
             resolve_asset_path,
             save_image_asset,
             search_workspace,

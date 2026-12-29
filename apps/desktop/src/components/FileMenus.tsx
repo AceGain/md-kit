@@ -25,8 +25,8 @@ import {
 } from '@heroicons/react/24/outline';
 import { EllipsisVerticalIcon } from '@heroicons/react/24/solid';
 import { getEditorActionTarget } from '../lib/editorActions';
-import { getFileNameFromPath, openWorkspaceAttachment } from '../lib/tauri';
-import { attachmentUrl, isAttachment, relativeFilePath } from '../lib/workspaceFiles';
+import { documentAttachmentUrl, getFileNameFromPath, openWorkspaceAttachment } from '../lib/tauri';
+import { isAttachment, relativeFilePath } from '../lib/workspaceFiles';
 import { useEditorStore } from '../store/useEditorStore';
 import type { FileNode } from '../types/editor';
 
@@ -89,21 +89,25 @@ export async function openAttachment(node: FileNode, root: string, toast: Toast)
   }
 }
 
-function insertAttachment(node: FileNode, toast: Toast) {
+async function insertAttachment(node: FileNode, toast: Toast) {
   const { activeTabId, viewMode, tabs } = store();
-  const document = tabs.find(tab => tab.id === activeTabId)?.filePath;
+  const tab = tabs.find(tab => tab.id === activeTabId);
+  const document = tab?.filePath;
   if (!document) {
     toast({ body: t($ => $.workspace.saveFirst) });
-    return;
-  }
-  const url = attachmentUrl(document, node.path);
-  if (!url) {
-    toast({ body: t($ => $.workspace.otherDrive) });
     return;
   }
   const target = getEditorActionTarget(activeTabId, viewMode);
   const action = node.kind === 'image' ? 'image' : 'link';
   try {
+    const link = documentAttachmentUrl(document, node.path);
+    const url = link instanceof Promise ? await link : link;
+    if (store().activeTabId !== activeTabId || store().viewMode !== viewMode ||
+        store().tabs.find(t => t.id === activeTabId) !== tab || target !== getEditorActionTarget(activeTabId, viewMode)) return;
+    if (!url) {
+      toast({ body: t($ => $.workspace.otherDrive) });
+      return;
+    }
     if (target?.run(action, { url, text: target.selectedText() || node.name })) return;
   } catch (err) {
     toast({ body: t($ => $.editor.insertFailed, { error: String(err) }), type: 'error' });

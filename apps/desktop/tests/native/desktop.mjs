@@ -60,7 +60,11 @@ try {
   timeout = setTimeout(() => result.reject(new Error('Timed out waiting for native scenario')), 30000);
   const report = JSON.parse(await result.promise);
   assert.ifError(report.error ? new Error(report.error + '\n' + report.stack) : null);
-  assert.deepEqual(readdirSync(root).sort(), ['large.md', 'single.md']);
+  assert.deepEqual(readdirSync(root).sort(), ['large.md', 'media dir', 'single.md']);
+  const media = join(root, 'media dir');
+  const images = readdirSync(media);
+  assert.equal(images.length, 1);
+  assert.equal(readFileSync(join(media, images[0]), 'utf8'), 'image');
   assert.deepEqual(readFileSync(single), Buffer.from('\uFEFFa\r\nb\r\n'));
   assert.deepEqual(readFileSync(large), Buffer.from('text 文档 line\r\n'.repeat(60000) + 'ending'));
   console.log('Desktop passed. Large-document timings (ms) and JS heap (bytes)', report);

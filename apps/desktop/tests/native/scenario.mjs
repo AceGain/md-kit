@@ -1,6 +1,6 @@
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
 import { createDocumentChecker, watchDocuments } from '../../src/store/documentSync.ts';
-import { readTextFile, writeTextFile } from '../../src/lib/tauri.ts';
+import { documentAttachmentUrl, readTextFile, writeTextFile, saveUploadedImage } from '../../src/lib/tauri.ts';
 
 function check(condition, message) {
   if (!condition) throw Error(message);
@@ -14,6 +14,9 @@ export async function run({ root, original, single, large, renamed }) {
   store.setState({ workspaces: [{ path: root, name: 'notes', tree: [] }] });
   await state().openFileByPath(original);
   check(current().content === 'a\nb\nc\n' && current().mixedEol, 'mixed EOL read');
+  check(await documentAttachmentUrl(original, root + '/folder (2)/a#.png') === 'folder%20%282%29/a%23.png', 'attachment path');
+  const link = await saveUploadedImage(original, new File(['image'], '图😀.PNG'), './media dir');
+  check(/^\.\/media%20dir\/___-[\da-f-]{36}\.PNG$/.test(link), 'generated image name');
   const id = current().id;
   edit('local\nb\nc\n');
   await state().runWorkspaceSearch('local');

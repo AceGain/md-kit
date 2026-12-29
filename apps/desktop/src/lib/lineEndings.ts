@@ -4,7 +4,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 type Eol = DocumentTab['eol'];
 type DiskState = Pick<DocumentTab, 'nativeFormat' | 'savedDisk' | 'savedContent' | 'eol' | 'mixedEol'>;
 
-export type DocumentRead = string | { content: string; format: DiskFormat };
+export type DocumentRead = string | { content: string; format: DiskFormat; key: string };
 
 export function nativeFormat(format: DiskFormat) {
   return { nativeFormat: format, eol: format.eol, mixedEol: !!format.separators, savedDisk: undefined };
