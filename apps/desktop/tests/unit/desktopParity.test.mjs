@@ -1,9 +1,12 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
 import { workspaceSearch } from '../../src/lib/workspaceSearch.ts';
 import { diskSnapshot, diskText } from '../../src/lib/lineEndings.ts';
+import { parseFrontmatter } from '../../src/lib/frontmatter.ts';
+import { parseBlocks } from '../../src/lib/markdownBlocks.ts';
 
 globalThis.window = globalThis;
 globalThis.isTauri = true;
@@ -11,6 +14,14 @@ const state = store.getState;
 const active = () => state().tabs.find(tab => tab.id === state().activeTabId);
 const edit = text => state().updateTabContent(active().id, text, active().revision);
 beforeEach(() => store.setState(store.getInitialState(), true));
+
+test('editor and mdkit-core share heading IDs, extension switches and block ranges', () => {
+  const file = new URL('../../../../tests/fixtures/markdown-structure.json', import.meta.url);
+  for (const { name, text, tables, math, expected } of JSON.parse(readFileSync(file, 'utf8'))) {
+    const actual = parseBlocks(text, parseFrontmatter(text, false), { tables, math });
+    assert.deepEqual(actual, expected, name);
+  }
+});
 
 test('clean and edited files retain the exact bytes of unchanged lines', async () => {
   for (const [raw, text, encoded] of [

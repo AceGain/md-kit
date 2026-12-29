@@ -67,6 +67,29 @@ pnpm build
 
 ## 测试
 
+### 核对桌面文档行为
+
+在仓库根目录依次运行以下检查。
+
+```powershell
+pnpm test
+pnpm test:cli
+cargo test --locked -p md-kit
+pnpm --dir apps/desktop exec node tests/browser/nativeEdits.browser.mjs
+pnpm --dir apps/desktop exec node tests/browser/appBridge.browser.mjs
+pnpm --dir apps/desktop exec node tests/native/desktop.mjs
+```
+
+前两个浏览器脚本模拟 Tauri 通信，检查编辑器选区、撤销、草稿、属性编辑和应用桥接。最后一个脚本用 Cargo 构建独立的 `native_desktop` 示例程序，在本机 WebView 里运行桌面状态管理和真实 Tauri 命令。它需要图形桌面和空闲的本地端口 `14378`。脚本创建临时工作区，检查文件字节、附件、搜索、外部修改、并发保存、移动和删除。最后输出 6 万行样例的耗时和可用的 JS 堆统计。比较性能时使用同一台设备，单独运行多次。
+
+桌面端有几处需要保留的行为边界。
+
+- Rust 读取文档时返回规范化正文、路径比较键和磁盘格式。文件变更检查使用正文摘要筛选通知，保存仍会核对原文件的完整字节。写入、目录操作和图片落盘共用桌面进程内的队列。前端保留保存时的文本快照、对话框和过期响应检查。
+- 搜索优先使用打开的草稿。范围内的正文总长超过 131072 个 UTF-16 码元，或原生扫描期间标签发生变化时，由前端合并编辑器内容和 Rust 磁盘结果。这能避免大文件查询反复传输全文。
+- [大纲共用样例](../tests/fixtures/markdown-structure.json) 同时由 `pnpm test` 和 `pnpm test:cli` 运行。修改解析器时核对标题标识、级别、原始行号、块范围和扩展开关。标题中间的 `U+2028` 在前端会阻止标题识别，在 Rust 中会变成空格。`U+FEFF` 在前端折叠为空格，在 Rust 中会保留。编辑器继续使用本地解析缓存，避免每次按键传输全文。
+
+与 `3780e53` 对照时，以下旧行为需单独复查。含 `.\` 的路径可能打开重复标签。保存回执晚于重命名时，最近记录可能出现旧路径。扫描期间关闭文件可能暂时漏掉该文件。打开文档和磁盘搜索在 emoji 附近的摘要截断位置可能不同。未闭合的 YAML 头在编辑器中可作为正文显示，CLI 的属性操作可能报错。调整这些行为时应单独验证用户可见结果。
+
 ### 检查启动与恢复
 
 运行 `pnpm --dir apps/desktop exec node tests/browser/startup.browser.mjs` 检查入口加载失败、超时后继续启动和渲染异常后的草稿恢复。测试会主动触发一次渲染异常。

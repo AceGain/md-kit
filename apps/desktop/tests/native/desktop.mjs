@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -12,19 +12,21 @@ import { createServer } from 'vite';
 const port = 14378;
 const origin = 'http://127.0.0.1:' + port;
 const config = { identifier: 'com.acegain.mdkit.regression', build: { devUrl: origin + '/' } };
-const output = execFileSync('cargo', ['build', '--locked', '-p', 'md-kit', '--bin', 'md-kit', '--message-format=json'], {
+const output = execFileSync('cargo', ['build', '--locked', '-p', 'md-kit', '--example', 'native_desktop', '--message-format=json'], {
   env: { ...process.env, TAURI_CONFIG: JSON.stringify(config) }, encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 32 * 1024 * 1024, windowsHide: true,
 });
-const binary = output.trim().split('\n').map(line => JSON.parse(line)).find(item => item.executable && item.target.name === 'md-kit');
+const binary = output.trim().split('\n').map(line => JSON.parse(line)).find(item => item.executable && item.target.name === 'native_desktop');
 assert.ok(binary?.executable);
-const root = mkdtempSync(join(tmpdir(), 'mdkit-native-'));
+const sandbox = mkdtempSync(join(tmpdir(), 'mdkit-native-'));
+const root = join(sandbox, 'notes');
 const original = join(root, '笔记.md');
 const single = join(root, 'single.md');
 const large = join(root, 'large.md');
 const result = Promise.withResolvers();
 let app, server, timeout;
 try {
+  mkdirSync(root);
   writeFileSync(original, '\uFEFFa\r\nb\nc\r');
   writeFileSync(single, '\uFEFFa\r\nb');
   writeFileSync(large, 'text 文档 line\r\n'.repeat(60000) + 'end');
@@ -54,7 +56,10 @@ try {
     }],
   });
   await server.listen();
-  app = spawn(binary.executable, [], { windowsHide: true, stdio: 'inherit' });
+  app = spawn(binary.executable, [], {
+    windowsHide: true, stdio: 'inherit',
+    env: { ...process.env, HOME: sandbox, USERPROFILE: sandbox, WEBVIEW2_USER_DATA_FOLDER: join(sandbox, 'webview') },
+  });
   app.once('error', result.reject);
   app.once('exit', code => result.reject(new Error('Desktop exited early: ' + code)));
   timeout = setTimeout(() => result.reject(new Error('Timed out waiting for native scenario')), 30000);
@@ -76,5 +81,5 @@ try {
     await exit;
   }
   await server?.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(sandbox, { recursive: true, force: true, maxRetries: 10 });
 }
