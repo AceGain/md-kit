@@ -1,0 +1,76 @@
+// From the repository root: pnpm --dir apps/desktop exec node tests/native/desktop.mjs
+// Run the actual desktop commands and WebView against a disposable workspace.
+// A separate application ID keeps this instance out of the user's editor.
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'vite';
+
+const port = 14378;
+const origin = 'http://127.0.0.1:' + port;
+const config = { identifier: 'com.acegain.mdkit.regression', build: { devUrl: origin + '/' } };
+const output = execFileSync('cargo', ['build', '--locked', '-p', 'md-kit', '--bin', 'md-kit', '--message-format=json'], {
+  env: { ...process.env, TAURI_CONFIG: JSON.stringify(config) }, encoding: 'utf8',
+  stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 32 * 1024 * 1024, windowsHide: true,
+});
+const binary = output.trim().split('\n').map(line => JSON.parse(line)).find(item => item.executable && item.target.name === 'md-kit');
+assert.ok(binary?.executable);
+const root = mkdtempSync(join(tmpdir(), 'mdkit-native-'));
+const original = join(root, '笔记.md');
+const single = join(root, 'single.md');
+const large = join(root, 'large.md');
+const result = Promise.withResolvers();
+let app, server, timeout;
+try {
+  writeFileSync(original, '\uFEFFa\r\nb\nc\r');
+  writeFileSync(single, '\uFEFFa\r\nb');
+  writeFileSync(large, 'text 文档 line\r\n'.repeat(60000) + 'end');
+  const paths = { root, original, single, large, renamed: join(root, 'renamed.md') };
+  server = await createServer({
+    cacheDir: 'node_modules/.vite-native-desktop',
+    server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
+    plugins: [{
+      name: 'desktop-regression',
+      configureServer(vite) {
+        vite.middlewares.use((req, res, next) => {
+          if (req.url === '/') {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.end('<!doctype html><script type="module">' +
+              'import("/tests/native/scenario.mjs").then(m => m.run(' + JSON.stringify(paths).replaceAll('<', '\\u003c') + '))' +
+              '.catch(e => ({error:String(e),stack:e.stack})).then(data => fetch("/result",{method:"POST",body:JSON.stringify(data)}))' +
+              '</script>');
+          } else if (req.url === '/result' && req.method === 'POST' && req.headers.origin === origin) {
+            let body = '';
+            req.setEncoding('utf8').on('data', part => body += part).on('end', () => {
+              res.end();
+              result.resolve(body);
+            });
+          } else next();
+        });
+      },
+    }],
+  });
+  await server.listen();
+  app = spawn(binary.executable, [], { windowsHide: true, stdio: 'inherit' });
+  app.once('error', result.reject);
+  app.once('exit', code => result.reject(new Error('Desktop exited early: ' + code)));
+  timeout = setTimeout(() => result.reject(new Error('Timed out waiting for native scenario')), 30000);
+  const report = JSON.parse(await result.promise);
+  assert.ifError(report.error ? new Error(report.error + '\n' + report.stack) : null);
+  assert.deepEqual(readdirSync(root).sort(), ['large.md', 'single.md']);
+  assert.deepEqual(readFileSync(single), Buffer.from('\uFEFFa\r\nb\r\n'));
+  assert.deepEqual(readFileSync(large), Buffer.from('text 文档 line\r\n'.repeat(60000) + 'ending'));
+  console.log('Desktop passed. Large-document timings (ms) and JS heap (bytes)', report);
+} finally {
+  clearTimeout(timeout);
+  if (app?.pid && app.exitCode === null) {
+    const exit = once(app, 'exit');
+    app.kill();
+    await exit;
+  }
+  await server?.close();
+  rmSync(root, { recursive: true, force: true });
+}

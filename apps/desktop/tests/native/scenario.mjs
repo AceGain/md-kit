@@ -1,0 +1,69 @@
+import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
+import { createDocumentChecker, watchDocuments } from '../../src/store/documentSync.ts';
+import { readTextFile, writeTextFile } from '../../src/lib/tauri.ts';
+
+function check(condition, message) {
+  if (!condition) throw Error(message);
+}
+
+const state = store.getState;
+const current = () => state().tabs.find(tab => tab.id === state().activeTabId);
+const edit = text => state().updateTabContent(current().id, text, current().revision);
+
+export async function run({ root, original, single, large, renamed }) {
+  store.setState({ workspaces: [{ path: root, name: 'notes', tree: [] }] });
+  await state().openFileByPath(original);
+  check(current().content === 'a\nb\nc\n' && current().mixedEol, 'mixed EOL read');
+  const id = current().id;
+  edit('local\nb\nc\n');
+  await state().runWorkspaceSearch('local');
+  check(state().searchHits.length === 1 && state().searchHits[0].path === original, 'unsaved search');
+  await state().saveActiveFile();
+  check(await readTextFile(original) === '\uFEFFlocal\r\nb\nc\r', 'mixed EOL save');
+  await state().renameEntryInWorkspace(original, root, 'renamed.md');
+  check(current().id === id && current().filePath === renamed, 'rename kept tab');
+  const stop = watchDocuments(() => {});
+  try {
+    await writeTextFile(renamed, 'on disk\r\n');
+    for (let i = 0; i < 80 && current().content !== 'on disk\n'; i++) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    check(current().content === 'on disk\n', 'watcher reload');
+  } finally {
+    stop();
+  }
+  edit('draft');
+  await writeTextFile(renamed, 'external');
+  const refresh = createDocumentChecker(() => {});
+  await refresh({ target: current() });
+  check(current().diskChange === 'modified' && current().content === 'draft', 'conflict protection');
+  await state().deleteEntryInWorkspace(renamed, root, false).then(
+    () => { throw Error('deleted a dirty document'); }, () => {},
+  );
+  check(await readTextFile(renamed) === 'external', 'disk protected');
+  state().closeTab(id);
+  await state().deleteEntryInWorkspace(renamed, root, false);
+
+  await state().openFileByPath(single);
+  edit('');
+  await state().saveActiveFile();
+  check(current().eol === '\r\n' && current().savedDisk === '\uFEFF', 'empty retains BOM and preferred EOL');
+  edit('a\nb\n');
+  await state().saveActiveFile();
+  check(!dirtyTabs().length, 'saved');
+  const start = performance.now();
+  await state().openFileByPath(large);
+  const opened = performance.now();
+  const base = current().content;
+  for (let i = 0; i < 20; i++) edit(base + i);
+  edit(base + 'ing');
+  const edited = performance.now();
+  await state().runWorkspaceSearch('ending');
+  const searched = performance.now();
+  check(state().searchHits[0]?.line === 60001, 'large unsaved search');
+  await state().saveActiveFile();
+  return {
+    open: opened - start, edit: edited - opened, search: searched - edited,
+    save: performance.now() - searched, heap: performance.memory?.usedJSHeapSize,
+  };
+}
