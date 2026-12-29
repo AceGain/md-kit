@@ -261,6 +261,74 @@ pub fn property_value(kind: &str, input: &str, lang: &str) -> Result<Value, Erro
     }
 }
 
+/// Desktop lists are one item per line, while the CLI accepts a JSON array.
+/// Keep the original number literal when only the property name changes.
+pub fn edit_form(
+    header: &str,
+    key: &str,
+    original: Option<&str>,
+    kind: &str,
+    input: Option<&str>,
+    lang: &str,
+) -> Result<String, Error> {
+    let old = original.unwrap_or(key);
+    let Some(input) = input else {
+        return edit_property(header, old, None, old, false, lang);
+    };
+    let raw = split(header).raw.unwrap_or_default();
+    let (doc, current) = read(raw, lang)?;
+    if original != Some(key) && current.get(key).is_some() {
+        return Err(invalid(lang, "renamed"));
+    }
+    let keep_number = kind == "number"
+        && current.get(old).is_some_and(Value::is_number)
+        && doc
+            .root()
+            .and_then(|root| root.as_mapping())
+            .is_some_and(|map| {
+                map.iter().any(|(name, node)| {
+                    name.as_scalar().is_some_and(|s| s.value() == old) && node.text() == input
+                })
+            });
+    let value = match kind {
+        "list" if input.is_empty() => json!([]),
+        "list" => Value::Array(input.split('\n').map(Value::from).collect()),
+        "number" if keep_number => current[old].clone(),
+        "number" => {
+            let input =
+                input.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}');
+            // Number() accepts non-decimal literals but the form's lossless
+            // decimal comparison rejects them with a source-edit hint.
+            if let Some(radix) =
+                input
+                    .as_bytes()
+                    .get(1)
+                    .and_then(|b| match b.to_ascii_lowercase() {
+                        b'x' => Some(16),
+                        b'b' => Some(2),
+                        b'o' => Some(8),
+                        _ => None,
+                    })
+                && input.starts_with('0')
+                && u64::from_str_radix(&input[2..], radix)
+                    .is_ok_and(|n| n <= MAX_SAFE_INTEGER as u64)
+            {
+                return Err(invalid(lang, "lossless"));
+            }
+            property_value(kind, input, lang)?
+        }
+        _ => property_value(kind, input, lang)?,
+    };
+    edit_property(
+        header,
+        key,
+        Some(&value),
+        old,
+        kind == "number" && !keep_number,
+        lang,
+    )
+}
+
 fn string_literal(value: &str, style: &str, flow: bool) -> String {
     if style.starts_with('\'') && !value.contains(['\n', '\r']) {
         return format!("'{}'", value.replace('\'', "''"));
@@ -480,6 +548,47 @@ mod tests {
     use super::*;
     fn edit(input: &str, key: &str, value: &Value) -> String {
         edit_property(input, key, Some(value), key, false, "en").unwrap()
+    }
+
+    #[test]
+    fn desktop_form_preserves_literals_and_line_based_list_semantics() {
+        let header = "---\nweight: 1.00000000000000000001 # precise\ntitle: a\n---";
+        let result = edit_form(
+            header,
+            "rate",
+            Some("weight"),
+            "number",
+            Some("1.00000000000000000001"),
+            "en",
+        )
+        .unwrap();
+        assert_eq!(result, header.replace("weight", "rate"));
+        assert!(edit_form(header, "title", None, "text", Some("new"), "en").is_err());
+        assert!(edit_form(header, "title", Some("weight"), "number", Some("1"), "en").is_err());
+        assert!(edit_form(header, "day", None, "date", Some("2025-02-29"), "en").is_err());
+        assert!(
+            edit_form(
+                header,
+                "n",
+                None,
+                "number",
+                Some("1.00000000000000000001"),
+                "en"
+            )
+            .is_err()
+        );
+        for (input, expected) in [("", json!([])), ("a,b\ntrue\n", json!(["a,b", "true", ""]))] {
+            let updated = edit_form(header, "tags", None, "list", Some(input), "en").unwrap();
+            assert_eq!(properties(&updated, "en").unwrap()["tags"], expected);
+        }
+        for lang in ["en", "zh-CN", "zh-TW"] {
+            assert_eq!(
+                edit_form("", "n", None, "number", Some("0x10"), lang)
+                    .unwrap_err()
+                    .message,
+                yaml_message(lang, "lossless")
+            );
+        }
     }
 
     #[test]

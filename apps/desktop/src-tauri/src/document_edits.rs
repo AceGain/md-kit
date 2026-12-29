@@ -88,6 +88,13 @@ pub(super) fn prepare_write(
     rename_all_fields = "camelCase"
 )]
 pub(super) enum HeaderEdit {
+    Form {
+        header: String,
+        key: String,
+        original: Option<String>,
+        field_type: String,
+        input: Option<String>,
+    },
     Field {
         header: String,
         key: String,
@@ -104,6 +111,20 @@ pub(super) enum HeaderEdit {
 #[tauri::command]
 pub(super) fn edit_document_header(edit: HeaderEdit, lang: String) -> Result<String, String> {
     match edit {
+        HeaderEdit::Form {
+            header,
+            key,
+            original,
+            field_type,
+            input,
+        } => frontmatter::edit_form(
+            &header,
+            &key,
+            original.as_deref(),
+            &field_type,
+            input.as_deref(),
+            &lang,
+        ),
         HeaderEdit::Field {
             header,
             key,

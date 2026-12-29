@@ -66,7 +66,7 @@ try {
     await input.fill(value);
     await button('Apply').click();
     await nextRequest('edit_document_header', {
-      edit: { kind: 'field', header, key: 'title', original: 'title', value, replaceNumber: false },
+      edit: { kind: 'form', header, key: 'title', original: 'title', fieldType: 'text', input: value },
       lang: 'en',
     });
   }

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
 import { createDocumentChecker, watchDocuments } from '../../src/store/documentSync.ts';
 import { documentAttachmentUrl, readTextFile, writeTextFile, saveUploadedImage } from '../../src/lib/tauri.ts';
@@ -17,6 +18,15 @@ export async function run({ root, original, single, large, renamed }) {
   check(await documentAttachmentUrl(original, root + '/folder (2)/a#.png') === 'folder%20%282%29/a%23.png', 'attachment path');
   const link = await saveUploadedImage(original, new File(['image'], '图😀.PNG'), './media dir');
   check(/^\.\/media%20dir\/___-[\da-f-]{36}\.PNG$/.test(link), 'generated image name');
+  const property = input => invoke('edit_document_header', {
+    edit: { kind: 'form', header: '---\ncount: 1 # keep\n---\n', key: 'count', original: 'count', fieldType: 'number', input },
+    lang: 'en',
+  });
+  check(await property('2') === '---\ncount: 2 # keep\n---\n', 'typed YAML edit');
+  await property('1.00000000000000000001').then(
+    () => { throw Error('accepted imprecise decimal'); },
+    error => check(String(error).includes('YAML source'), 'lossless feedback'),
+  );
   const id = current().id;
   edit('local\nb\nc\n');
   await state().runWorkspaceSearch('local');
