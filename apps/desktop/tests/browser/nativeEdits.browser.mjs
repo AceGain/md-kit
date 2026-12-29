@@ -123,6 +123,66 @@ try {
   await source.click();
   await page.keyboard.press('ControlOrMeta+z');
   await expectContent(header + body);
+
+  // Hold a path lookup and save acknowledgement independently. A menu
+  // command must apply once to the selection that existed at click time.
+  await page.setViewportSize({ width: 1420, height: 840 });
+  await page.evaluate(async () => {
+    const { useEditorStore, diskTab, tabSelection } = await import('/src/store/useEditorStore.ts');
+    const { mockIPC } = await import('/node_modules/@tauri-apps/api/mocks.js');
+    window.editor().updateSettings({ autoCollapseSidebar: false, autoSave: false });
+    const files = [
+      { name: 'photo.png', path: 'C:/docs/photo.png', kind: 'image' },
+      { name: 'notes.pdf', path: 'C:/docs/notes.pdf', kind: 'office' },
+    ];
+    useEditorStore.setState({ workspaces: [{ path: 'C:/docs', name: 'Notes', tree: files }] });
+    mockIPC((command, args) => {
+      if (command === 'attachment_url') return window.link.promise.then(() => args.file.split('/').pop());
+      if (command === 'write_text_file') return window.write.promise;
+    }, { shouldMockEvents: true });
+    window.resetDocument = () => {
+      window.link = Promise.withResolvers();
+      window.write = Promise.withResolvers();
+      const tab = diskTab('C:/docs/test.md', 'first words\nlast words');
+      useEditorStore.setState(tabSelection([tab], tab.id, []));
+    };
+  });
+  const row = name => page.locator('.astryx-tree-list-item').filter({ has: page.getByText(name, { exact: true }) });
+  const outcomes = {};
+  for (const step of ['move', 'save', 'type']) {
+    await page.evaluate(() => window.resetDocument());
+    await source.getByText('first words', { exact: true }).waitFor();
+    await source.click();
+    await page.keyboard.press('ControlOrMeta+Home');
+    await page.keyboard.press('Shift+End');
+    if (step === 'save') await page.evaluate(() => { window.saving = window.editor().saveActiveFile(); });
+    const file = step === 'type' ? 'notes.pdf' : 'photo.png';
+    if (!await row(file).isVisible()) await row('Notes').click();
+    await row(file).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Insert (image|link) into current document/ }).click();
+    if (step === 'save') {
+      await page.evaluate(async () => { window.write.resolve(); await window.saving; });
+    } else {
+      await source.focus();
+      await page.keyboard.press('ControlOrMeta+End');
+      if (step === 'move') await page.keyboard.press('Shift+Home');
+      else {
+        await page.keyboard.type('!');
+        await page.waitForFunction(() => window.active().content.endsWith('!'));
+      }
+    }
+    await page.evaluate(async () => {
+      window.link.resolve();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    });
+    outcomes[step] = await content();
+  }
+  assert.deepEqual(outcomes, {
+    move: '![first words](photo.png)\nlast words',
+    save: '![first words](photo.png)\nlast words',
+    type: '[first words](notes.pdf)\nlast words!',
+  });
+  console.log('Attachment insertion during selection changes, saves and typing passed');
   assert.deepEqual(errors, []);
   console.log('Native header payloads, stale drafts, cancellation, both editor undo stacks and mixed-EOL save passed');
 } finally {

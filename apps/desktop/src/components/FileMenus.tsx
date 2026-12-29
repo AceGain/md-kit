@@ -25,8 +25,8 @@ import {
 } from '@heroicons/react/24/outline';
 import { EllipsisVerticalIcon } from '@heroicons/react/24/solid';
 import { getEditorActionTarget } from '../lib/editorActions';
-import { documentAttachmentUrl, getFileNameFromPath, openWorkspaceAttachment } from '../lib/tauri';
-import { isAttachment, relativeFilePath } from '../lib/workspaceFiles';
+import { getFileNameFromPath, openWorkspaceAttachment } from '../lib/tauri';
+import { attachmentUrl, isAttachment, relativeFilePath } from '../lib/workspaceFiles';
 import { useEditorStore } from '../store/useEditorStore';
 import type { FileNode } from '../types/editor';
 
@@ -89,10 +89,9 @@ export async function openAttachment(node: FileNode, root: string, toast: Toast)
   }
 }
 
-async function insertAttachment(node: FileNode, toast: Toast) {
+function insertAttachment(node: FileNode, toast: Toast) {
   const { activeTabId, viewMode, tabs } = store();
-  const tab = tabs.find(tab => tab.id === activeTabId);
-  const document = tab?.filePath;
+  const document = tabs.find(tab => tab.id === activeTabId)?.filePath;
   if (!document) {
     toast({ body: t($ => $.workspace.saveFirst) });
     return;
@@ -100,10 +99,9 @@ async function insertAttachment(node: FileNode, toast: Toast) {
   const target = getEditorActionTarget(activeTabId, viewMode);
   const action = node.kind === 'image' ? 'image' : 'link';
   try {
-    const link = documentAttachmentUrl(document, node.path);
-    const url = link instanceof Promise ? await link : link;
-    if (store().activeTabId !== activeTabId || store().viewMode !== viewMode ||
-        store().tabs.find(t => t.id === activeTabId) !== tab || target !== getEditorActionTarget(activeTabId, viewMode)) return;
+    // Resolve the link and edit in the same event, before a selection or save
+    // acknowledgement can change the target of this menu command.
+    const url = attachmentUrl(document, node.path);
     if (!url) {
       toast({ body: t($ => $.workspace.otherDrive) });
       return;
