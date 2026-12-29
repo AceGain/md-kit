@@ -35,7 +35,7 @@ import {
   DocumentPlusIcon,
   Cog6ToothIcon,
   ArrowPathIcon,
-  ArrowDownTrayIcon,
+  InformationCircleIcon,
   ArrowLeftIcon,
   SwatchIcon,
   WindowIcon,
@@ -125,9 +125,9 @@ function SettingsNavigation() {
     },
     {
       key: 'updates',
-      label: t($ => $.settings.updates),
-      icon: ArrowDownTrayIcon,
-      keywords: t($ => $.settings.updateKeywords),
+      label: t($ => $.settings.about),
+      icon: InformationCircleIcon,
+      keywords: t($ => $.settings.aboutKeywords),
     },
   ];
 

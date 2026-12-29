@@ -1,10 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { t, locale } from '../i18n/index.ts';
 import { useEffect, useState } from 'react';
-import { Avatar } from '@astryxdesign/core/Avatar';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog } from '@astryxdesign/core/Dialog';
-import { Divider } from '@astryxdesign/core/Divider';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Link } from '@astryxdesign/core/Link';
 import { Markdown, type MarkdownComponents } from '@astryxdesign/core/Markdown';
@@ -16,8 +14,9 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { ArrowDownTrayIcon, ArrowPathIcon, ArrowRightIcon, CheckCircleIcon } from '@heroicons/react/24/outline';
-import { version } from '../../../../package.json';
-import { isTauriRuntime, openExternalLink } from '../lib/tauri';
+import { releaseUrl } from '../lib/projectLinks';
+import { isTauriRuntime } from '../lib/tauri';
+import { SettingsGroup } from './SettingsGroup';
 import { useEditorStore } from '../store/useEditorStore';
 import {
   cancelInstall, checkForUpdate, downloadUpdate, installUpdate, lastChecked,
@@ -28,10 +27,6 @@ function showUpdates() {
   const editor = useEditorStore.getState();
   editor.setSettingsSearchQuery('');
   editor.setActiveSettingsSection('updates');
-}
-
-export function releaseUrl(tag: string) {
-  return 'https://github.com/AceGain/md-kit/releases/tag/v' + encodeURIComponent(tag);
 }
 
 // Release notes are remote input. Keep formatting but skip embedded media and arbitrary links.
@@ -164,7 +159,8 @@ function UpdateAction({ status }: { status: UpdateState }) {
     case 'checking':
     case 'current':
     case 'error':
-      return <Button label={t($ => $.updates.check)} variant="secondary" size="sm" isDisabled={!isTauriRuntime() || status.phase === 'checking'}
+      return <Button label={t($ => $.updates.check)} icon={<Icon icon={ArrowPathIcon} size="sm" />}
+        variant="secondary" size="sm" isDisabled={!isTauriRuntime() || status.phase === 'checking'}
         isLoading={status.phase === 'checking'} onClick={() => void checkForUpdate()} />;
     default: return null;
   }
@@ -185,15 +181,7 @@ export function UpdateSettings() {
     : checked && !pending ? t($ => $.updates.checked, { checked }) : null;
 
   return (
-    <VStack gap={6}>
-      <Heading level={2}>{t($ => $.settings.updates)}</Heading>
-      <HStack gap={3} vAlign="center">
-        <Avatar src="/icon.svg" alt="MD Kit" size="lg" shape="rounded" tooltip={false} />
-        <VStack gap={0.5}>
-          <Heading level={3}>MD Kit</Heading>
-          <Text type="supporting" color="secondary">{t($ => $.updates.version)} {version}</Text>
-        </VStack>
-      </HStack>
+    <SettingsGroup title={t($ => $.about.updates)}>
       <VStack gap={3}>
         <HStack hAlign="between" vAlign="center" gap={3}>
           <VStack gap={1}>
@@ -217,33 +205,18 @@ export function UpdateSettings() {
         )}
       </VStack>
       {pending && (
-        <>
-          <Divider />
-          <VStack gap={3}>
-            <Heading level={3}>{t($ => $.updates.notes)}</Heading>
-            {pending.body && <Markdown density="compact" headingLevelStart={4} components={noteComponents}>{pending.body}</Markdown>}
-            <Link href={releaseUrl(pending.version)} onClick={event => {
-              event.preventDefault();
-              void openExternalLink(releaseUrl(pending.version));
-            }}>{t($ => $.updates.changelog)}</Link>
-          </VStack>
-        </>
+        <VStack gap={3}>
+          <Heading level={4}>{t($ => $.updates.notes)}</Heading>
+          {pending.body && <Markdown density="compact" headingLevelStart={5} components={noteComponents}>{pending.body}</Markdown>}
+          <Link href={releaseUrl(pending.version)}>{t($ => $.updates.changelog)}</Link>
+        </VStack>
       )}
-      <VStack gap={0}>
-        <Divider />
-        <VStack paddingBlock={3}>
-          <Switch label={t($ => $.updates.autoCheck)} description={t($ => $.updates.checkHint)}
-            labelPosition="start" labelSpacing="spread" isDisabled={!desktop} value={automatic}
-            onChange={enabled => updateSettings({ checkUpdatesOnStartup: enabled })} />
-        </VStack>
-        <Divider />
-        <VStack paddingBlock={3}>
-          <Switch label={t($ => $.updates.autoDownload)} description={t($ => $.updates.downloadHint)}
-            labelPosition="start" labelSpacing="spread" isDisabled={!desktop || !automatic} value={autoDownload}
-            onChange={enabled => updateSettings({ autoDownloadUpdates: enabled })} />
-        </VStack>
-        <Divider />
-      </VStack>
-    </VStack>
+      <Switch label={t($ => $.updates.autoCheck)} description={t($ => $.updates.checkHint)}
+        labelPosition="start" labelSpacing="spread" isDisabled={!desktop} value={automatic}
+        onChange={enabled => updateSettings({ checkUpdatesOnStartup: enabled })} />
+      <Switch label={t($ => $.updates.autoDownload)} description={t($ => $.updates.downloadHint)}
+        labelPosition="start" labelSpacing="spread" isDisabled={!desktop || !automatic} value={autoDownload}
+        onChange={enabled => updateSettings({ autoDownloadUpdates: enabled })} />
+    </SettingsGroup>
   );
 }

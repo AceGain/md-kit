@@ -73,7 +73,7 @@ try {
   await page.getByText('未找到匹配的设置项').waitFor();
   await filter.fill('');
   await page.setViewportSize({ width: 936, height: 600 });
-  for (const label of ['外观与主题', '界面布局', '编辑器', 'Markdown', '文件与工作区', '快捷键', 'AI 集成', '软件更新']) {
+  for (const label of ['外观与主题', '界面布局', '编辑器', 'Markdown', '文件与工作区', '快捷键', 'AI 集成', '关于']) {
     await button(label).click();
     const region = page.getByRole('region', { name: '偏好设置' });
     await region.waitFor();

@@ -14,7 +14,7 @@ import { SettingRow, SettingsGroup } from './SettingsGroup';
 import { ThemeSettings } from './ThemeSettings';
 import { ShortcutSettings } from './ShortcutSettings';
 import { AiSettings } from './AiSettings';
-import { UpdateSettings } from './UpdateSettings';
+import { AboutSettings } from './AboutSettings';
 
 type ToggleKey = {
   [K in keyof AppSettings]-?: AppSettings[K] extends boolean ? K : never
@@ -194,7 +194,7 @@ export function SettingsView() {
 
         {activeNav === 'shortcuts' && <ShortcutSettings />}
         {activeNav === 'ai' && <AiSettings />}
-        {activeNav === 'updates' && <UpdateSettings />}
+        {activeNav === 'updates' && <AboutSettings />}
       </LayoutContent>
     } />
   );

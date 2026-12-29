@@ -93,7 +93,8 @@ import { OutlinePanel } from './components/OutlinePanel';
 import { SearchDialog } from './components/SearchDialog';
 import { ConfirmDialogs } from './components/ConfirmDialogs';
 import { SettingsView } from './components/SettingsView';
-import { releaseUrl, UpdateNotifications } from './components/UpdateSettings';
+import { UpdateNotifications } from './components/UpdateSettings';
+import { releaseUrl } from './lib/projectLinks';
 import { StatusBar } from './components/StatusBar';
 import type { OutlineHeading } from './types/editor';
 
