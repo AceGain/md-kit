@@ -23,14 +23,27 @@ const root = join(sandbox, 'notes');
 const original = join(root, '笔记.md');
 const single = join(root, 'single.md');
 const large = join(root, 'large.md');
+const largeText = 'text 文档 line\r\n'.repeat(60000) + 'end';
 const result = Promise.withResolvers();
 let app, server, timeout;
 try {
   mkdirSync(root);
   writeFileSync(original, '\uFEFFa\r\nb\nc\r');
   writeFileSync(single, '\uFEFFa\r\nb');
-  writeFileSync(large, 'text 文档 line\r\n'.repeat(60000) + 'end');
-  const paths = { root, original, single, large, renamed: join(root, 'renamed.md') };
+  writeFileSync(large, largeText);
+  const comparisons = [];
+  if (process.argv.includes('--compare-io')) {
+    // Alternate the order and give each writer its own disposable input.
+    for (const kind of ['legacy', 'current']) mkdirSync(join(sandbox, kind));
+    for (let i = 0; i < 9; i++) {
+      for (const kind of i % 2 ? ['current', 'legacy'] : ['legacy', 'current']) {
+        const path = join(sandbox, kind, i + '.md');
+        writeFileSync(path, largeText);
+        comparisons.push({ kind, path });
+      }
+    }
+  }
+  const paths = { root, original, single, large, renamed: join(root, 'renamed.md'), comparisons };
   server = await createServer({
     cacheDir: 'node_modules/.vite-native-desktop',
     server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
@@ -71,7 +84,9 @@ try {
   assert.equal(images.length, 1);
   assert.equal(readFileSync(join(media, images[0]), 'utf8'), 'image');
   assert.deepEqual(readFileSync(single), Buffer.from('\uFEFFa\r\nb\r\n'));
-  assert.deepEqual(readFileSync(large), Buffer.from('text 文档 line\r\n'.repeat(60000) + 'ending'));
+  const expected = Buffer.from(largeText + 'ing');
+  assert.deepEqual(readFileSync(large), expected);
+  for (const { path } of comparisons) assert.deepEqual(readFileSync(path), expected);
   console.log('Desktop passed. Large-document timings (ms) and JS heap (bytes)', report);
 } finally {
   clearTimeout(timeout);

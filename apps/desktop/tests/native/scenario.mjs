@@ -3,7 +3,10 @@ import { locale } from '../../src/i18n/index.ts';
 import { propertyValue } from '../../src/lib/frontmatter.ts';
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
 import { createDocumentChecker, watchDocuments } from '../../src/store/documentSync.ts';
-import { documentAttachmentUrl, readTextFile, writeTextFile, saveUploadedImage } from '../../src/lib/tauri.ts';
+import { diskSnapshot, diskText } from '../../src/lib/lineEndings.ts';
+import {
+  documentAttachmentUrl, readDocument, readTextFile, saveUploadedImage, writeDocument, writeTextFile,
+} from '../../src/lib/tauri.ts';
 
 function check(condition, message) {
   if (!condition) throw Error(message);
@@ -71,7 +74,25 @@ async function checkFileOperations(root) {
   }
 }
 
-export async function run({ root, original, single, large, renamed }) {
+async function compareIo(files) {
+  const samples = { legacy: { open: [], save: [] }, current: { open: [], save: [] } };
+  for (const { kind, path } of files) {
+    const start = performance.now();
+    const tab = diskSnapshot(await (kind === 'legacy' ? readTextFile(path) : readDocument(path)));
+    const ready = performance.now();
+    const text = tab.content + 'ing';
+    const encoded = await diskText(tab, text);
+    if (kind === 'legacy') await writeTextFile(path, encoded, tab.savedDisk);
+    else await writeDocument(path, encoded, tab, true, text);
+    samples[kind].open.push(ready - start);
+    samples[kind].save.push(performance.now() - ready);
+  }
+  const median = times => times.sort((a, b) => a - b)[Math.floor(times.length / 2)];
+  return Object.fromEntries(Object.entries(samples).map(([kind, { open, save }]) =>
+    [kind, { open: median(open), save: median(save) }]));
+}
+
+export async function run({ root, original, single, large, renamed, comparisons }) {
   await checkFormInputs();
   await checkFileOperations(root);
   store.setState({ workspaces: [{ path: root, name: 'notes', tree: [] }] });
@@ -146,5 +167,6 @@ export async function run({ root, original, single, large, renamed }) {
   return {
     open: opened - start, edit: edited - opened, search: searched - edited,
     save: performance.now() - searched, heap: performance.memory?.usedJSHeapSize,
+    medianIo: comparisons.length ? await compareIo(comparisons) : undefined,
   };
 }
