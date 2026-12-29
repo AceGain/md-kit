@@ -1,5 +1,5 @@
 //! File operations shared with the headless CLI. Keep this module independent of Tauri.
-use crate::paths;
+use crate::{format::editor_trim, paths};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -155,11 +155,6 @@ pub struct OpenDocument {
 pub struct DesktopResults {
     pub hits: Vec<SearchHit>,
     pub open_count: usize,
-}
-
-// ECMAScript trim includes the byte order mark and excludes next-line.
-fn editor_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
 }
 
 fn matches_line(text: &str, needle: &str) -> bool {

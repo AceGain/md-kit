@@ -5,6 +5,11 @@ use std::{collections::HashMap, fmt::Write};
 const MAX_EDITS: usize = 2048;
 const CONTEXT: usize = 4;
 
+// ECMAScript trim includes the byte order mark and excludes next-line.
+pub(crate) fn editor_trim(s: &str) -> &str {
+    s.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
+}
+
 pub fn hash(raw: &str) -> String {
     format!("sha256:{:x}", Sha256::digest(raw.as_bytes()))
 }

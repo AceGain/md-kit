@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { locale } from '../../src/i18n/index.ts';
+import { propertyValue } from '../../src/lib/frontmatter.ts';
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
 import { createDocumentChecker, watchDocuments } from '../../src/store/documentSync.ts';
 import { documentAttachmentUrl, readTextFile, writeTextFile, saveUploadedImage } from '../../src/lib/tauri.ts';
@@ -10,6 +12,34 @@ function check(condition, message) {
 const state = store.getState;
 const current = () => state().tabs.find(tab => tab.id === state().activeTabId);
 const edit = text => state().updateTabContent(current().id, text, current().revision);
+
+// Both commands only transform a header in memory. Compare the old typed
+// payload and the desktop's raw input, including localized validation errors.
+async function checkFormInputs() {
+  const field = { header: '---\nvalue: old # keep\n---\n', key: 'value', original: 'value' };
+  const apply = edit => invoke('edit_document_header', { edit: { ...field, ...edit }, lang: locale() });
+  const result = async fn => {
+    try { return await fn(); } catch (error) { return error.message ?? String(error); }
+  };
+  const changes = [];
+  for (const [fieldType, samples] of Object.entries({
+    number: ['', '0', '-0', '1e-4', '  1.25 ', '1.00000000000000000001', '9007199254740992',
+      '0x1', '0x+1', '1\u0085', '\uFEFF42', '1e-400', 'NaN'],
+    date: ['2024-02-29', '2025-02-29', '0000-01-01'],
+    text: ['true', 'a: b', '中文😀'],
+    boolean: ['true', 'false'],
+    list: ['', 'one\ntwo', 'one\n\nthree\n'],
+  })) {
+    for (const input of samples) {
+      const before = await result(() => apply({
+        kind: 'field', value: propertyValue(fieldType, input), replaceNumber: fieldType === 'number',
+      }));
+      const after = await result(() => apply({ kind: 'form', input, fieldType }));
+      if (before !== after) changes.push({ fieldType, input, before, after });
+    }
+  }
+  check(!changes.length, JSON.stringify(changes));
+}
 
 async function checkFileOperations(root) {
   const dir = await invoke('create_directory', { parentDir: root, name: 'files' });
@@ -42,6 +72,7 @@ async function checkFileOperations(root) {
 }
 
 export async function run({ root, original, single, large, renamed }) {
+  await checkFormInputs();
   await checkFileOperations(root);
   store.setState({ workspaces: [{ path: root, name: 'notes', tree: [] }] });
   await state().openFileByPath(original);

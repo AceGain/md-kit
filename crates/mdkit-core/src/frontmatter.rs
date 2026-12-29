@@ -228,6 +228,21 @@ fn decimal_key(input: &str) -> Option<(bool, String, i64)> {
         .checked_add((significant.len() - normalized.len()) as i64)?;
     Some((input.starts_with('-'), normalized.into(), power))
 }
+
+// Each caller trims once, according to its own input rules.
+fn decimal_value(text: &str, lang: &str) -> Result<Value, Error> {
+    let err = |key| Error::invalid(yaml_message(lang, key));
+    let value = text
+        .parse::<f64>()
+        .ok()
+        .and_then(number)
+        .ok_or_else(|| err("number"))?;
+    if decimal_key(text) != decimal_key(&value.to_string()) {
+        return Err(err("lossless"));
+    }
+    Ok(value)
+}
+
 pub fn property_value(kind: &str, input: &str, lang: &str) -> Result<Value, Error> {
     let err = |key| Error::invalid(yaml_message(lang, key));
     match kind {
@@ -244,18 +259,7 @@ pub fn property_value(kind: &str, input: &str, lang: &str) -> Result<Value, Erro
             .map(Value::Bool)
             .map_err(|_| Error::invalid(message(lang, "boolean"))),
         "date" if !date(input) => Err(err("date")),
-        "number" => {
-            let text = input.trim();
-            let value = text
-                .parse::<f64>()
-                .ok()
-                .and_then(number)
-                .ok_or_else(|| err("number"))?;
-            if decimal_key(text) != decimal_key(&value.to_string()) {
-                return Err(err("lossless"));
-            }
-            Ok(value)
-        }
+        "number" => decimal_value(input.trim(), lang),
         "text" | "date" => Ok(input.into()),
         _ => Err(Error::invalid(message(lang, "property"))),
     }
@@ -295,8 +299,7 @@ pub fn edit_form(
         "list" => Value::Array(input.split('\n').map(Value::from).collect()),
         "number" if keep_number => current[old].clone(),
         "number" => {
-            let input =
-                input.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}');
+            let input = crate::format::editor_trim(input);
             // Number() accepts non-decimal literals but the form's lossless
             // decimal comparison rejects them with a source-edit hint.
             if let Some(radix) =
@@ -310,12 +313,13 @@ pub fn edit_form(
                         _ => None,
                     })
                 && input.starts_with('0')
+                && !input[2..].starts_with('+')
                 && u64::from_str_radix(&input[2..], radix)
                     .is_ok_and(|n| n <= MAX_SAFE_INTEGER as u64)
             {
                 return Err(invalid(lang, "lossless"));
             }
-            property_value(kind, input, lang)?
+            decimal_value(input, lang)?
         }
         _ => property_value(kind, input, lang)?,
     };
@@ -582,6 +586,14 @@ mod tests {
             assert_eq!(properties(&updated, "en").unwrap()["tags"], expected);
         }
         for lang in ["en", "zh-CN", "zh-TW"] {
+            for input in ["0x+1", "0b+1", "0o+1", "1\u{85}"] {
+                assert_eq!(
+                    edit_form("", "n", None, "number", Some(input), lang)
+                        .unwrap_err()
+                        .message,
+                    yaml_message(lang, "number")
+                );
+            }
             assert_eq!(
                 edit_form("", "n", None, "number", Some("0x10"), lang)
                     .unwrap_err()
