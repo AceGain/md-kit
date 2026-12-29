@@ -150,11 +150,15 @@ pub struct OpenDocument {
     pub content: String,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopResults {
     pub hits: Vec<SearchHit>,
     pub open_count: usize,
+    /// Disk matches displaced by the current drafts. Each root is still
+    /// limited independently, as in the original per-workspace search.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remaining_disk: Vec<SearchHit>,
 }
 
 fn matches_line(text: &str, needle: &str) -> bool {
@@ -177,15 +181,9 @@ pub fn search_documents(
     let mut excluded = vec![];
     let needle = editor_trim(query).to_lowercase();
     if needle.is_empty() {
-        return DesktopResults {
-            hits,
-            open_count: 0,
-        };
+        return DesktopResults::default();
     }
     for doc in documents {
-        if hits.len() == SEARCH_LIMIT {
-            break;
-        }
         if !roots.is_empty()
             && !doc
                 .path
@@ -195,10 +193,15 @@ pub fn search_documents(
             continue;
         }
         let path = doc.path.as_ref().unwrap_or(&doc.id);
-        let key = paths::key(path);
         if doc.path.is_some() {
             excluded.push(path.clone());
         }
+        // Even when the first tab fills the list, later open files must
+        // stay excluded if the user edits that tab during the scan.
+        if hits.len() == SEARCH_LIMIT {
+            continue;
+        }
+        let key = paths::key(path);
         for (i, line) in doc.content.split('\n').enumerate() {
             if matches_line(line, &needle) && seen.insert((key.clone(), i + 1)) {
                 hits.push(SearchHit {
@@ -215,23 +218,26 @@ pub fn search_documents(
     }
     let open_count = hits.len();
     let open_paths: HashSet<_> = excluded.iter().map(|p| paths::key(p)).collect();
+    let mut remaining_disk = Vec::new();
     for root in roots {
-        if hits.len() == SEARCH_LIMIT {
-            break;
-        }
         if let Ok(result) = search(Path::new(root), query, &excluded) {
             for hit in result.hits {
                 let key = paths::key(&hit.path);
                 if !open_paths.contains(&key) && seen.insert((key, hit.line)) {
-                    hits.push(hit);
-                    if hits.len() == SEARCH_LIMIT {
-                        break;
+                    if hits.len() < SEARCH_LIMIT {
+                        hits.push(hit);
+                    } else {
+                        remaining_disk.push(hit);
                     }
                 }
             }
         }
     }
-    DesktopResults { hits, open_count }
+    DesktopResults {
+        hits,
+        open_count,
+        remaining_disk,
+    }
 }
 
 fn search_key(path: &Path) -> String {
@@ -427,6 +433,32 @@ mod tests {
         let all = search_documents(&[], " match ", &docs);
         assert_eq!((all.open_count, all.hits.len()), (100, 100));
         assert_eq!(all.hits[99].path, "draft");
+    }
+
+    #[test]
+    fn full_drafts_do_not_discard_or_shadow_the_first_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("open.md"), "match old").unwrap();
+        fs::write(root.join("other.md"), "match disk\n".repeat(110)).unwrap();
+        let doc = |name: &str, content| OpenDocument {
+            path: Some(root.join(name).display().to_string()),
+            name: name.into(),
+            id: name.into(),
+            content,
+        };
+        let docs = [
+            doc("first.md", "match\n".repeat(101)),
+            doc("open.md", "changed".into()),
+        ];
+        let roots = vec![root.display().to_string(); 2];
+        let result = search_documents(&roots, "match", &docs);
+        assert_eq!((result.open_count, result.hits.len()), (100, 100));
+        assert_eq!(result.remaining_disk.len(), 100);
+        for (i, hit) in result.remaining_disk.iter().enumerate() {
+            assert_eq!(hit.name, "other.md");
+            assert_eq!(hit.line, i + 1);
+        }
     }
 
     #[test]

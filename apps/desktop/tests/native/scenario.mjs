@@ -44,6 +44,29 @@ async function checkFormInputs() {
   check(!changes.length, JSON.stringify(changes));
 }
 
+async function checkSearch(root) {
+  const dir = await invoke('create_directory', { parentDir: root, name: 'search' });
+  const path = dir + '/a.md';
+  await writeTextFile(path, 'match old');
+  await writeTextFile(dir + '/b.md', 'match disk\n'.repeat(110));
+  store.setState({ workspaces: [{ path: dir, name: 'search', tree: [] }] });
+  await state().openFileByPath(path);
+  edit('match \ud83d');
+  await state().runWorkspaceSearch('match');
+  const hits = state().searchHits;
+  check(hits.length === 100 && hits[0].snippet === current().content &&
+    hits[99].name === 'b.md' && hits[99].line === 99, 'isolated UTF-16 unit hid other results');
+  edit('match stale\n'.repeat(100));
+  const pending = state().runWorkspaceSearch('match');
+  edit('no longer relevant');
+  await pending;
+  check(state().searchHits.length === 100 &&
+    state().searchHits.every((hit, i) => hit.name === 'b.md' && hit.line === i + 1), 'stale results hid disk hits');
+  state().closeTab(current().id);
+  store.setState({ workspaces: [] });
+  await invoke('delete_entry', { path: dir, isDir: true });
+}
+
 async function checkMixedSaves(root) {
   const path = root + '/mixed.md';
   const failures = [];
@@ -122,6 +145,7 @@ async function compareIo(files) {
 }
 
 export async function run({ root, original, single, large, renamed, comparisons }) {
+  await checkSearch(root);
   await checkMixedSaves(root);
   await checkFormInputs();
   await checkFileOperations(root);

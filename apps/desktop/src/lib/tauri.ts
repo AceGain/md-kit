@@ -245,13 +245,15 @@ export async function moveEntryTo(
 
 export async function searchDocuments(roots: string[], query: string, tabs: DocumentTab[]) {
   const documents = tabs.map(({ id, filePath, title, content }) => ({ id, path: filePath, name: title, content }));
-  const { hits, openCount } = await invoke<{ hits: SearchHit[]; openCount: number }>(
+  const { hits, openCount, remainingDisk = [] } = await invoke<{
+    hits: SearchHit[]; openCount: number; remainingDisk?: SearchHit[];
+  }>(
     'search_documents', { roots, query, documents },
   );
   // Open-buffer excerpts have always been capped in UTF-16 units. Disk
   // excerpts use Unicode scalar values, as in the standalone CLI.
   for (let i = 0; i < openCount; i++) hits[i].snippet = hits[i].snippet.slice(0, 120);
-  return hits;
+  return { hits, openCount, remainingDisk };
 }
 
 export async function searchWorkspaceFiles(

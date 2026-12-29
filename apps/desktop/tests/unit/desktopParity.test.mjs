@@ -116,3 +116,55 @@ test('native search ignores stale responses and bounds open-text IPC', async t =
   assert.equal((await workspaceSearch('match', [], large, () => large))[0].line, 2);
   assert.deepEqual(calls, Array(3).fill('search_documents'));
 });
+
+test('a changing draft reuses the first disk scan even when old hits filled the limit', async t => {
+  globalThis.document = {};
+  t.after(() => { delete globalThis.document; });
+  const root = { path: 'C:/docs' };
+  const doc = { id: 'tab', title: 'a.md', filePath: root.path + '/a.md', content: 'match\n'.repeat(100) };
+  const initial = [doc];
+  const disk = Array.from({ length: 100 }, (_, i) => ({
+    path: root.path + '/b.md', name: 'b.md', line: i + 1, snippet: 'match on disk',
+  }));
+  const calls = [];
+  mockIPC(command => {
+    calls.push(command);
+    if (command === 'search_documents') return {
+      hits: disk.map(hit => ({ ...hit, path: doc.filePath, name: doc.title, snippet: 'stale match' })),
+      openCount: 100, remainingDisk: disk,
+    };
+    return [];
+  });
+  const updated = [{ ...doc, content: 'latest match' }];
+  const hits = await workspaceSearch('match', [root], initial, () => updated);
+  assert.deepEqual(calls, ['search_documents']);
+  assert.deepEqual(hits, [
+    { path: doc.filePath, name: doc.title, line: 1, snippet: 'latest match' }, ...disk.slice(0, 99),
+  ]);
+});
+
+test('unpaired UTF-16 stays local without losing disk matches or rerouting valid emoji', async t => {
+  globalThis.document = {};
+  t.after(() => { delete globalThis.document; });
+  const root = { path: 'C:/docs' };
+  const disk = { path: root.path + '/b.md', name: 'b.md', line: 1, snippet: 'match on disk' };
+  const calls = [];
+  mockIPC((command, args) => {
+    calls.push(command);
+    if (command === 'search_workspace') {
+      assert.deepEqual(args.exclude, ['C:/docs/a.md']);
+      return [disk];
+    }
+    return { hits: [disk], openCount: 0 };
+  });
+  for (const unit of ['\ud83d', '\udc00']) {
+    const doc = { id: 'tab', title: 'a.md', filePath: 'C:/docs/a.md', content: 'match' + unit };
+    const tabs = [doc];
+    assert.deepEqual(await workspaceSearch('match', [root], tabs, () => tabs), [
+      { path: doc.filePath, name: doc.title, line: 1, snippet: doc.content }, disk,
+    ]);
+  }
+  const valid = [{ id: 'tab', title: 'a.md', filePath: 'C:/docs/a.md', content: '😀' }];
+  await workspaceSearch('match', [root], valid, () => valid);
+  assert.deepEqual(calls, ['search_workspace', 'search_workspace', 'search_documents']);
+});
