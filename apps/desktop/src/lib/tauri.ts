@@ -164,10 +164,11 @@ export function writeDocument(path: string, content: string, tab: DocumentTab, s
   if (!isTauriRuntime()) throw new Error(t($ => $.errors.write));
   const source = tab.nativeFormat ?? (tab.savedDisk === undefined ? { bom: false, eol: tab.eol } : undefined);
   const expected = sameFile ? tab.savedDisk ?? tab.savedContent : undefined;
+  const encoded = !!tab.mixedEol && text !== tab.savedContent;
   const args = { path, content, expected };
   return invoke<{ format: DiskFormat; savedDisk?: string } | null>('write_text_file', source ? {
     ...args, encoding: {
-      source, encoded: !!tab.mixedEol && text !== tab.savedContent,
+      source, encoded, editorLength: encoded ? text.length : undefined,
       verbatim: text.includes('\r') || text.startsWith('\uFEFF'),
     },
   } : args);

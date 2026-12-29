@@ -44,6 +44,35 @@ async function checkFormInputs() {
   check(!changes.length, JSON.stringify(changes));
 }
 
+async function checkMixedSaves(root) {
+  const path = root + '/mixed.md';
+  const failures = [];
+  for (const bom of ['', '\uFEFF']) {
+    for (const external of [false, true]) {
+      await writeTextFile(path, bom + 'a\rb\nc');
+      await state().openFileByPath(path);
+      edit('a\n\nc');
+      await state().saveActiveFile();
+      // The adjacent CR and LF now form one separator on disk.
+      check(await readTextFile(path) === bom + 'a\r\nc', 'baseline mixed save bytes');
+      const draft = external ? 'replacement' : 'a\n\ncZ';
+      edit(draft);
+      // Simulate an external replacement before any watcher notification.
+      if (external) await writeTextFile(path, bom + 'a\r\n\r\nc');
+      const status = await state().saveActiveFile().then(() => 'ok', error => error.code);
+      const disk = await readTextFile(path);
+      const dirty = dirtyTabs().some(t => t.id === current().id);
+      if (status !== (external ? 'CONFLICT' : 'ok') || dirty !== external ||
+          current().content !== draft || disk !== bom + 'a\r\n\r\nc' + (external ? '' : 'Z')) {
+        failures.push({ bom: !!bom, external, status, dirty, disk });
+      }
+      state().closeTab(current().id);
+    }
+  }
+  await invoke('delete_entry', { path, isDir: false });
+  check(!failures.length, 'second mixed save: ' + JSON.stringify(failures));
+}
+
 async function checkFileOperations(root) {
   const dir = await invoke('create_directory', { parentDir: root, name: 'files' });
   const path = await invoke('create_markdown_file', { parentDir: dir, name: 'note' });
@@ -93,6 +122,7 @@ async function compareIo(files) {
 }
 
 export async function run({ root, original, single, large, renamed, comparisons }) {
+  await checkMixedSaves(root);
   await checkFormInputs();
   await checkFileOperations(root);
   store.setState({ workspaces: [{ path: root, name: 'notes', tree: [] }] });

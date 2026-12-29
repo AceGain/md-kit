@@ -56,10 +56,12 @@ pub(super) struct WriteResult {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Encoding {
     source: DiskFormat,
     encoded: bool,
     verbatim: bool,
+    editor_length: Option<usize>,
 }
 
 pub(super) fn prepare_write(
@@ -70,7 +72,8 @@ pub(super) fn prepare_write(
     let Some(Encoding {
         source,
         encoded,
-        verbatim,
+        mut verbatim,
+        editor_length,
     }) = encoding
     else {
         return Ok((content, expected, None));
@@ -78,18 +81,19 @@ pub(super) fn prepare_write(
     let expected = expected.map(|text| restore(&source, &text)).transpose()?;
     // Mixed edits were aligned off the main thread before the final UI revision check.
     let (raw, format) = if encoded {
-        let revision = Revision::new(
-            DiskFormat::detect(&content, source.eol),
-            &format::normalize(&content),
-        );
+        let normalized = format::normalize(&content);
+        // Removing text between a CR and an LF can turn two breaks into one.
+        // Only separators change during encoding, so each such merge shortens
+        // the normalized text by one UTF-16 unit. Older callers omit the length.
+        verbatim |= editor_length != Some(normalized.encode_utf16().count());
+        let revision = Revision::new(DiskFormat::detect(&content, source.eol), &normalized);
         (content, revision)
     } else {
         let raw = restore(&source, &content)?;
         let revision = Revision::new(DiskFormat::detect(&raw, source.eol), &content);
         (raw, revision)
     };
-    // A literal CR or leading BOM typed into the editor isn't normalized text.
-    // Retain its exact bytes for the next comparison in that exceptional case.
+    // Keep the actual bytes whenever the editor snapshot cannot restore them.
     let saved_disk = verbatim.then(|| raw.clone());
     Ok((raw, expected, Some(WriteResult { format, saved_disk })))
 }
@@ -181,6 +185,38 @@ pub(super) async fn encode_mixed_text(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn retain_exact_baseline_when_adjacent_mixed_breaks_coalesce() {
+        for bom in ["", "\u{feff}"] {
+            let original = format!("{bom}😀\rb\nc");
+            let source = DiskFormat::detect(&original, format::Eol::Lf);
+            for (edit, collapsed) in [("😀\n\nc", true), ("😀\nx\nc", false)] {
+                let raw = format::encode(&original, edit);
+                let encoding = Encoding {
+                    source: source.clone(),
+                    encoded: true,
+                    verbatim: false,
+                    editor_length: Some(edit.encode_utf16().count()),
+                };
+                let (written, expected, result) = prepare_write(
+                    raw.clone(),
+                    Some(format::normalize(&original)),
+                    Some(encoding),
+                )
+                .unwrap();
+                assert_eq!(expected.as_ref(), Some(&original));
+                assert_eq!(written, raw);
+                let result = result.unwrap();
+                assert_eq!(result.saved_disk.is_some(), collapsed);
+                let baseline = result
+                    .saved_disk
+                    .or_else(|| result.format.format.restore(edit));
+                assert_eq!(baseline, Some(written));
+            }
+        }
+    }
+
     #[test]
     fn wire_header_update_keeps_comments_and_trailing_newline() {
         let edit = serde_json::from_value(json!({
