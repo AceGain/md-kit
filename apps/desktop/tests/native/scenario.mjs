@@ -11,7 +11,38 @@ const state = store.getState;
 const current = () => state().tabs.find(tab => tab.id === state().activeTabId);
 const edit = text => state().updateTabContent(current().id, text, current().revision);
 
+async function checkFileOperations(root) {
+  const dir = await invoke('create_directory', { parentDir: root, name: 'files' });
+  const path = await invoke('create_markdown_file', { parentDir: dir, name: 'note' });
+  const expected = await readTextFile(path);
+  const contents = ['one', 'two'];
+  const attempts = await Promise.allSettled(contents.map(content =>
+    invoke('write_text_file', { path, content, expected })));
+  const winner = attempts.findIndex(result => result.status === 'fulfilled');
+  check(winner >= 0 && attempts[1 - winner].reason?.code === 'CONFLICT', 'only one writer can publish');
+  check(await readTextFile(path) === contents[winner], 'conflicting writer left original intact');
+  const copies = await Promise.all([0, 1].map(() => invoke('duplicate_entry', { path })));
+  check(copies[0] !== copies[1], 'simultaneous duplicates have distinct paths');
+  const copy = await invoke('copy_entry_to', { srcPath: copies[0], destDir: root });
+  const moved = await invoke('move_entry_to', { srcPath: copies[1], destDir: root });
+  await state().openFileByPath(path);
+  edit('saved snapshot');
+  const saving = state().saveActiveFile();
+  const renaming = state().renameEntryInWorkspace(dir, null, 'renamed');
+  edit('later edit');
+  const [, next] = await Promise.all([saving, renaming]);
+  check(current().filePath.startsWith(next) && current().savedContent === 'saved snapshot', 'saved path after rename');
+  check(current().content === 'later edit' && await readTextFile(current().filePath) === 'saved snapshot', 'edit during save');
+  state().closeTab(current().id);
+  await invoke('delete_entry', { path: next, isDir: true });
+  for (const file of [copy, moved]) {
+    check(await readTextFile(file) === contents[winner], 'moved and copied files retain bytes');
+    await invoke('delete_entry', { path: file, isDir: false });
+  }
+}
+
 export async function run({ root, original, single, large, renamed }) {
+  await checkFileOperations(root);
   store.setState({ workspaces: [{ path: root, name: 'notes', tree: [] }] });
   await state().openFileByPath(original);
   check(current().content === 'a\nb\nc\n' && current().mixedEol, 'mixed EOL read');

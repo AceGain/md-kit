@@ -12,6 +12,7 @@ use mdkit_core::document_save;
 mod document_edits;
 mod document_watcher;
 mod file_error;
+mod file_operations;
 mod language;
 mod open_files;
 #[cfg(windows)]
@@ -58,7 +59,6 @@ async fn document_stamps(paths: Vec<PathBuf>) -> Result<Vec<String>, FileError> 
     .map_err(|e| FileError::io("IO", e))
 }
 
-#[tauri::command]
 fn write_text_file(
     path: String,
     content: String,
@@ -103,7 +103,6 @@ fn validate_entry_name(raw: &str) -> Result<String, FileError> {
     Ok(trimmed.to_string())
 }
 
-#[tauri::command]
 fn create_markdown_file(parent_dir: String, name: String) -> Result<String, FileError> {
     let parent = Path::new(&parent_dir);
     if !parent.is_dir() {
@@ -132,7 +131,6 @@ fn create_markdown_file(parent_dir: String, name: String) -> Result<String, File
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn create_directory(parent_dir: String, name: String) -> Result<String, FileError> {
     let parent = Path::new(&parent_dir);
     if !parent.is_dir() {
@@ -216,7 +214,6 @@ fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
     c_str.starts_with(&prefix)
 }
 
-#[tauri::command]
 fn delete_entry(path: String, is_dir: bool) -> Result<(), FileError> {
     let target = Path::new(&path);
     if !target.exists() {
@@ -234,7 +231,6 @@ fn delete_entry(path: String, is_dir: bool) -> Result<(), FileError> {
     }
 }
 
-#[tauri::command]
 fn rename_entry(path: String, new_name: String) -> Result<String, FileError> {
     let src = Path::new(&path);
     if !src.exists() {
@@ -256,7 +252,6 @@ fn rename_entry(path: String, new_name: String) -> Result<String, FileError> {
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn duplicate_entry(path: String) -> Result<String, FileError> {
     let src = Path::new(&path);
     if !src.exists() {
@@ -277,7 +272,6 @@ fn duplicate_entry(path: String) -> Result<String, FileError> {
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError> {
     let src = Path::new(&src_path);
     let dest = Path::new(&dest_dir);
@@ -304,7 +298,6 @@ fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn move_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError> {
     let src = Path::new(&src_path);
     let dest = Path::new(&dest_dir);
@@ -381,7 +374,6 @@ fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, F
     Ok(trimmed.to_string())
 }
 
-#[tauri::command]
 fn save_image_asset(
     app: tauri::AppHandle,
     doc_path: Option<String>,
@@ -605,7 +597,9 @@ pub fn run() {
                 .build(),
         );
     }
-    let builder = builder.manage(files);
+    let builder = builder
+        .manage(files)
+        .manage(file_operations::FileOperations::default());
     #[cfg(windows)]
     let builder = builder
         .manage(startup::Startup::default())
@@ -683,20 +677,20 @@ pub fn run() {
             read_text_file,
             document_stamps,
             document_watcher::set_document_watches,
-            write_text_file,
+            file_operations::write_text_file,
             document_edits::check_document,
             document_edits::encode_mixed_text,
             document_edits::edit_document_header,
-            create_markdown_file,
-            create_directory,
-            delete_entry,
-            rename_entry,
-            duplicate_entry,
-            copy_entry_to,
-            move_entry_to,
+            file_operations::create_markdown_file,
+            file_operations::create_directory,
+            file_operations::delete_entry,
+            file_operations::rename_entry,
+            file_operations::duplicate_entry,
+            file_operations::copy_entry_to,
+            file_operations::move_entry_to,
             attachment_url,
             resolve_asset_path,
-            save_image_asset,
+            file_operations::save_image_asset,
             workspace::search_documents,
             search_workspace,
         ])
