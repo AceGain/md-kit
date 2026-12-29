@@ -1,3 +1,4 @@
+export { default as about } from './about.json' with { type: 'json' };
 export { default as codemirror } from './codemirror.json' with { type: 'json' };
 export { default as commands } from './commands.json' with { type: 'json' };
 export { default as common } from './common.json' with { type: 'json' };

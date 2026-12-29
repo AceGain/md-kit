@@ -9,7 +9,8 @@ import { languagePreference } from '../i18n/languages.ts';
 import { applyLanguage, t } from '../i18n/index.ts';
 import { normalizeFsPath, isSameOrInsidePath } from '../lib/workspaceFiles.ts';
 import { create } from 'zustand';
-import { diskFormat, diskSnapshot, diskText } from '../lib/lineEndings.ts';
+import { workspaceSearch } from '../lib/workspaceSearch.ts';
+import { diskFormat, diskSnapshot, diskText, nativeFormat, type DocumentRead } from '../lib/lineEndings.ts';
 import { welcomeMarkdown } from '../lib/sampleDoc.ts';
 import { DEFAULT_SHORTCUTS, loadShortcuts } from '../lib/shortcuts.ts';
 import {
@@ -24,11 +25,10 @@ import {
   openFolderDialog,
   openMarkdownFileDialog,
   readDirTree,
-  readTextFile,
+  readDocument,
   renameEntry,
   saveMarkdownFileDialog,
-  searchWorkspaceFiles,
-  writeTextFile,
+  writeDocument,
 } from '../lib/tauri.ts';
 import type {
   AppSettings,
@@ -297,7 +297,7 @@ let tabCounter = 1;
 
 export { diskSnapshot };
 
-export function diskTab(filePath: string, raw: string): DocumentTab {
+export function diskTab(filePath: string, raw: DocumentRead): DocumentTab {
   return {
     id: `tab-${Date.now()}-${++tabCounter}`,
     title: getFileNameFromPath(filePath),
@@ -696,7 +696,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
 
     preloadEditors(get().viewMode);
-    const raw = await readTextFile(filePath);
+    const raw = await readDocument(filePath);
     if (Date.now() >= expiresAt) return;
     const openedDuringRead = findOpen();
     if (openedDuringRead) {
@@ -754,12 +754,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const target = normalizeFsPath(path);
       if (writingPaths.has(target)) throw new Error(t($ => $.errors.saving));
       writingPaths.add(target);
+      let result;
       try {
-        await writeTextFile(path, text, sameFile ? current.savedDisk : undefined);
+        result = await writeDocument(path, text, current, !!sameFile, snapshot.content);
       } finally {
         writingPaths.delete(target);
       }
-      const format = diskFormat(text, current.eol);
+      const format = result?.format && result.savedDisk === undefined
+        ? nativeFormat(result.format) : diskFormat(result?.savedDisk ?? text, current.eol);
       const name = getFileNameFromPath(path);
       set((state) => ({
         tabs: state.tabs.map((tab) =>
@@ -989,45 +991,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
     set({ isSearching: true });
     try {
-      const needle = query.trim().toLowerCase();
       flushEditors(get().activeTabId);
-      const inScope = ({ filePath }: DocumentTab) => !workspaces.length ||
-        (filePath !== null && workspaces.some(ws => isSameOrInsidePath(filePath, ws.path)));
-      const excluded = get().tabs.filter(inScope).flatMap(tab => tab.filePath ? [tab.filePath] : []);
-      // Exclude open documents before the backend applies its result limit.
-      const results = await Promise.all(workspaces.map(ws =>
-        searchWorkspaceFiles(ws.path, query, excluded).catch(() => [] as SearchHit[])));
-      if (generation !== searchGeneration) return;
-      // The editor can change while the native directory scan is pending.
-      flushEditors(get().activeTabId);
-      const open = get().tabs.filter(inScope);
-      const hits: SearchHit[] = [];
-      const seen = new Set<string>();
-      const add = (hit: SearchHit) => {
-        const key = normalizeFsPath(hit.path) + ':' + hit.line;
-        if (seen.has(key)) return;
-        seen.add(key);
-        hits.push(hit);
-      };
-      for (const tab of open) {
-        const path = tab.filePath ?? tab.id;
-        let line = 0;
-        for (const text of tab.content.split('\n')) {
-          line++;
-          if (text.toLowerCase().includes(needle)) {
-            add({ path, name: tab.title, line, snippet: text.trim().slice(0, 120) });
-            if (hits.length === 100) break;
-          }
-        }
-        if (hits.length === 100) break;
-      }
-      const paths = new Set(open.map(tab => normalizeFsPath(tab.filePath ?? tab.id)));
-      for (const group of results) {
-        for (const hit of group) {
-          if (hits.length === 100) break;
-          if (!paths.has(normalizeFsPath(hit.path))) add(hit);
-        }
-      }
+      const hits = await workspaceSearch(query, workspaces, get().tabs, () => {
+        if (generation !== searchGeneration) return;
+        flushEditors(get().activeTabId);
+        return get().tabs;
+      });
+      if (!hits || generation !== searchGeneration) return;
       set({ searchHits: hits, isSearching: false });
     } catch {
       if (generation !== searchGeneration) return;

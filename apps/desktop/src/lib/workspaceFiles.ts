@@ -1,6 +1,16 @@
 import type { FileNode, WorkspaceFolder } from '../types/editor.ts';
 
+// Use the key returned with the file read for the tab, recent list and watcher.
+// Old sessions and browser-only views also need synchronous path comparisons.
+const diskKeys = new Map<string, string>();
+export function rememberPathKey(path: string, key: string) {
+  if (diskKeys.size >= 256) diskKeys.delete(diskKeys.keys().next().value!);
+  diskKeys.set(path, key);
+}
+
 export function normalizeFsPath(p: string): string {
+  const key = diskKeys.get(p);
+  if (key !== undefined) return key;
   const windows = /^(?:[a-z]:|\\\\|\/\/)/i.test(p);
   const normalized = p.replace(/[\\/]+$/, '').replace(/\\/g, '/');
   return windows ? normalized.toLowerCase() : normalized;

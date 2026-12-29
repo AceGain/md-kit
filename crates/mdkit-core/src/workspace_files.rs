@@ -1,5 +1,6 @@
 //! File operations shared with the headless CLI. Keep this module independent of Tauri.
-use serde::Serialize;
+use crate::{format::editor_trim, paths};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::{fs, io};
@@ -139,6 +140,106 @@ pub struct SearchResults {
     pub truncated: bool,
 }
 
+const SEARCH_LIMIT: usize = 100;
+
+#[derive(Deserialize)]
+pub struct OpenDocument {
+    pub id: String,
+    pub path: Option<String>,
+    pub name: String,
+    pub content: String,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopResults {
+    pub hits: Vec<SearchHit>,
+    pub open_count: usize,
+    /// Disk matches displaced by the current drafts. Each root is still
+    /// limited independently, as in the original per-workspace search.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remaining_disk: Vec<SearchHit>,
+}
+
+fn matches_line(text: &str, needle: &str) -> bool {
+    text.to_lowercase().contains(needle)
+}
+
+fn snippet(text: &str) -> String {
+    text.chars().take(120).collect()
+}
+
+/// Preserve tab order, then workspace order. Exclude open paths before each
+/// directory traversal consumes its limit (even tabs with no matching lines).
+pub fn search_documents(
+    roots: &[String],
+    query: &str,
+    documents: &[OpenDocument],
+) -> DesktopResults {
+    let mut hits = vec![];
+    let mut seen = HashSet::new();
+    let mut excluded = vec![];
+    let needle = editor_trim(query).to_lowercase();
+    if needle.is_empty() {
+        return DesktopResults::default();
+    }
+    for doc in documents {
+        if !roots.is_empty()
+            && !doc
+                .path
+                .as_deref()
+                .is_some_and(|p| roots.iter().any(|root| paths::contains(root, p)))
+        {
+            continue;
+        }
+        let path = doc.path.as_ref().unwrap_or(&doc.id);
+        if doc.path.is_some() {
+            excluded.push(path.clone());
+        }
+        // Even when the first tab fills the list, later open files must
+        // stay excluded if the user edits that tab during the scan.
+        if hits.len() == SEARCH_LIMIT {
+            continue;
+        }
+        let key = paths::key(path);
+        for (i, line) in doc.content.split('\n').enumerate() {
+            if matches_line(line, &needle) && seen.insert((key.clone(), i + 1)) {
+                hits.push(SearchHit {
+                    path: path.clone(),
+                    name: doc.name.clone(),
+                    line: i + 1,
+                    snippet: snippet(editor_trim(line)),
+                });
+                if hits.len() == SEARCH_LIMIT {
+                    break;
+                }
+            }
+        }
+    }
+    let open_count = hits.len();
+    let open_paths: HashSet<_> = excluded.iter().map(|p| paths::key(p)).collect();
+    let mut remaining_disk = Vec::new();
+    for root in roots {
+        if let Ok(result) = search(Path::new(root), query, &excluded) {
+            for hit in result.hits {
+                let key = paths::key(&hit.path);
+                if !open_paths.contains(&key) && seen.insert((key, hit.line)) {
+                    if hits.len() < SEARCH_LIMIT {
+                        hits.push(hit);
+                    } else {
+                        remaining_disk.push(hit);
+                    }
+                }
+            }
+        }
+    }
+    DesktopResults {
+        hits,
+        open_count,
+        remaining_disk,
+    }
+}
+
 fn search_key(path: &Path) -> String {
     let path = path.to_string_lossy();
     if cfg!(windows) {
@@ -165,13 +266,12 @@ fn search_dir(
     depth: usize,
     excluded: &HashSet<String>,
 ) -> io::Result<()> {
-    const LIMIT: usize = 100;
     if depth > MAX_DEPTH {
         result.truncated = true;
         return Ok(());
     }
     for entry in fs::read_dir(dir)? {
-        if result.hits.len() >= LIMIT {
+        if result.hits.len() >= SEARCH_LIMIT {
             result.truncated = true;
             break;
         }
@@ -212,15 +312,15 @@ fn search_dir(
                 text
             };
             for (idx, line) in text.lines().enumerate() {
-                if line.to_lowercase().contains(query_lower) {
-                    let snippet: String = line.trim().chars().take(120).collect();
+                if matches_line(line, query_lower) {
+                    let snippet = snippet(line.trim());
                     result.hits.push(SearchHit {
                         path: path.to_string_lossy().to_string(),
                         name: name.clone(),
                         line: idx + 1,
                         snippet,
                     });
-                    if result.hits.len() >= LIMIT {
+                    if result.hits.len() >= SEARCH_LIMIT {
                         result.truncated = true;
                         return Ok(());
                     }
@@ -302,6 +402,64 @@ pub fn store_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_merges_overlapping_roots_without_shadowing_a_draft() {
+        let temp = tempfile::tempdir().unwrap();
+        let sub = temp.path().join("nested");
+        fs::create_dir(&sub).unwrap();
+        let opened = sub.join("a.md");
+        fs::write(&opened, "match\n".repeat(150)).unwrap();
+        fs::write(sub.join("b.md"), "match\n".repeat(60)).unwrap();
+        let roots = [temp.path().display().to_string(), sub.display().to_string()];
+        let docs = [
+            OpenDocument {
+                path: Some(opened.display().to_string()),
+                id: "a".into(),
+                name: "a.md".into(),
+                content: "first\n  MaTch edited ".into(),
+            },
+            OpenDocument {
+                path: None,
+                id: "draft".into(),
+                name: "Untitled".into(),
+                content: "match\n".repeat(110),
+            },
+        ];
+        let result = search_documents(&roots, " match ", &docs);
+        assert_eq!((result.open_count, result.hits.len()), (1, 61));
+        assert_eq!(result.hits[0].line, 2);
+        assert_eq!(result.hits[0].snippet, "MaTch edited");
+        let all = search_documents(&[], " match ", &docs);
+        assert_eq!((all.open_count, all.hits.len()), (100, 100));
+        assert_eq!(all.hits[99].path, "draft");
+    }
+
+    #[test]
+    fn full_drafts_do_not_discard_or_shadow_the_first_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("open.md"), "match old").unwrap();
+        fs::write(root.join("other.md"), "match disk\n".repeat(110)).unwrap();
+        let doc = |name: &str, content| OpenDocument {
+            path: Some(root.join(name).display().to_string()),
+            name: name.into(),
+            id: name.into(),
+            content,
+        };
+        let docs = [
+            doc("first.md", "match\n".repeat(101)),
+            doc("open.md", "changed".into()),
+        ];
+        let roots = vec![root.display().to_string(); 2];
+        let result = search_documents(&roots, "match", &docs);
+        assert_eq!((result.open_count, result.hits.len()), (100, 100));
+        assert_eq!(result.remaining_disk.len(), 100);
+        for (i, hit) in result.remaining_disk.iter().enumerate() {
+            assert_eq!(hit.name, "other.md");
+            assert_eq!(hit.line, i + 1);
+        }
+    }
 
     #[test]
     fn depth_limit_is_reported_to_the_workspace() {

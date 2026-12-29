@@ -247,19 +247,19 @@ export function DocumentProperties({ parsed, tabId, request, setRequest }: Panel
       const before = tab.content.slice(0, tab.content.length - current.body.length);
       let after = before;
       if (field) {
-        const key = field.name.trim();
-        if (!remove && key !== field.original && Object.prototype.hasOwnProperty.call(current.data, key)) throw new Error(t($ => $.properties.duplicate));
-        const keepNumber = field.kind === 'number' && field.original !== undefined &&
-          current.numberLiterals?.get(field.original) === field.input;
-        const name = remove ? field.original! : key;
-        const value = remove ? undefined : keepNumber ? current.data[field.original!] : propertyValue(field.kind, field.input);
-        const replaceNumber = field.kind === 'number' && !keepNumber;
+        const name = remove ? field.original! : field.name.trim();
         if (isTauri()) {
           after = await invoke<string>('edit_document_header', {
-            edit: { kind: 'field', header: before, key: name, value, original: field.original ?? name, replaceNumber },
+            edit: { kind: 'form', header: before, key: name, original: field.original,
+              fieldType: field.kind, input: remove ? undefined : field.input },
             lang: locale(),
           });
         } else {
+          if (!remove && name !== field.original && Object.prototype.hasOwnProperty.call(current.data, name)) throw new Error(t($ => $.properties.duplicate));
+          const keepNumber = field.kind === 'number' && field.original !== undefined &&
+            current.numberLiterals?.get(field.original) === field.input;
+          const value = remove ? undefined : keepNumber ? current.data[field.original!] : propertyValue(field.kind, field.input);
+          const replaceNumber = field.kind === 'number' && !keepNumber;
           const next = editProperty(current, name, value, field.original, replaceNumber);
           after = next.slice(0, next.length - current.body.length);
         }

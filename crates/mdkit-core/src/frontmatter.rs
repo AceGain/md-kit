@@ -228,6 +228,21 @@ fn decimal_key(input: &str) -> Option<(bool, String, i64)> {
         .checked_add((significant.len() - normalized.len()) as i64)?;
     Some((input.starts_with('-'), normalized.into(), power))
 }
+
+// Each caller trims once, according to its own input rules.
+fn decimal_value(text: &str, lang: &str) -> Result<Value, Error> {
+    let err = |key| Error::invalid(yaml_message(lang, key));
+    let value = text
+        .parse::<f64>()
+        .ok()
+        .and_then(number)
+        .ok_or_else(|| err("number"))?;
+    if decimal_key(text) != decimal_key(&value.to_string()) {
+        return Err(err("lossless"));
+    }
+    Ok(value)
+}
+
 pub fn property_value(kind: &str, input: &str, lang: &str) -> Result<Value, Error> {
     let err = |key| Error::invalid(yaml_message(lang, key));
     match kind {
@@ -244,21 +259,93 @@ pub fn property_value(kind: &str, input: &str, lang: &str) -> Result<Value, Erro
             .map(Value::Bool)
             .map_err(|_| Error::invalid(message(lang, "boolean"))),
         "date" if !date(input) => Err(err("date")),
-        "number" => {
-            let text = input.trim();
-            let value = text
-                .parse::<f64>()
-                .ok()
-                .and_then(number)
-                .ok_or_else(|| err("number"))?;
-            if decimal_key(text) != decimal_key(&value.to_string()) {
-                return Err(err("lossless"));
-            }
-            Ok(value)
-        }
+        "number" => decimal_value(input.trim(), lang),
         "text" | "date" => Ok(input.into()),
         _ => Err(Error::invalid(message(lang, "property"))),
     }
+}
+
+/// Desktop lists are one item per line, while the CLI accepts a JSON array.
+/// A rename reuses the parsed number and skips new-input validation.
+pub fn edit_form(
+    header: &str,
+    key: &str,
+    original: Option<&str>,
+    kind: &str,
+    input: Option<&str>,
+    lang: &str,
+) -> Result<String, Error> {
+    let old = original.unwrap_or(key);
+    let Some(input) = input else {
+        return edit_property(header, old, None, old, false, lang);
+    };
+    let raw = split(header).raw.unwrap_or_default();
+    let (doc, current) = read(raw, lang)?;
+    if original != Some(key) && current.get(key).is_some() {
+        return Err(invalid(lang, "renamed"));
+    }
+    let keep_number = kind == "number"
+        && current.get(old).is_some_and(Value::is_number)
+        && doc
+            .root()
+            .and_then(|root| root.as_mapping())
+            .is_some_and(|map| {
+                map.iter().any(|(name, node)| {
+                    name.as_scalar().is_some_and(|s| s.value() == old) && node.text() == input
+                })
+            });
+    let mut value = match kind {
+        "list" if input.is_empty() => json!([]),
+        "list" => Value::Array(input.split('\n').map(Value::from).collect()),
+        "number" if keep_number => current[old].clone(),
+        "number" => {
+            let input = crate::format::editor_trim(input);
+            // Number() accepts non-decimal literals but the form's lossless
+            // decimal comparison rejects them with a source-edit hint.
+            if let Some(radix) =
+                input
+                    .as_bytes()
+                    .get(1)
+                    .and_then(|b| match b.to_ascii_lowercase() {
+                        b'x' => Some(16),
+                        b'b' => Some(2),
+                        b'o' => Some(8),
+                        _ => None,
+                    })
+                && input.starts_with('0')
+                && !input[2..].starts_with('+')
+                && u64::from_str_radix(&input[2..], radix)
+                    .is_ok_and(|n| n <= MAX_SAFE_INTEGER as u64)
+            {
+                return Err(invalid(lang, "lossless"));
+            }
+            // The editor recognizes literal zero before converting its exponent
+            // to an integer. Still reject malformed exponents and nonzero underflow.
+            if let Some((mantissa, _)) = input.split_once(['e', 'E'])
+                && decimal_key(mantissa) == decimal_key("0")
+                && input.parse::<f64>() == Ok(0.0)
+            {
+                json!(0)
+            } else {
+                decimal_value(input, lang)?
+            }
+        }
+        _ => property_value(kind, input, lang)?,
+    };
+    // The WebView used to send the shortest JSON spelling of each number,
+    // including renames. The IPC decoder can round it differently from the
+    // direct f64 parser, affecting both the YAML text and the lossless check.
+    if value.is_f64() {
+        value = serde_json::from_str(&value.to_string()).map_err(|_| invalid(lang, "number"))?;
+    }
+    edit_property(
+        header,
+        key,
+        Some(&value),
+        old,
+        kind == "number" && !keep_number,
+        lang,
+    )
 }
 
 fn string_literal(value: &str, style: &str, flow: bool) -> String {
@@ -480,6 +567,96 @@ mod tests {
     use super::*;
     fn edit(input: &str, key: &str, value: &Value) -> String {
         edit_property(input, key, Some(value), key, false, "en").unwrap()
+    }
+
+    #[test]
+    fn desktop_form_preserves_literals_and_line_based_list_semantics() {
+        let header = "---\nweight: 1.00000000000000000001 # precise\ntitle: a\n---";
+        let result = edit_form(
+            header,
+            "rate",
+            Some("weight"),
+            "number",
+            Some("1.00000000000000000001"),
+            "en",
+        )
+        .unwrap();
+        assert_eq!(result, header.replace("weight", "rate"));
+        assert!(edit_form(header, "title", None, "text", Some("new"), "en").is_err());
+        assert!(edit_form(header, "title", Some("weight"), "number", Some("1"), "en").is_err());
+        assert!(edit_form(header, "day", None, "date", Some("2025-02-29"), "en").is_err());
+        assert!(
+            edit_form(
+                header,
+                "n",
+                None,
+                "number",
+                Some("1.00000000000000000001"),
+                "en"
+            )
+            .is_err()
+        );
+        for (input, expected) in [("", json!([])), ("a,b\ntrue\n", json!(["a,b", "true", ""]))] {
+            let updated = edit_form(header, "tags", None, "list", Some(input), "en").unwrap();
+            assert_eq!(properties(&updated, "en").unwrap()["tags"], expected);
+        }
+        for lang in ["en", "zh-CN", "zh-TW"] {
+            for input in ["0x+1", "0b+1", "0o+1", "1\u{85}"] {
+                assert_eq!(
+                    edit_form("", "n", None, "number", Some(input), lang)
+                        .unwrap_err()
+                        .message,
+                    yaml_message(lang, "number")
+                );
+            }
+            assert_eq!(
+                edit_form("", "n", None, "number", Some("0x10"), lang)
+                    .unwrap_err()
+                    .message,
+                yaml_message(lang, "lossless")
+            );
+        }
+    }
+
+    #[test]
+    fn desktop_numbers_match_the_original_typed_payload() {
+        let header = "---\nn: 5 # keep\n---\n";
+        let update = |input| edit_form(header, "n", Some("n"), "number", Some(input), "en");
+        assert_eq!(
+            update("1.23e-123").unwrap(),
+            header.replace('5', "1.2300000000000001e-123")
+        );
+        let old = header.replace('5', "23456789012345.2345");
+        assert_eq!(
+            edit_form(
+                &old,
+                "x",
+                Some("n"),
+                "number",
+                Some("23456789012345.2345"),
+                "en"
+            )
+            .unwrap(),
+            "---\nx: 23456789012345.23 # keep\n---\n"
+        );
+        for input in [
+            "0e99999999999999999999999",
+            "-0.000e-99999999999999999999999",
+        ] {
+            assert_eq!(update(input).unwrap(), header.replace('5', "0"));
+        }
+        for input in ["1e-400", "1000000000000000.1"] {
+            assert_eq!(
+                update(input).unwrap_err().message,
+                yaml_message("en", "lossless")
+            );
+        }
+        // The CLI has no WebView JSON conversion.
+        assert_eq!(
+            property_value("number", "1.23e-123", "en").unwrap(),
+            json!(1.23e-123)
+        );
+        assert!(property_value("number", "0e99999999999999999999999", "en").is_err());
     }
 
     #[test]

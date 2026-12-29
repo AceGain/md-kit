@@ -40,6 +40,14 @@ export interface CursorInfo {
   selectedChars: number;
 }
 
+export interface DiskFormat {
+  textHash: string;
+  bom: boolean;
+  eol: '\n' | '\r\n' | '\r';
+  /** Packed separator sequence for mixed line endings only. */
+  separators?: string;
+}
+
 export interface DocumentTab {
   id: string;
   title: string;
@@ -50,7 +58,9 @@ export interface DocumentTab {
   savedContent: string;
   /** Editors work in LF. Restore the original separator on disk. */
   eol: '\n' | '\r\n' | '\r';
-  /** Original UTF-8 text including BOM and line endings, for safe replacement. */
+  /** Rust restores the exact disk bytes from savedContent and this format. */
+  nativeFormat?: DiskFormat;
+  /** Original text for the browser adapter and non-normalized editor input. */
   savedDisk?: string;
   diskChange?: 'modified' | 'missing' | 'unreadable';
   mixedEol?: boolean;

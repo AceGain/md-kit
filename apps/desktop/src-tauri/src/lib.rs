@@ -12,6 +12,7 @@ use mdkit_core::document_save;
 mod document_edits;
 mod document_watcher;
 mod file_error;
+mod file_operations;
 mod language;
 mod open_files;
 #[cfg(windows)]
@@ -24,9 +25,14 @@ pub use workspace_files::SearchHit;
 use workspace_files::{is_markdown_file, store_image};
 
 #[tauri::command]
-async fn read_text_file(path: String) -> Result<String, FileError> {
+async fn read_text_file(
+    path: String,
+    snapshot: Option<bool>,
+) -> Result<document_edits::ReadResult, FileError> {
     tauri::async_runtime::spawn_blocking(move || {
-        fs::read_to_string(&path).map_err(|e| FileError::io("READ", e).path(&path))
+        fs::read_to_string(&path)
+            .map(|raw| document_edits::read_result(&path, raw, snapshot.unwrap_or_default()))
+            .map_err(|e| FileError::io("READ", e).path(&path))
     })
     .await
     .map_err(|e| FileError::io("IO", e))?
@@ -53,13 +59,14 @@ async fn document_stamps(paths: Vec<PathBuf>) -> Result<Vec<String>, FileError> 
     .map_err(|e| FileError::io("IO", e))
 }
 
-#[tauri::command]
 fn write_text_file(
     path: String,
     content: String,
     expected: Option<String>,
+    encoding: Option<document_edits::Encoding>,
     watcher: tauri::State<'_, DocumentWatcher>,
-) -> Result<(), FileError> {
+) -> Result<Option<document_edits::WriteResult>, FileError> {
+    let (content, expected, result) = document_edits::prepare_write(content, expected, encoding)?;
     // The desktop editor can open a symlink explicitly. Keep this policy out
     // of the shared writer, where a CLI request must never follow a new link.
     let target = Path::new(&path);
@@ -76,7 +83,7 @@ fn write_text_file(
     )
     .map_err(|e| FileError::write(&path, e))?;
     watcher.saved(path.into(), id);
-    Ok(())
+    Ok(result)
 }
 
 fn validate_entry_name(raw: &str) -> Result<String, FileError> {
@@ -96,7 +103,6 @@ fn validate_entry_name(raw: &str) -> Result<String, FileError> {
     Ok(trimmed.to_string())
 }
 
-#[tauri::command]
 fn create_markdown_file(parent_dir: String, name: String) -> Result<String, FileError> {
     let parent = Path::new(&parent_dir);
     if !parent.is_dir() {
@@ -125,7 +131,6 @@ fn create_markdown_file(parent_dir: String, name: String) -> Result<String, File
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn create_directory(parent_dir: String, name: String) -> Result<String, FileError> {
     let parent = Path::new(&parent_dir);
     if !parent.is_dir() {
@@ -209,7 +214,6 @@ fn is_same_or_descendant(parent: &Path, candidate: &Path) -> bool {
     c_str.starts_with(&prefix)
 }
 
-#[tauri::command]
 fn delete_entry(path: String, is_dir: bool) -> Result<(), FileError> {
     let target = Path::new(&path);
     if !target.exists() {
@@ -227,7 +231,6 @@ fn delete_entry(path: String, is_dir: bool) -> Result<(), FileError> {
     }
 }
 
-#[tauri::command]
 fn rename_entry(path: String, new_name: String) -> Result<String, FileError> {
     let src = Path::new(&path);
     if !src.exists() {
@@ -249,7 +252,6 @@ fn rename_entry(path: String, new_name: String) -> Result<String, FileError> {
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn duplicate_entry(path: String) -> Result<String, FileError> {
     let src = Path::new(&path);
     if !src.exists() {
@@ -270,7 +272,6 @@ fn duplicate_entry(path: String) -> Result<String, FileError> {
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError> {
     let src = Path::new(&src_path);
     let dest = Path::new(&dest_dir);
@@ -297,7 +298,6 @@ fn copy_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError
     Ok(target.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn move_entry_to(src_path: String, dest_dir: String) -> Result<String, FileError> {
     let src = Path::new(&src_path);
     let dest = Path::new(&dest_dir);
@@ -352,7 +352,13 @@ fn normalize_path(path: &Path) -> PathBuf {
 }
 
 #[tauri::command]
+fn attachment_url(document: String, file: String) -> Option<String> {
+    mdkit_core::paths::attachment_url(&document, &file)
+}
+
+#[tauri::command]
 fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, FileError> {
+    let src = mdkit_core::paths::decode_asset(&src);
     let trimmed = src.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
@@ -368,14 +374,18 @@ fn resolve_asset_path(doc_path: Option<String>, src: String) -> Result<String, F
     Ok(trimmed.to_string())
 }
 
-#[tauri::command]
 fn save_image_asset(
     app: tauri::AppHandle,
     doc_path: Option<String>,
     assets_dir: String,
-    filename: String,
+    filename: Option<String>,
+    original_name: Option<String>,
     bytes: Vec<u8>,
 ) -> Result<String, FileError> {
+    let filename = match original_name {
+        Some(name) => mdkit_core::paths::image_name(&name, &uuid::Uuid::new_v4().to_string()),
+        None => filename.ok_or_else(|| FileError::new("IMAGE_PATH"))?,
+    };
     if let Some(doc) = doc_path {
         let parent = Path::new(&doc)
             .parent()
@@ -517,8 +527,7 @@ mod tests {
         assert_eq!(fs::read(path).unwrap(), [1, 2]);
         let draft = store_image(&base, "sub/images", "draft.png", &[3], true).unwrap();
         assert!(draft.ends_with("/md-kit%20test/sub/images/draft.png"));
-        // resolveImageUrl decodes the Markdown link before invoking Rust.
-        let path = resolve_asset_path(doc, draft.replace("%20", " ")).unwrap();
+        let path = resolve_asset_path(doc, draft).unwrap();
         assert_eq!(fs::read(path).unwrap(), [3]);
         for invalid in ["", ".", "../other", "a/../b", "/tmp", "C:\\outside"] {
             assert!(store_image(&base, invalid, "a.png", &[0], false).is_err());
@@ -588,7 +597,9 @@ pub fn run() {
                 .build(),
         );
     }
-    let builder = builder.manage(files);
+    let builder = builder
+        .manage(files)
+        .manage(file_operations::FileOperations::default());
     #[cfg(windows)]
     let builder = builder
         .manage(startup::Startup::default())
@@ -666,18 +677,21 @@ pub fn run() {
             read_text_file,
             document_stamps,
             document_watcher::set_document_watches,
-            write_text_file,
+            file_operations::write_text_file,
+            document_edits::check_document,
             document_edits::encode_mixed_text,
             document_edits::edit_document_header,
-            create_markdown_file,
-            create_directory,
-            delete_entry,
-            rename_entry,
-            duplicate_entry,
-            copy_entry_to,
-            move_entry_to,
+            file_operations::create_markdown_file,
+            file_operations::create_directory,
+            file_operations::delete_entry,
+            file_operations::rename_entry,
+            file_operations::duplicate_entry,
+            file_operations::copy_entry_to,
+            file_operations::move_entry_to,
+            attachment_url,
             resolve_asset_path,
-            save_image_asset,
+            file_operations::save_image_asset,
+            workspace::search_documents,
             search_workspace,
         ])
         .build(context)

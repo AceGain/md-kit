@@ -1,10 +1,20 @@
-import type { DocumentTab } from '../types/editor.ts';
+import type { DiskFormat, DocumentTab } from '../types/editor.ts';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 type Eol = DocumentTab['eol'];
-type DiskState = Pick<DocumentTab, 'savedDisk' | 'savedContent' | 'eol' | 'mixedEol'>;
+type DiskState = Pick<DocumentTab, 'nativeFormat' | 'savedDisk' | 'savedContent' | 'eol' | 'mixedEol'>;
 
-export function diskSnapshot(raw: string) {
+type Snapshot = { content: string; format: DiskFormat };
+export type DocumentRead = string | (Snapshot & { key: string });
+
+export function nativeFormat(format: DiskFormat) {
+  return { nativeFormat: format, eol: format.eol, mixedEol: !!format.separators, savedDisk: undefined };
+}
+
+export function diskSnapshot(raw: string | Snapshot) {
+  if (typeof raw !== 'string') {
+    return { content: raw.content, savedContent: raw.content, ...nativeFormat(raw.format) };
+  }
   const content = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   return { content, savedContent: content, ...diskFormat(raw) };
 }
@@ -13,7 +23,7 @@ export function diskFormat(savedDisk: string, fallback: Eol = '\n') {
   const eol = (savedDisk.match(/\r\n?|\n/)?.[0] as Eol | undefined) ?? fallback;
   const mixedEol = eol === '\n' ? savedDisk.includes('\r')
     : eol === '\r' ? savedDisk.includes('\n') : /\r(?!\n)|(?<!\r)\n/.test(savedDisk);
-  return { savedDisk, eol, mixedEol };
+  return { savedDisk, eol, mixedEol, nativeFormat: undefined };
 }
 
 // Match unchanged lines across insertions and deletions. Within a replacement
@@ -61,6 +71,10 @@ async function mixedText(tab: DiskState, text: string) {
 // Compare with the last completed write, including for a queued save. A clean
 // file can go straight back to disk without rebuilding any line endings.
 export function diskText(tab: DiskState, text: string): string | Promise<string> {
+  if (tab.nativeFormat) {
+    if (!tab.mixedEol || text === tab.savedContent) return text;
+    return invoke<string>('encode_mixed_text', { original: tab.savedContent, source: tab.nativeFormat, text });
+  }
   if (tab.savedDisk !== undefined && text === tab.savedContent) return tab.savedDisk;
   // The native adapters share mixed-EOL alignment. Keep the synchronous
   // uniform-EOL fast path and a local fallback for Web-only consumers.

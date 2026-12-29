@@ -4,7 +4,9 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import type { DirectoryListing, SearchHit } from '../types/editor';
+import { attachmentUrl, rememberPathKey } from './workspaceFiles.ts';
+import type { DocumentRead } from './lineEndings.ts';
+import type { DirectoryListing, SearchHit, DiskFormat, DocumentTab } from '../types/editor';
 import { resources } from '../i18n/resources.ts';
 
 export function fileError(error: unknown) {
@@ -141,6 +143,37 @@ export async function readTextFile(path: string): Promise<string> {
   return invoke<string>('read_text_file', { path });
 }
 
+type Observation =
+  | { kind: 'unchanged' | 'missing' | 'unreadable' }
+  | { kind: 'formatOnly'; format: DiskFormat }
+  | { kind: 'modified'; content: string; format: DiskFormat };
+
+export function checkDocument(path: string, previous: DiskFormat) {
+  return invoke<Observation>('check_document', { path, previous });
+}
+
+export function readDocument(path: string) {
+  if (!isTauriRuntime()) throw new Error('Not running inside Tauri desktop runtime');
+  return invoke<DocumentRead>('read_text_file', { path, snapshot: true }).then(result => {
+    if (typeof result !== 'string') rememberPathKey(path, result.key);
+    return result;
+  });
+}
+
+export function writeDocument(path: string, content: string, tab: DocumentTab, sameFile: boolean, text: string) {
+  if (!isTauriRuntime()) throw new Error(t($ => $.errors.write));
+  const source = tab.nativeFormat ?? (tab.savedDisk === undefined ? { bom: false, eol: tab.eol } : undefined);
+  const expected = sameFile ? tab.savedDisk ?? tab.savedContent : undefined;
+  const encoded = !!tab.mixedEol && text !== tab.savedContent;
+  const args = { path, content, expected };
+  return invoke<{ format: DiskFormat; savedDisk?: string } | null>('write_text_file', source ? {
+    ...args, encoding: {
+      source, encoded, editorLength: encoded ? text.length : undefined,
+      verbatim: text.includes('\r') || text.startsWith('\uFEFF'),
+    },
+  } : args);
+}
+
 export async function writeTextFile(path: string, content: string, expected?: string): Promise<void> {
   if (!isTauriRuntime()) throw new Error(t($ => $.errors.write));
   await invoke<void>('write_text_file', { path, content, expected });
@@ -210,6 +243,19 @@ export async function moveEntryTo(
   return invoke<string>('move_entry_to', { srcPath, destDir });
 }
 
+export async function searchDocuments(roots: string[], query: string, tabs: DocumentTab[]) {
+  const documents = tabs.map(({ id, filePath, title, content }) => ({ id, path: filePath, name: title, content }));
+  const { hits, openCount, remainingDisk = [] } = await invoke<{
+    hits: SearchHit[]; openCount: number; remainingDisk?: SearchHit[];
+  }>(
+    'search_documents', { roots, query, documents },
+  );
+  // Open-buffer excerpts have always been capped in UTF-16 units. Disk
+  // excerpts use Unicode scalar values, as in the standalone CLI.
+  for (let i = 0; i < openCount; i++) hits[i].snippet = hits[i].snippet.slice(0, 120);
+  return { hits, openCount, remainingDisk };
+}
+
 export async function searchWorkspaceFiles(
   root: string,
   query: string,
@@ -217,6 +263,12 @@ export async function searchWorkspaceFiles(
 ): Promise<SearchHit[]> {
   if (!isTauriRuntime()) return [];
   return invoke<SearchHit[]>('search_workspace', { root, query, exclude });
+}
+
+export function documentAttachmentUrl(document: string, file: string) {
+  return isTauriRuntime()
+    ? invoke<string | null>('attachment_url', { document, file })
+    : attachmentUrl(document, file);
 }
 
 export async function resolveImageUrl(
@@ -239,15 +291,9 @@ export async function resolveImageUrl(
     return trimmed;
   }
   try {
-    let localPath = trimmed;
-    try {
-      localPath = trimmed.split('/').map(decodeURIComponent).join('/');
-    } catch {
-      // Existing local paths may contain a literal percent sign.
-    }
     const absPath = await invoke<string>('resolve_asset_path', {
       docPath,
-      src: localPath,
+      src: trimmed,
     });
     if (!absPath) return trimmed;
     return convertFileSrc(absPath);
@@ -261,13 +307,6 @@ export async function saveUploadedImage(
   file: File,
   assetsDir: string,
 ): Promise<string> {
-  const ext = file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png';
-  const baseName = file.name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
-    .slice(0, 32);
-  const uniqueName = `${baseName || 'image'}-${crypto.randomUUID()}${ext}`;
-
   if (!isTauriRuntime()) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -282,7 +321,7 @@ export async function saveUploadedImage(
   return invoke<string>('save_image_asset', {
     docPath,
     assetsDir,
-    filename: uniqueName,
+    originalName: file.name,
     bytes,
   });
 }

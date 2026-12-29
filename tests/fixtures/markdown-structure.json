@@ -1,0 +1,78 @@
+[
+  {
+    "name": "YAML, inline markup, repeated titles and fenced text",
+    "text": "---\ntitle: 示例\n---\n\n# **阅读** [说明](notes.md) 😀 #\n\n~~~md\n# not a heading\n~~~\n\n阅读 说明 😀\n---\n\n> quote\n> next\n\n- item\n  - child\n\n***\n",
+    "tables": true,
+    "math": true,
+    "expected": {
+      "hasFrontmatter": true,
+      "bodyStartLine": 4,
+      "blocks": [
+        {"kind": "heading", "startLine": 5, "endLine": 5, "headingIndex": 0},
+        {"kind": "code", "startLine": 7, "endLine": 9},
+        {"kind": "heading", "startLine": 11, "endLine": 12, "headingIndex": 1},
+        {"kind": "blockquote", "startLine": 14, "endLine": 15},
+        {"kind": "list", "startLine": 17, "endLine": 18},
+        {"kind": "hr", "startLine": 20, "endLine": 20}
+      ],
+      "headings": [
+        {"label": "阅读 说明 😀", "level": 1, "line": 5, "id": "md-heading-5"},
+        {"label": "阅读 说明 😀", "level": 2, "line": 11, "id": "md-heading-11"}
+      ]
+    }
+  },
+  {
+    "name": "tables and math enabled",
+    "text": "A | B\n:---|---:\n1 | 2\n\n$$\nx^2\n$$\n\n### `End`",
+    "tables": true,
+    "math": true,
+    "expected": {
+      "hasFrontmatter": false,
+      "bodyStartLine": 1,
+      "blocks": [
+        {"kind": "table", "startLine": 1, "endLine": 3},
+        {"kind": "math", "startLine": 5, "endLine": 7},
+        {"kind": "heading", "startLine": 9, "endLine": 9, "headingIndex": 0}
+      ],
+      "headings": [
+        {"label": "End", "level": 3, "line": 9, "id": "md-heading-9"}
+      ]
+    }
+  },
+  {
+    "name": "tables and math disabled",
+    "text": "A | B\n:---|---:\n1 | 2\n\n$$\nx^2\n$$\n\n### `End`",
+    "tables": false,
+    "math": false,
+    "expected": {
+      "hasFrontmatter": false,
+      "bodyStartLine": 1,
+      "blocks": [
+        {"kind": "paragraph", "startLine": 1, "endLine": 3},
+        {"kind": "paragraph", "startLine": 5, "endLine": 7},
+        {"kind": "heading", "startLine": 9, "endLine": 9, "headingIndex": 0}
+      ],
+      "headings": [
+        {"label": "End", "level": 3, "line": 9, "id": "md-heading-9"}
+      ]
+    }
+  },
+  {
+    "name": "CRLF, reference links and unclosed fence",
+    "text": "Intro\r\n===\r\n\r\n[link]: https://example.com\r\n\r\nHello\r\n\r\n```\r\n# code",
+    "tables": false,
+    "math": true,
+    "expected": {
+      "hasFrontmatter": false,
+      "bodyStartLine": 1,
+      "blocks": [
+        {"kind": "heading", "startLine": 1, "endLine": 2, "headingIndex": 0},
+        {"kind": "paragraph", "startLine": 6, "endLine": 6},
+        {"kind": "code", "startLine": 8, "endLine": 9}
+      ],
+      "headings": [
+        {"label": "Intro", "level": 1, "line": 1, "id": "md-heading-1"}
+      ]
+    }
+  }
+]

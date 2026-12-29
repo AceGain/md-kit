@@ -96,14 +96,16 @@ function insertAttachment(node: FileNode, toast: Toast) {
     toast({ body: t($ => $.workspace.saveFirst) });
     return;
   }
-  const url = attachmentUrl(document, node.path);
-  if (!url) {
-    toast({ body: t($ => $.workspace.otherDrive) });
-    return;
-  }
   const target = getEditorActionTarget(activeTabId, viewMode);
   const action = node.kind === 'image' ? 'image' : 'link';
   try {
+    // Resolve the link and edit in the same event, before a selection or save
+    // acknowledgement can change the target of this menu command.
+    const url = attachmentUrl(document, node.path);
+    if (!url) {
+      toast({ body: t($ => $.workspace.otherDrive) });
+      return;
+    }
     if (target?.run(action, { url, text: target.selectedText() || node.name })) return;
   } catch (err) {
     toast({ body: t($ => $.editor.insertFailed, { error: String(err) }), type: 'error' });

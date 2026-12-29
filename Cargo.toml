@@ -2,6 +2,14 @@
 members = ["crates/*", "apps/cli", "apps/desktop/src-tauri"]
 resolver = "3"
 
+# Keep full-buffer format detection and hashing responsive in the development
+# WebView. Leave debug info, assertions and overflow checks enabled.
+[profile.dev.package.mdkit-core]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = true

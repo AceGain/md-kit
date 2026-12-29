@@ -6,6 +6,19 @@ use std::path::Path;
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
+pub(super) async fn search_documents(
+    roots: Vec<String>,
+    query: String,
+    documents: Vec<crate::workspace_files::OpenDocument>,
+) -> Result<crate::workspace_files::DesktopResults, FileError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::workspace_files::search_documents(&roots, &query, &documents)
+    })
+    .await
+    .map_err(|e| FileError::io("IO", e))
+}
+
+#[tauri::command]
 pub(super) async fn read_dir_tree(
     root: String,
     show_other_files: bool,
