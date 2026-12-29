@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.ts';
 import {
-  documentStamps, getFileNameFromPath, isTauriRuntime, listenDocumentChanges, readDocument,
+  checkDocument, readTextFile, documentStamps, getFileNameFromPath, isTauriRuntime, listenDocumentChanges, readDocument,
   setDocumentWatches, type DocumentChange,
 } from '../lib/tauri.ts';
 import { normalizeFsPath } from '../lib/workspaceFiles.ts';
@@ -50,29 +50,40 @@ export function createDocumentChecker(notify: (message: string) => void) {
     if (stamp && !force && !reverted && last?.path === filePath && last.stamp === stamp) return;
     if (!currentTab(snapshot)) return;
 
-    let raw: Awaited<ReturnType<typeof readDocument>> | undefined;
-    if (stamp !== 'missing' && stamp !== 'unreadable') {
-      raw = await readDocument(filePath).catch(() => undefined);
-      if (raw === undefined && !signal?.aborted) [stamp] = await documentStamps([filePath]);
+    let disk: ReturnType<typeof diskSnapshot> | undefined;
+    let diskChange: DocumentTab['diskChange'];
+    if (stamp === 'missing' || stamp === 'unreadable') {
+      diskChange = stamp;
+    } else if (snapshot.nativeFormat) {
+      const result = await checkDocument(filePath, snapshot.nativeFormat);
+      if (result.kind === 'missing' || result.kind === 'unreadable') {
+        diskChange = result.kind;
+      } else if (result.kind === 'modified' || result.kind === 'formatOnly') {
+        disk = diskSnapshot({
+          content: result.kind === 'formatOnly' ? snapshot.savedContent : result.content,
+          format: result.format,
+        });
+      }
+    } else {
+      // Legacy and verbatim snapshots carry the original bytes instead of a revision.
+      const raw = await readTextFile(filePath).catch(() => undefined);
+      if (raw === undefined) {
+        if (signal?.aborted) return;
+        [stamp] = await documentStamps([filePath]);
+        diskChange = stamp === 'missing' ? 'missing' : 'unreadable';
+      } else if (raw !== snapshot.savedDisk) {
+        disk = diskSnapshot(raw);
+      }
     }
     if (signal?.aborted || !currentTab(snapshot)) return;
-    // A rich-text edit may still be waiting for its debounced serialization.
-    const changed = raw !== undefined && (typeof raw === 'string'
-      ? raw !== snapshot.savedDisk
-      : raw.content !== snapshot.savedContent || raw.format.bom !== snapshot.nativeFormat?.bom ||
-        raw.format.separators !== snapshot.nativeFormat.separators ||
-        (raw.content.includes('\n') && raw.format.eol !== snapshot.eol));
-    if (changed) flushEditors(id);
+    // Flush debounced edits only when a new disk snapshot could replace them.
+    if (disk) flushEditors(id);
     const tab = currentTab(snapshot);
     if (!tab) return;
-    if (!stamp || stamp === 'unknown' || raw === undefined) known.delete(id);
+    if (!stamp || stamp === 'unknown' || diskChange) known.delete(id);
     else known.set(id, { path: filePath, stamp });
 
-    let diskChange: DocumentTab['diskChange'];
-    if (raw === undefined) {
-      diskChange = stamp === 'missing' ? 'missing' : 'unreadable';
-    } else if (changed) {
-      const disk = diskSnapshot(raw);
+    if (disk) {
       if (tab.content === tab.savedContent || tab.content === disk.content) {
         loadSnapshot(tab, disk);
         if (tab.content !== disk.content) notify(t($ => $.workspace.synced, { title: tab.title }));

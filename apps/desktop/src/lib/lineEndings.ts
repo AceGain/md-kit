@@ -4,13 +4,14 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 type Eol = DocumentTab['eol'];
 type DiskState = Pick<DocumentTab, 'nativeFormat' | 'savedDisk' | 'savedContent' | 'eol' | 'mixedEol'>;
 
-export type DocumentRead = string | { content: string; format: DiskFormat; key: string };
+type Snapshot = { content: string; format: DiskFormat };
+export type DocumentRead = string | (Snapshot & { key: string });
 
 export function nativeFormat(format: DiskFormat) {
   return { nativeFormat: format, eol: format.eol, mixedEol: !!format.separators, savedDisk: undefined };
 }
 
-export function diskSnapshot(raw: DocumentRead) {
+export function diskSnapshot(raw: string | Snapshot) {
   if (typeof raw !== 'string') {
     return { content: raw.content, savedContent: raw.content, ...nativeFormat(raw.format) };
   }

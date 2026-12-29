@@ -143,6 +143,15 @@ export async function readTextFile(path: string): Promise<string> {
   return invoke<string>('read_text_file', { path });
 }
 
+type Observation =
+  | { kind: 'unchanged' | 'missing' | 'unreadable' }
+  | { kind: 'formatOnly'; format: DiskFormat }
+  | { kind: 'modified'; content: string; format: DiskFormat };
+
+export function checkDocument(path: string, previous: DiskFormat) {
+  return invoke<Observation>('check_document', { path, previous });
+}
+
 export function readDocument(path: string) {
   if (!isTauriRuntime()) throw new Error('Not running inside Tauri desktop runtime');
   return invoke<DocumentRead>('read_text_file', { path, snapshot: true }).then(result => {

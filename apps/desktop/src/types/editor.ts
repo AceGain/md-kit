@@ -41,6 +41,7 @@ export interface CursorInfo {
 }
 
 export interface DiskFormat {
+  textHash: string;
   bom: boolean;
   eol: '\n' | '\r\n' | '\r';
   /** Packed separator sequence for mixed line endings only. */

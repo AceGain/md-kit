@@ -46,10 +46,16 @@ export async function run({ root, original, single, large, renamed }) {
     stop();
   }
   edit('draft');
-  await writeTextFile(renamed, 'external');
   const refresh = createDocumentChecker(() => {});
+  await writeTextFile(renamed, '\uFEFFon disk\n');
   await refresh({ target: current() });
-  check(current().diskChange === 'modified' && current().content === 'draft', 'conflict protection');
+  check(current().content === 'draft' && !current().diskChange && current().nativeFormat.bom, 'format-only edit');
+  await state().saveActiveFile();
+  check(await readTextFile(renamed) === '\uFEFFdraft', 'next save uses new bytes');
+  edit('draft 2');
+  await writeTextFile(renamed, 'external');
+  await refresh({ target: current() });
+  check(current().diskChange === 'modified' && current().content === 'draft 2', 'conflict protection');
   await state().deleteEntryInWorkspace(renamed, root, false).then(
     () => { throw Error('deleted a dirty document'); }, () => {},
   );

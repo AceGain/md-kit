@@ -2,6 +2,11 @@
 members = ["crates/*", "apps/cli", "apps/desktop/src-tauri"]
 resolver = "3"
 
+# Document revisions hash the full buffer on open, save and file checks.
+# Keep large files responsive in the development WebView too.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = true

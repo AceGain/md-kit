@@ -684,6 +684,7 @@ pub fn run() {
             document_stamps,
             document_watcher::set_document_watches,
             write_text_file,
+            document_edits::check_document,
             document_edits::encode_mixed_text,
             document_edits::edit_document_header,
             create_markdown_file,
