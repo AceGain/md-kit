@@ -266,7 +266,7 @@ pub fn property_value(kind: &str, input: &str, lang: &str) -> Result<Value, Erro
 }
 
 /// Desktop lists are one item per line, while the CLI accepts a JSON array.
-/// Keep the original number literal when only the property name changes.
+/// A rename reuses the parsed number and skips new-input validation.
 pub fn edit_form(
     header: &str,
     key: &str,
@@ -294,7 +294,7 @@ pub fn edit_form(
                     name.as_scalar().is_some_and(|s| s.value() == old) && node.text() == input
                 })
             });
-    let value = match kind {
+    let mut value = match kind {
         "list" if input.is_empty() => json!([]),
         "list" => Value::Array(input.split('\n').map(Value::from).collect()),
         "number" if keep_number => current[old].clone(),
@@ -319,10 +319,25 @@ pub fn edit_form(
             {
                 return Err(invalid(lang, "lossless"));
             }
-            decimal_value(input, lang)?
+            // The editor recognizes literal zero before converting its exponent
+            // to an integer. Still reject malformed exponents and nonzero underflow.
+            if let Some((mantissa, _)) = input.split_once(['e', 'E'])
+                && decimal_key(mantissa) == decimal_key("0")
+                && input.parse::<f64>() == Ok(0.0)
+            {
+                json!(0)
+            } else {
+                decimal_value(input, lang)?
+            }
         }
         _ => property_value(kind, input, lang)?,
     };
+    // The WebView used to send the shortest JSON spelling of each number,
+    // including renames. The IPC decoder can round it differently from the
+    // direct f64 parser, affecting both the YAML text and the lossless check.
+    if value.is_f64() {
+        value = serde_json::from_str(&value.to_string()).map_err(|_| invalid(lang, "number"))?;
+    }
     edit_property(
         header,
         key,
@@ -601,6 +616,47 @@ mod tests {
                 yaml_message(lang, "lossless")
             );
         }
+    }
+
+    #[test]
+    fn desktop_numbers_match_the_original_typed_payload() {
+        let header = "---\nn: 5 # keep\n---\n";
+        let update = |input| edit_form(header, "n", Some("n"), "number", Some(input), "en");
+        assert_eq!(
+            update("1.23e-123").unwrap(),
+            header.replace('5', "1.2300000000000001e-123")
+        );
+        let old = header.replace('5', "23456789012345.2345");
+        assert_eq!(
+            edit_form(
+                &old,
+                "x",
+                Some("n"),
+                "number",
+                Some("23456789012345.2345"),
+                "en"
+            )
+            .unwrap(),
+            "---\nx: 23456789012345.23 # keep\n---\n"
+        );
+        for input in [
+            "0e99999999999999999999999",
+            "-0.000e-99999999999999999999999",
+        ] {
+            assert_eq!(update(input).unwrap(), header.replace('5', "0"));
+        }
+        for input in ["1e-400", "1000000000000000.1"] {
+            assert_eq!(
+                update(input).unwrap_err().message,
+                yaml_message("en", "lossless")
+            );
+        }
+        // The CLI has no WebView JSON conversion.
+        assert_eq!(
+            property_value("number", "1.23e-123", "en").unwrap(),
+            json!(1.23e-123)
+        );
+        assert!(property_value("number", "0e99999999999999999999999", "en").is_err());
     }
 
     #[test]

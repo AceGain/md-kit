@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { locale } from '../../src/i18n/index.ts';
-import { propertyValue } from '../../src/lib/frontmatter.ts';
+import { parseFrontmatter, propertyValue } from '../../src/lib/frontmatter.ts';
 import { useEditorStore as store, dirtyTabs } from '../../src/store/useEditorStore.ts';
 import { createDocumentChecker, watchDocuments } from '../../src/store/documentSync.ts';
 import { diskSnapshot, diskText } from '../../src/lib/lineEndings.ts';
@@ -27,7 +27,8 @@ async function checkFormInputs() {
   const changes = [];
   for (const [fieldType, samples] of Object.entries({
     number: ['', '0', '-0', '1e-4', '  1.25 ', '1.00000000000000000001', '9007199254740992',
-      '0x1', '0x+1', '1\u0085', '\uFEFF42', '1e-400', 'NaN'],
+      '0x1', '0x+1', '1\u0085', '\uFEFF42', '1e-400', 'NaN', '1.23e-123',
+      '1000000000000000.1', '0e99999999999999999999999', '-0.000e-99999999999999999999999'],
     date: ['2024-02-29', '2025-02-29', '0000-01-01'],
     text: ['true', 'a: b', '中文😀'],
     boolean: ['true', 'false'],
@@ -40,6 +41,17 @@ async function checkFormInputs() {
       const after = await result(() => apply({ kind: 'form', input, fieldType }));
       if (before !== after) changes.push({ fieldType, input, before, after });
     }
+  }
+  for (const input of ['23456789012345.2345', '1.23e-123', '1000000000000000.1', '1.00000000000000000001']) {
+    const header = '---\nvalue: ' + input + ' # keep\n---\n';
+    const parsed = parseFrontmatter(header);
+    check(parsed.numberLiterals?.get('value') === input, 'invalid numeric rename fixture');
+    const rename = { header, key: 'renamed' };
+    const before = await result(() => apply({
+      ...rename, kind: 'field', value: parsed.data.value, replaceNumber: false,
+    }));
+    const after = await result(() => apply({ ...rename, kind: 'form', input, fieldType: 'number' }));
+    if (before !== after) changes.push({ rename: input, before, after });
   }
   check(!changes.length, JSON.stringify(changes));
 }
