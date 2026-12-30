@@ -29,7 +29,8 @@ const OUTLINE_MAX_REM = 17.5;
 export const SPLIT_MIN_REM = 2 * 30 + 0.5; // Two editors and their divider.
 export const FULL_MIN_REM = 60;
 
-export const SIDEBAR_MIN_WIDTH = 180;
+// Keep the workspace label, chevron and three actions visible even with a scrollbar.
+export const SIDEBAR_MIN_WIDTH = 232;
 export const SIDEBAR_FIXED_DEFAULT_WIDTH = 260;
 const SIDEBAR_AUTO_MAX_WIDTH = 384;
 export const SIDEBAR_MAX_WIDTH = 512;

@@ -33,6 +33,9 @@ try {
   const button = name => page.getByRole('button', { name, exact: true });
   await button('设置').click();
   const search = page.getByPlaceholder('搜索设置…');
+  const searchBottom = await search.evaluate(el => el.closest('.astryx-text-input').getBoundingClientRect().bottom);
+  const gap = (await button('外观与主题').boundingBox()).y - searchBottom;
+  assert.ok(gap > 0 && gap <= 16, 'settings search to first item gap: ' + gap);
   const switchPage = async (term, label) => {
     await search.fill(term);
     await button(label).waitFor();
@@ -75,7 +78,15 @@ try {
   await page.getByText('未找到匹配的设置项').waitFor();
   await filter.fill('');
   await switchPage('软件更新', '关于');
-  await page.getByRole('region', { name: '偏好设置' }).getByRole('img', { name: 'MD Kit' }).waitFor();
+  const about = page.getByRole('region', { name: '偏好设置' });
+  await about.getByRole('img', { name: 'MD Kit' }).waitFor();
+  assert.equal(await about.getByText('由 AceGain 维护', { exact: true }).count(), 0);
+  assert.equal(await about.getByText(app.license, { exact: true }).count(), 0);
+  const heading = await about.getByRole('heading', { name: '版本与更新' }).boundingBox();
+  for (const label of ['版本记录', '使用指南', '问题反馈', '源代码', '数据与隐私', '开源许可与致谢']) {
+    const row = await about.getByText(label, { exact: true }).boundingBox();
+    assert.equal(row.x, heading.x, label);
+  }
   await shot('about');
   await page.getByText('版本 ' + app.version, { exact: true }).waitFor();
   assert.ok(await button('检查更新').isDisabled());
