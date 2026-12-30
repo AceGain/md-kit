@@ -200,10 +200,7 @@ function SettingsNavigation() {
           />
         </SideNavSection>
       }>
-      <SideNavSection
-        title={t($ => $.settings.navigation)}
-        isHeaderHidden
-        style={{ paddingBlock: 'var(--spacing-2)' }}>
+      <SideNavSection title={t($ => $.settings.navigation)} isHeaderHidden>
         {filteredSettings.length === 0 ? (
           <VStack padding={2}>
             <Text type="supporting" color="secondary">
@@ -611,7 +608,7 @@ export const Sidebar = memo(function Sidebar() {
               }>
               {workspaces.length === 0 ? (
                 <VStack gap={2} padding={2}>
-                  <Text type="supporting" color="secondary">
+                  <Text type="supporting" color="secondary" justify="center">
                     {t($ => $.workspace.emptyWorkspace)}</Text>
                   <Button
                     label={t($ => $.settings.addFolder)}

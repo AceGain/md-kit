@@ -23,6 +23,5 @@
   "licenseInfo": "MD Kit is licensed under {{license}}.",
   "licenseLink": "Read the full license",
   "thanks": "Thanks to React, Meta Astryx, Tauri, Milkdown, CodeMirror and the other open source projects behind MD Kit, and to everyone who contributes code, documentation or feedback.",
-  "maintainer": "Maintained by {{author}}",
   "linkError": "Could not open the link. Check your default browser settings."
 }

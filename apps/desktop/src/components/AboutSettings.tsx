@@ -10,11 +10,8 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
-import {
-  ArrowUpRightIcon, BookOpenIcon, ChatBubbleLeftRightIcon, ChevronRightIcon,
-  ClockIcon, CodeBracketIcon, ScaleIcon, ShieldCheckIcon,
-} from '@heroicons/react/24/outline';
-import { author, license, version } from '../../../../package.json';
+import { ArrowUpRightIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import { license, version } from '../../../../package.json';
 import { projectLinks } from '../lib/projectLinks';
 import { openExternalLink } from '../lib/tauri';
 import { UpdateSettings } from './UpdateSettings';
@@ -35,14 +32,12 @@ function ProjectLink({ href, onClick, ...props }: ComponentProps<'a'>) {
   );
 }
 
-function ResourceRow({ icon, label, hint, ...action }: {
-  icon: typeof BookOpenIcon;
+function ResourceRow({ label, hint, ...action }: {
   label: string;
   hint: string;
 } & ({ href: string } | { onClick: () => void })) {
   return (
     <ListItem
-      startContent={<Icon icon={icon} color="secondary" />}
       label={<Text weight="semibold">{label}</Text>}
       description={<Text type="supporting" color="secondary">{hint}</Text>}
       endContent={<Icon icon={'href' in action ? ArrowUpRightIcon : ChevronRightIcon} size="sm" color="secondary" />}
@@ -72,31 +67,24 @@ export function AboutSettings() {
           <UpdateSettings />
           <Divider />
           <List edge="outset">
-            <ResourceRow icon={ClockIcon} label={t($ => $.about.releases)} hint={t($ => $.about.releasesHint)}
+            <ResourceRow label={t($ => $.about.releases)} hint={t($ => $.about.releasesHint)}
               href={projectLinks.releases} />
           </List>
         </VStack>
         <List header={<Heading level={3}>{t($ => $.about.help)}</Heading>} edge="outset" hasDividers>
-          <ResourceRow icon={BookOpenIcon} label={t($ => $.about.guide)} hint={t($ => $.about.guideHint)}
+          <ResourceRow label={t($ => $.about.guide)} hint={t($ => $.about.guideHint)}
             href={projectLinks.guide} />
-          <ResourceRow icon={ChatBubbleLeftRightIcon} label={t($ => $.about.feedback)} hint={t($ => $.about.feedbackHint)}
+          <ResourceRow label={t($ => $.about.feedback)} hint={t($ => $.about.feedbackHint)}
             href={projectLinks.feedback} />
         </List>
         <List header={<Heading level={3}>{t($ => $.about.project)}</Heading>} edge="outset" hasDividers>
-          <ResourceRow icon={CodeBracketIcon} label={t($ => $.about.repository)} hint={t($ => $.about.repositoryHint)}
+          <ResourceRow label={t($ => $.about.repository)} hint={t($ => $.about.repositoryHint)}
             href={projectLinks.repository} />
-          <ResourceRow icon={ShieldCheckIcon} label={t($ => $.about.privacy)} hint={t($ => $.about.privacyHint)}
+          <ResourceRow label={t($ => $.about.privacy)} hint={t($ => $.about.privacyHint)}
             onClick={() => setDetail('privacy')} />
-          <ResourceRow icon={ScaleIcon} label={t($ => $.about.license)} hint={t($ => $.about.licenseHint)}
+          <ResourceRow label={t($ => $.about.license)} hint={t($ => $.about.licenseHint)}
             onClick={() => setDetail('license')} />
         </List>
-        <VStack gap={3}>
-          <Divider />
-          <HStack hAlign="between" wrap="wrap" gap={2}>
-            <Text type="supporting" color="secondary">{t($ => $.about.maintainer, { author })}</Text>
-            <Text type="supporting" color="secondary">{license}</Text>
-          </HStack>
-        </VStack>
       </VStack>
       {detail && (
         <Dialog isOpen onOpenChange={open => { if (!open) setDetail(null); }}>

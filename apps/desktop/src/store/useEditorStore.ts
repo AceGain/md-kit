@@ -71,12 +71,9 @@ function loadStoredSidebarManualWidth(): number | null {
     const stored = localStorage.getItem(STORAGE_SIDEBAR_MANUAL_WIDTH_KEY);
     if (stored === null) return null;
     const raw = Number(stored);
-    if (
-      Number.isFinite(raw) &&
-      raw >= SIDEBAR_MIN_WIDTH &&
-      raw <= SIDEBAR_MAX_WIDTH
-    ) {
-      return Math.round(raw);
+    // Keep an older, narrower manual preference in manual mode.
+    if (Number.isFinite(raw) && raw > 0 && raw <= SIDEBAR_MAX_WIDTH) {
+      return Math.max(SIDEBAR_MIN_WIDTH, Math.round(raw));
     }
     return null;
   } catch {

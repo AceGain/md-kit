@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { githubLight } from '@astryxdesign/core/theme/syntax';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
+import { SIDEBAR_MIN_WIDTH } from '../../src/lib/outlineLayout.ts';
 
 const server = await createServer({
   cacheDir: 'node_modules/.vite-panels',
@@ -61,28 +62,34 @@ try {
     assert.equal(await dock.isVisible(), right, 'outline at ' + width);
   };
   const previewWidth = () => page.locator('.mdkit-preview-canvas').evaluate(el => el.offsetWidth);
-  await resize(1300, true, true);
-  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 216);
+  const sidebarThreshold = 16 + 860 + 200 + 8 + SIDEBAR_MIN_WIDTH;
+  await resize(1320, true, true);
+  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 236);
   assert.equal(await previewWidth(), 708);
   const leftSash = page.locator('.mdkit-resize-sash');
   const handle = await leftSash.boundingBox();
   await page.mouse.move(handle.x + handle.width / 2, handle.y + 60);
   await page.mouse.down();
-  await page.mouse.move(handle.x + handle.width / 2 + 90, handle.y + 60, { steps: 4 });
+  await page.mouse.move(handle.x + handle.width / 2 + 70, handle.y + 60, { steps: 4 });
   await page.mouse.up();
-  await resize(1300, true, false);
+  await resize(1320, true, false);
   assert.equal(await page.evaluate(() => editor().sidebarManualWidth), 306);
   await resize(1450, true, true);
   assert.equal(await sidebar.evaluate(el => el.offsetWidth), 306);
   assert.ok(await search.locator('kbd').first().isVisible());
   await leftSash.dblclick();
   await page.waitForFunction(() => editor().sidebarManualWidth === null);
-  await resize(1264, true, true);
-  assert.equal(await sidebar.evaluate(el => el.offsetWidth), 180);
-  assert.equal(await search.textContent(), '搜索');
-  await resize(1263, false, true);
-  await resize(1287, false, true);
-  await resize(1288, true, true);
+  await resize(sidebarThreshold, true, true);
+  assert.equal(await sidebar.evaluate(el => el.offsetWidth), SIDEBAR_MIN_WIDTH);
+  assert.equal(await search.textContent(), '命令 / 搜索');
+  const workspace = sidebar.getByRole('button', { name: '工作空间', exact: true });
+  await workspace.hover();
+  assert.ok(await workspace.evaluate(el => el.firstElementChild.scrollWidth <= el.firstElementChild.clientWidth));
+  const empty = sidebar.getByText('尚未添加工作空间目录', { exact: true });
+  assert.equal(await empty.evaluate(el => getComputedStyle(el).textAlign), 'center');
+  await resize(sidebarThreshold - 1, false, true);
+  await resize(sidebarThreshold + 23, false, true);
+  await resize(sidebarThreshold + 24, true, true);
   await resize(1200, false, true);
   assert.equal(await previewWidth(), 708);
   await resize(1076, false, true);
@@ -99,6 +106,7 @@ try {
     window.sidebarObserver.disconnect();
     return window.sidebarStates;
   }), []);
+  await resize(sidebarThreshold - 200, false, true);
   await page.locator('#mdkit-outline-trigger').click();
   await expectSidebar(true);
   await dock.waitFor({ state: 'hidden' });
@@ -152,22 +160,25 @@ try {
     await page.getByText(label, { exact: true }).click();
   }
   assert.deepEqual(await preferences(), [false, false]);
-  await viewport(900);
+  // Restore a width saved before the minimum increased, at the desktop's minimum window size.
+  await viewport(936);
+  await page.evaluate(() => localStorage.setItem('mdkit.sidebarManualWidth.v1', '180'));
   await page.reload();
   await init();
   assert.deepEqual(await preferences(), [false, false]);
+  assert.equal(await page.evaluate(() => editor().sidebarManualWidth), SIDEBAR_MIN_WIDTH);
   await expectSidebar(true);
   await dock.waitFor();
   await page.evaluate(() => {
     editor().updateSettings({ autoResizeSidebar: false });
     editor().setSidebarManualWidth(512);
   });
-  await page.waitForFunction(() => document.querySelector('#mdkit-sidebar').offsetWidth === 180);
+  await page.waitForFunction(min => document.querySelector('#mdkit-sidebar').offsetWidth === min, SIDEBAR_MIN_WIDTH);
   assert.ok((await page.locator('.mdkit-preview-canvas').boundingBox()).width > 350);
   await viewport(1550);
   await page.waitForFunction(() => document.querySelector('#mdkit-sidebar').offsetWidth === 512);
   await viewport(900);
-  await page.waitForFunction(() => document.querySelector('#mdkit-sidebar').offsetWidth === 180);
+  await page.waitForFunction(min => document.querySelector('#mdkit-sidebar').offsetWidth === min, SIDEBAR_MIN_WIDTH);
   await page.getByRole('button', { name: '隐藏右侧大纲' }).click();
   await dock.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '显示右侧大纲' }).click();

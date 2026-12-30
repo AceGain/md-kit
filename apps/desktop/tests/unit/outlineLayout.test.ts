@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canvasLayoutRem, outlineWidthRem, splitLayout, workspaceLayout, type WorkspaceInput, type PanelVisibility } from '../../src/lib/outlineLayout.ts';
+import { canvasLayoutRem, outlineWidthRem, SIDEBAR_MIN_WIDTH, splitLayout, workspaceLayout, type WorkspaceInput, type PanelVisibility } from '../../src/lib/outlineLayout.ts';
 
 test('fixed canvases keep the same text width with or without space for a docked outline', () => {
   for (const [preset, width, left, body, right] of [
@@ -49,8 +49,9 @@ test('outline width tracks 20% of the panel within the available space and size 
   assert.equal(outlineWidthRem(1520 / 16, false, 'standard'), 280 / 16);
 });
 
+const sidebarThreshold = 860 + 200 + 8 + SIDEBAR_MIN_WIDTH;
 const defaults: WorkspaceInput = {
-  workspace: 1284, rem: 16, sash: 8, preset: 'standard', split: false,
+  workspace: sidebarThreshold, rem: 16, sash: 8, preset: 'standard', split: false,
   sidebar: 'auto', outline: 'auto', manualWidth: null, autoResize: true,
 };
 
@@ -59,29 +60,29 @@ function layout(workspace: number, changes: Partial<WorkspaceInput> = {}, previo
 }
 
 test('the sidebar yields its spare width before the outline or canvas is sacrificed', () => {
-  const room = layout(1284);
-  assert.equal(room.sidebarWidth, 216);
+  const room = layout(sidebarThreshold + 16);
+  assert.equal(room.sidebarWidth, SIDEBAR_MIN_WIDTH + 16);
   assert.equal(room.outlineWidth, 12.5);
-  assert.equal(layout(1248).sidebarWidth, 180);
-  assert.equal(layout(1248).sidebar, true);
-  assert.equal(layout(1247.99).sidebar, false);
-  assert.equal(layout(1247.99).outline, true);
+  assert.equal(layout(sidebarThreshold).sidebarWidth, SIDEBAR_MIN_WIDTH);
+  assert.equal(layout(sidebarThreshold).sidebar, true);
+  assert.equal(layout(sidebarThreshold - 0.01).sidebar, false);
+  assert.equal(layout(sidebarThreshold - 0.01).outline, true);
   assert.equal(layout(1060).outline, true);
   assert.equal(layout(1059.99).outline, false);
-  assert.equal(layout(1060, { outline: 'hidden' }).sidebar, true);
+  assert.equal(layout(sidebarThreshold - 200, { outline: 'hidden' }).sidebar, true);
   assert.equal(layout(884, { preset: null }).sidebar, true);
   assert.equal(layout(1600, { preset: null }).outline, false);
 });
 
 test('automatic recovery needs extra space, initial layout and explicit choices do not', () => {
-  const all = layout(1248);
-  const right = layout(1247, {}, all);
-  assert.equal(layout(1271, {}, right).sidebar, false);
-  assert.equal(layout(1272, {}, right).sidebar, true);
+  const all = layout(sidebarThreshold);
+  const right = layout(sidebarThreshold - 1, {}, all);
+  assert.equal(layout(sidebarThreshold + 23, {}, right).sidebar, false);
+  assert.equal(layout(sidebarThreshold + 24, {}, right).sidebar, true);
   const none = layout(1059, {}, right);
   assert.equal(layout(1083, {}, none).outline, false);
   assert.equal(layout(1084, {}, none).outline, true);
-  const jump = layout(1272, {}, none);
+  const jump = layout(sidebarThreshold + 24, {}, none);
   assert.ok(jump.sidebar && jump.outline);
   assert.ok(layout(900, { sidebar: 'fixed' }, none).sidebar);
   assert.ok(layout(900, { outline: 'fixed' }, none).outline);
@@ -92,7 +93,7 @@ test('fixed panels keep their preference and manual widths are only capped for s
   const pinned = { sidebar: 'fixed', outline: 'fixed', manualWidth: 512, autoResize: false } as const;
   const narrow = layout(884, pinned);
   assert.ok(narrow.sidebar && narrow.outline);
-  assert.equal(narrow.sidebarWidth, 180);
+  assert.equal(narrow.sidebarWidth, SIDEBAR_MIN_WIDTH);
   assert.equal(narrow.outlineWidth, 12.5);
   assert.equal(layout(1534, pinned).sidebarWidth, 512);
   assert.equal(layout(1184, { sidebar: 'fixed' }).outline, false);

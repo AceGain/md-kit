@@ -23,6 +23,5 @@
   "licenseInfo": "MD Kit 采用 {{license}} 许可证。",
   "licenseLink": "查看许可证全文",
   "thanks": "感谢 React、Meta Astryx、Tauri、Milkdown 和 CodeMirror 等开源项目，以及每一位为 MD Kit 贡献代码、文档和反馈的朋友。",
-  "maintainer": "由 {{author}} 维护",
   "linkError": "无法打开链接，请检查默认浏览器设置。"
 }
