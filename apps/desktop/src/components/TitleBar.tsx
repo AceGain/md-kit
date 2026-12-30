@@ -40,8 +40,7 @@ const NON_DRAG_SELECTOR =
 function SidebarToggleIcon({ isOpen }: { isOpen: boolean }) {
   return (
     <svg
-      width="16"
-      height="16"
+      className="mdkit-titlebar-action-icon"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -229,7 +228,7 @@ export const TitleBar = memo(function TitleBar({
               tooltip={updateReady ? t($ => $.common.updateReady) : t($ => $.common.openSidebar)}
               aria-controls="mdkit-sidebar"
               icon={updateReady ? (
-                <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="mdkit-titlebar-action-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <Bars3Icon width="24" height="24" />
                   <circle cx="20" cy="4" r="4" fill="var(--color-accent)" stroke="var(--color-background-body)" strokeWidth="2" />
                 </svg>

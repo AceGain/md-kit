@@ -64,6 +64,9 @@ try {
   const previewWidth = () => page.locator('.mdkit-preview-canvas').evaluate(el => el.offsetWidth);
   const sidebarThreshold = 16 + 860 + 200 + 8 + SIDEBAR_MIN_WIDTH;
   await resize(1320, true, true);
+  for (const panel of [sidebar, page.locator('.mdkit-main-panel')]) {
+    assert.equal(await panel.evaluate(el => getComputedStyle(el).borderRadius), '8px');
+  }
   assert.equal(await sidebar.evaluate(el => el.offsetWidth), 236);
   assert.equal(await previewWidth(), 708);
   const leftSash = page.locator('.mdkit-resize-sash');

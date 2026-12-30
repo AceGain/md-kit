@@ -184,7 +184,7 @@ body,
 .mdkit-title-start {
   --menu-slot: calc(var(--size-element-sm) + var(--spacing-1));
   /* The logo, its gap and four icon buttons. Expanded sizes come from the sidebar. */
-  --compact-width: calc(var(--spacing-7) + var(--spacing-2) + 3 * var(--menu-slot) + var(--size-element-sm));
+  --compact-width: calc(var(--astryx-theme-neutral-titlebar-logo-size) + var(--spacing-2) + 3 * var(--menu-slot) + var(--size-element-sm));
   flex-shrink: 0;
   min-width: 0;
   width: calc(var(--mdkit-sidebar-width) + (var(--compact-width) - var(--mdkit-sidebar-width)) * var(--mdkit-sidebar-collapse));
@@ -293,8 +293,8 @@ body,
 
 .mdkit-titlebar {
   height: calc(var(--size-element-sm) + var(--spacing-4));
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--font-size-base);
+  line-height: calc(var(--font-size-base) + var(--spacing-2));
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
@@ -309,8 +309,15 @@ body,
 }
 
 .mdkit-titlebar .astryx-button {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Keep the same glyph size when the tabs move to their own row. */
+:is(.mdkit-titlebar, .mdkit-title-tabs) .astryx-icon,
+.mdkit-titlebar-action-icon {
+  width: var(--astryx-theme-neutral-titlebar-icon-size);
+  height: var(--astryx-theme-neutral-titlebar-icon-size);
 }
 
 .mdkit-titlebar[data-window-focused='false'] .mdkit-titlebar-icon {
@@ -323,8 +330,8 @@ body,
 }
 
 .mdkit-titlebar-icon {
-  width: var(--spacing-7);
-  height: var(--spacing-7);
+  width: var(--astryx-theme-neutral-titlebar-logo-size);
+  height: var(--astryx-theme-neutral-titlebar-logo-size);
   display: block;
   flex-shrink: 0;
   pointer-events: none;
@@ -384,6 +391,7 @@ body,
 .mdkit-main-panel,
 .mdkit-sidebar-panel {
   --mdkit-sidebar-collapse: 0;
+  border-radius: var(--astryx-theme-neutral-workspace-panel-radius);
 }
 
 .mdkit-sidebar-panel {

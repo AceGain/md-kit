@@ -125,6 +125,15 @@ async function documentLaunch(scenario) {
       assert.equal(trace.firstWidth, trace.visibleWidth, scenario);
       assert.equal(trace.visibleWidth, (await editor.boundingBox()).width, scenario);
     }
+    // Cover both integrated and separate document tabs, including the native window controls.
+    const logo = await page.locator('.mdkit-titlebar-icon').boundingBox();
+    assert.deepEqual([logo.width, logo.height], [20, 20]);
+    assert.equal(await page.locator('.mdkit-tab-title').first().evaluate(el => getComputedStyle(el).fontSize), '14px');
+    const icons = page.locator('.mdkit-titlebar svg, .mdkit-title-tabs svg');
+    assert.ok(await icons.evaluateAll(nodes => nodes.length > 0 && nodes.every(icon => {
+      const { width, height } = icon.getBoundingClientRect();
+      return width === 14 && height === 14;
+    })), scenario);
     if (scenario === 'fast') {
       // A pinned sidebar mounts the search button while the page is hidden.
       // At this width the label fits next to the tabs, but the shortcut does not.

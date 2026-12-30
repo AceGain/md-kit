@@ -31,6 +31,9 @@ const neutralSyntax = defineSyntaxTheme({
 });
 
 const neutralLocalTokens: Record<string, TokenValue> = {
+  '--astryx-theme-neutral-titlebar-logo-size': 'var(--spacing-5)',
+  '--astryx-theme-neutral-titlebar-icon-size': 'var(--font-size-base)',
+  '--astryx-theme-neutral-workspace-panel-radius': '0.5rem',
   // Deprecated: kept with its released name, meaning, and value for Neutral
   // extensions (theme:neutral DEC-1); Neutral itself paints status through the
   // portable --color-* roles and no longer reads it.
@@ -279,6 +282,7 @@ export const neutralTheme = defineTheme({
   components: {
     tab: {
       base: {
+        fontSize: 'var(--font-size-base)',
         borderRadius: 'var(--radius-element)',
         paddingBlock: 'var(--spacing-1)',
         paddingInline: 'var(--spacing-3)',

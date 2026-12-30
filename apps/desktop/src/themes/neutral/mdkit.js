@@ -218,9 +218,15 @@ export const neutralTheme = {
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D"
   },
   localTokens: {
+    "--astryx-theme-neutral-titlebar-logo-size": "var(--spacing-5)",
+    "--astryx-theme-neutral-titlebar-icon-size": "var(--font-size-base)",
+    "--astryx-theme-neutral-workspace-panel-radius": "0.5rem",
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)"
   },
   __localTokenOwners: {
+    "--astryx-theme-neutral-titlebar-logo-size": "neutral",
+    "--astryx-theme-neutral-titlebar-icon-size": "neutral",
+    "--astryx-theme-neutral-workspace-panel-radius": "neutral",
     "--astryx-theme-neutral-color-status-fill-accent": "neutral"
   },
   __localTokenLineage: ["neutral"],
@@ -322,6 +328,7 @@ export const neutralTheme = {
     },
     "tab": {
       "base": {
+        "fontSize": "var(--font-size-base)",
         "borderRadius": "var(--radius-element)",
         "paddingBlock": "var(--spacing-1)",
         "paddingInline": "var(--spacing-3)",
@@ -773,9 +780,15 @@ export const mdkitGithubDefaultTheme = {
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D"
   },
   localTokens: {
+    "--astryx-theme-neutral-titlebar-logo-size": "var(--spacing-5)",
+    "--astryx-theme-neutral-titlebar-icon-size": "var(--font-size-base)",
+    "--astryx-theme-neutral-workspace-panel-radius": "0.5rem",
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)"
   },
   __localTokenOwners: {
+    "--astryx-theme-neutral-titlebar-logo-size": "neutral",
+    "--astryx-theme-neutral-titlebar-icon-size": "neutral",
+    "--astryx-theme-neutral-workspace-panel-radius": "neutral",
     "--astryx-theme-neutral-color-status-fill-accent": "neutral"
   },
   __localTokenLineage: ["neutral","mdkit-github-default"],
@@ -877,6 +890,7 @@ export const mdkitGithubDefaultTheme = {
     },
     "tab": {
       "base": {
+        "fontSize": "var(--font-size-base)",
         "borderRadius": "var(--radius-element)",
         "paddingBlock": "var(--spacing-1)",
         "paddingInline": "var(--spacing-3)",
@@ -1329,9 +1343,15 @@ export const mdkitSolarizedDefaultTheme = {
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D"
   },
   localTokens: {
+    "--astryx-theme-neutral-titlebar-logo-size": "var(--spacing-5)",
+    "--astryx-theme-neutral-titlebar-icon-size": "var(--font-size-base)",
+    "--astryx-theme-neutral-workspace-panel-radius": "0.5rem",
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)"
   },
   __localTokenOwners: {
+    "--astryx-theme-neutral-titlebar-logo-size": "neutral",
+    "--astryx-theme-neutral-titlebar-icon-size": "neutral",
+    "--astryx-theme-neutral-workspace-panel-radius": "neutral",
     "--astryx-theme-neutral-color-status-fill-accent": "neutral"
   },
   __localTokenLineage: ["neutral","mdkit-solarized-default"],
@@ -1433,6 +1453,7 @@ export const mdkitSolarizedDefaultTheme = {
     },
     "tab": {
       "base": {
+        "fontSize": "var(--font-size-base)",
         "borderRadius": "var(--radius-element)",
         "paddingBlock": "var(--spacing-1)",
         "paddingInline": "var(--spacing-3)",

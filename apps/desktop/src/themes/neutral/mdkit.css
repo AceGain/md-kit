@@ -823,6 +823,9 @@ html[data-theme="dark"]:where(:not([data-astryx-theme])):has(:where([data-astryx
     --color-border-warning: var(--color-text-warning);
     --color-border-error: var(--color-text-error);
     --duration-exit: var(--duration-fast);
+    --astryx-theme-neutral-titlebar-logo-size: var(--spacing-5);
+    --astryx-theme-neutral-titlebar-icon-size: var(--font-size-base);
+    --astryx-theme-neutral-workspace-panel-radius: 0.5rem;
     --astryx-theme-neutral-color-status-fill-accent: light-dark(#0074e2, #6d9cfe);
     font-family: var(--font-family-body);
   }
@@ -972,6 +975,7 @@ html[data-theme="dark"]:where(:not([data-astryx-theme])):has(:where([data-astryx
 
 @scope (:where([data-astryx-theme="neutral"], [data-astryx-theme="mdkit-github-default"], [data-astryx-theme="mdkit-solarized-default"])) to ([data-astryx-theme]) {
   .astryx-tab {
+    font-size: var(--font-size-base);
     border-radius: var(--radius-element);
     padding-block: var(--spacing-1);
     padding-inline: var(--spacing-3);
